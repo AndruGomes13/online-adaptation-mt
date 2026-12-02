@@ -8,7 +8,9 @@ dependencies = [
   "cyclopts>=4.16.1",
   "gymnasium",
   "isaaclab[ovphysx,ovrtx,video]==3.0.0",
+  "numpy",
   "rsl-rl-lib==6.0.0",
+  "tensordict",
   "torch",
   "warp-lang",
 ]

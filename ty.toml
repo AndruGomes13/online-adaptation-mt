@@ -2,9 +2,25 @@
 respect-type-ignore-comments = false # Use `ty: ignore[<rule>]` instead.
 strict-generic-narrowing = true
 
+[src]
+# Upstream rsl_rl_rwm text kept diff-able, untyped as upstream (src/oamt/rwm/UPSTREAM.md).
+exclude = [
+  "src/oamt/rwm/**",
+]
+
 [rules]
 all = "error"
 missing-override-decorator = "ignore"
 unsound-assignment = "warn"
 unsound-return = "warn"
 unsound-yield = "warn"
+
+[[overrides]]
+# Isaac Lab configclasses narrow inherited fields to subclass configs by design.
+include = [
+  "src/oamt/tasks/**",
+]
+
+[overrides.rules]
+incompatible-attribute-override = "ignore"
+incompatible-mutable-override = "ignore"

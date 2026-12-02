@@ -1,0 +1,222 @@
+"""ANYmal-D flat tasks for RWM: Isaac Lab 3's flat task plus the dynamics-model observation groups.
+
+Upstream: robotic_world_model `config/anymal_d/flat_env_cfg.py` and `agents/rsl_rl_ppo_cfg.py` (82147f9).
+"""
+
+from isaaclab.managers import ObservationGroupCfg as ObsGroup
+from isaaclab.managers import ObservationTermCfg as ObsTerm
+from isaaclab.managers import RewardTermCfg as RewTerm
+from isaaclab.managers import SceneEntityCfg
+from isaaclab.utils import configclass
+from isaaclab_tasks.core.velocity import mdp
+from isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg import (
+    AnymalDFlatPPORunnerCfg,
+)
+from isaaclab_tasks.core.velocity.config.anymal_d.flat_env_cfg import (
+    AnymalDFlatEnvCfg as IsaacLabAnymalDFlatEnvCfg,
+)
+from isaaclab_tasks.core.velocity.velocity_env_cfg import ObservationsCfg, RewardsCfg
+
+from oamt.rwm.cfg import (
+    RslRlMbrlImaginationCfg,
+    RslRlMbrlOnPolicyRunnerCfg,
+    RslRlMbrlPpoAlgorithmCfg,
+    RslRlNormalizerCfg,
+    RslRlSystemDynamicsCfg,
+)
+from oamt.tasks import mdp as oamt_mdp
+
+
+@configclass
+class RewardsCfgTrain(RewardsCfg):
+    stand_still = RewTerm(
+        func=oamt_mdp.joint_pos_stand_still,
+        weight=-1.0,
+        params={"command_name": "base_velocity", "threshold": 0.05},
+    )
+
+
+@configclass
+class ObservationsCfgPretrain(ObservationsCfg):
+    """The policy observations plus the dynamics model's inputs and output heads (order preserved)."""
+
+    @configclass
+    class SystemStateCfg(ObsGroup):
+        base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
+        base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
+        projected_gravity = ObsTerm(func=mdp.projected_gravity)
+        joint_pos = ObsTerm(func=mdp.joint_pos_rel)
+        joint_vel = ObsTerm(func=mdp.joint_vel_rel)
+        joint_torque = ObsTerm(func=mdp.joint_effort)
+
+        def __post_init__(self) -> None:
+            self.enable_corruption = False
+            self.concatenate_terms = True
+
+    @configclass
+    class SystemActionCfg(ObsGroup):
+        pred_actions = ObsTerm(func=mdp.last_action)
+
+        def __post_init__(self) -> None:
+            self.enable_corruption = False
+            self.concatenate_terms = True
+
+    @configclass
+    class SystemContactCfg(ObsGroup):
+        thigh_contact = ObsTerm(
+            func=oamt_mdp.body_contact,
+            params={
+                "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*THIGH"),
+                "threshold": 1.0,
+            },
+        )
+        foot_contact = ObsTerm(
+            func=oamt_mdp.body_contact,
+            params={
+                "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*FOOT"),
+                "threshold": 1.0,
+            },
+        )
+
+        def __post_init__(self) -> None:
+            self.enable_corruption = False
+            self.concatenate_terms = True
+
+    @configclass
+    class SystemTerminationCfg(ObsGroup):
+        base_contact = ObsTerm(
+            func=oamt_mdp.body_contact,
+            params={
+                "sensor_cfg": SceneEntityCfg("contact_forces", body_names="base"),
+                "threshold": 1.0,
+            },
+        )
+
+        def __post_init__(self) -> None:
+            self.enable_corruption = False
+            self.concatenate_terms = True
+
+    system_state: SystemStateCfg = SystemStateCfg()
+    system_action: SystemActionCfg = SystemActionCfg()
+    system_contact: SystemContactCfg = SystemContactCfg()
+    system_termination: SystemTerminationCfg = SystemTerminationCfg()
+
+
+@configclass
+class AnymalDFlatEnvCfg(IsaacLabAnymalDFlatEnvCfg):
+    rewards: RewardsCfgTrain = RewardsCfgTrain()
+
+
+@configclass
+class AnymalDFlatPretrainEnvCfg(AnymalDFlatEnvCfg):
+    observations: ObservationsCfgPretrain = ObservationsCfgPretrain()
+
+
+@configclass
+class AnymalDFlatFinetuneEnvCfg(AnymalDFlatPretrainEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.scene.num_envs = 10
+        self.scene.env_spacing = 2.5
+        self.observations.policy.enable_corruption = False
+        self.commands.base_velocity.class_type = oamt_mdp.SampleUniformVelocityCommand
+
+
+# Normalizers of the dynamics model state ([lin vel, ang vel, gravity, 12 joint pos, 12 joint vel, 12 torques]) and action.
+STATE_MEAN = (
+    [0.0] * 8
+    + [-1.0]
+    + [0.0] * 24
+    + [-2.0, -2.0, 2.0, 2.0, -6.0, 8.0, -6.0, 8.0, 12.0, -12.0, 12.0, -12.0]
+)
+STATE_STD = (
+    [0.5, 0.5, 0.1, 0.3, 0.3, 0.5, 0.02, 0.02, 0.04]
+    + [0.15] * 12
+    + [1.0] * 4
+    + [1.5] * 4
+    + [2.5] * 4
+    + [15.0] * 12
+)
+
+
+@configclass
+class AnymalDFlatPPOPretrainRunnerCfg(AnymalDFlatPPORunnerCfg, RslRlMbrlOnPolicyRunnerCfg):
+    # configclass resolves the stock base's default first, so the runner class is named again here
+    class_name = "oamt.rwm.runners.mbpo_on_policy_runner:MBPOOnPolicyRunner"
+    run_name = "pretrain"
+    system_dynamics = RslRlSystemDynamicsCfg(
+        ensemble_size=1,
+        history_horizon=32,
+        architecture_config={
+            "type": "rnn",
+            "rnn_type": "gru",
+            "rnn_num_layers": 2,
+            "rnn_hidden_size": 256,
+            "state_mean_shape": [128],
+            "state_logstd_shape": [128],
+            "extension_shape": [128],
+            "contact_shape": [128],
+            "termination_shape": [128],
+        },
+        freeze_auxiliary=False,
+    )
+    imagination = RslRlMbrlImaginationCfg(
+        num_envs=0,
+        num_steps_per_env=0,
+        max_episode_length=0,
+        command_resample_interval_range=None,
+        uncertainty_penalty_weight=-0.0,
+        state_normalizer=RslRlNormalizerCfg(mean=STATE_MEAN, std=STATE_STD),
+        action_normalizer=RslRlNormalizerCfg(mean=[0.0] * 12, std=[1.0] * 12),
+    )
+    algorithm = RslRlMbrlPpoAlgorithmCfg(
+        value_loss_coef=1.0,
+        use_clipped_value_loss=True,
+        clip_param=0.2,
+        entropy_coef=0.005,
+        num_learning_epochs=5,
+        num_mini_batches=4,
+        learning_rate=1.0e-3,
+        system_dynamics_learning_rate=1.0e-3,
+        system_dynamics_weight_decay=0.0,
+        schedule="adaptive",
+        gamma=0.99,
+        lam=0.95,
+        desired_kl=0.01,
+        max_grad_norm=1.0,
+        system_dynamics_forecast_horizon=8,
+        system_dynamics_loss_weights={
+            "state": 1.0,
+            "sequence": 1.0,
+            "bound": 1.0,
+            "kl": 0.1,
+            "extension": 1.0,
+            "contact": 1.0,
+            "termination": 1.0,
+        },
+        system_dynamics_num_mini_batches=20,
+        system_dynamics_mini_batch_size=5000,
+        system_dynamics_replay_buffer_size=1000,
+        system_dynamics_num_eval_trajectories=100,
+        system_dynamics_len_eval_trajectory=400,
+        system_dynamics_eval_traj_noise_scale=[0.1, 0.2, 0.4, 0.5, 0.8],
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.max_iterations = 2000
+
+
+@configclass
+class AnymalDFlatPPOFinetuneRunnerCfg(AnymalDFlatPPOPretrainRunnerCfg):
+    run_name = "finetune"
+    load_system_dynamics = True
+    system_dynamics_warmup_iterations = 500
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.imagination.num_envs = 8192
+        self.imagination.num_steps_per_env = 24
+        self.imagination.max_episode_length = 256
+        self.imagination.command_resample_interval_range = [100, 120]
+        self.imagination.uncertainty_penalty_weight = -0.0
