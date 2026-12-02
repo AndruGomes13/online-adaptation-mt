@@ -71,6 +71,7 @@ split-on-trailing-comma = false
 ]
 "tests/*" = [
   "INP001", # Tests are not a package.
+  "PLC2701", # Tests may reach into private names.
 ]
 
 [lint.pydocstyle]
