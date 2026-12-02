@@ -56,7 +56,10 @@ venv) pins `torch==2.11.0`, `warp-lang==1.17.0`, `newton[sim]==1.6.1`, `rsl-rl-l
    `storage/replay_buffer.py`, `runners/off_policy_runner.py`, `algorithms/sac.py`. The runner and algorithm
    constructor signatures, the config keys the runner reads (`actor`, `critic`, `algorithm`, `obs_groups`, `logger`,
    `save_interval`, …) and `OnPolicyRunner.load(path, load_cfg, strict, map_location)` are identical in 5.5.1 and
-   6.0.0, which is why Isaac Lab 3.0.0's wrapper works unmodified. `algorithm.class_name` is resolved with
+   6.0.0, which is why Isaac Lab 3.0.0's wrapper works unmodified. One thing to know: 3.0.0's model configs still
+   carry rsl_rl 5 fields (`stochastic`), and `isaaclab_rl.rsl_rl.handle_deprecated_rsl_rl_cfg` rewrites them for the
+   installed version; the train/play entrypoints call it, so anything that builds a runner itself (our eval CLI)
+   must call it too. `algorithm.class_name` is resolved with
    `rsl_rl.utils.resolve_callable`, which accepts `"package.module:Class"`, so a custom algorithm plugs into the
    stock runner without forking. `Symmetry` has `use_mirror_loss` / `mirror_loss_coeff` (agent-5's G1 fix is a
    config flag).
