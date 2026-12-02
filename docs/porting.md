@@ -111,9 +111,13 @@ override-dependencies = [
 # newton = { path = "/home/andreg/Repos/newton", editable = true }  # or a local clone
 ```
 
-Isaac Sim is not a dependency: ovphysx trains, OVRTX records video. Keep the `isaacsim` extra out unless a Kit-only
-tool (USD import of a new robot, the Kit viewport) is needed, and then install it in a separate venv with the
-overrides of §1.4.
+Isaac Sim is not a dependency: ovphysx trains, OVRTX records video. The backend is only a `physics=` setting, so
+Isaac Sim PhysX stays one flag away. ovphysx 0.6.x has rough edges around compliant materials:
+`isaaclab_ov/cloner/replicate.py` falls back to a full-stage import because native clones lose
+acceleration-spring compliance in OVPhysX 0.6.3, and material randomization stores compliant stiffness as negative
+restitution. So step 3a starts with one check (a single compliant tile under the robot: penetration, contact force,
+startup time, on `ovphysx` and `isaacsim_physx`); if ovphysx is off or much slower, the compliant tasks train on
+`isaacsim_physx` and `isaacsim` becomes an optional dependency group with the overrides of §1 item 4. Not before.
 
 ## 2. Feature table
 
@@ -136,13 +140,13 @@ terminated are excluded from the PPO batch), `wandb_utils.add_figure`, and the `
 | RWM `ReplayBuffer` (per-env sequences with reset-aware index generation for the dynamics model) | `storage/replay_buffer.py` | port into `rwm/storage/replay_buffer.py` | rsl_rl 6's new `ReplayBuffer` (for SAC) has `sample_sequence` but different reset/ordering semantics; keeping the authors' buffer keeps the dynamics-training loop identical. Deviation recorded in `rwm/UPSTREAM.md`. |
 | `valid_env_mask` in `RolloutStorage` | `storage/rollout_storage.py` diff vs 3.1.0 | port as `rwm/storage/rollout_storage.py` (subclass of rsl_rl 6 `RolloutStorage`, masked `generator`/`mini_batch_generator`) | Needed for imagination termination; rsl_rl 6 has no mask. Small. |
 | `Plotter` (PCA, trajectory figures) + wandb `add_figure` | `modules/plotter.py`, `utils/wandb_utils.py` | defer | Diagnostics only; rsl_rl 6's `Logger` owns the writer. Add a matplotlib helper when the step-2 loss curve needs it. |
-| Imagination env, online (`ManagerBasedMBRLEnv`, `AnymalDManagerBasedMBRLEnv`: state parsing, imagination rewards, command/interval resampling in imagination) | `source/mbrl/mbrl/mbrl/envs/manager_based_mbrl_env.py`, `.../config/anymal_d/envs/anymal_d_manager_based_mbrl_env.py` | redesign: one `rwm/imagination_env.py` | The offline trainer re-implements the same reward terms, state layout and command logic (`scripts/.../model_based/envs/{base,anymal_d_flat}.py`, 494 lines). One imagination env, constructed either from a live `ManagerBasedRLEnv` (online) or from a dataset of initial states (offline), removes the duplicate. Reward terms come from the task's reward config, not a hand-written copy. |
-| Imagination env, offline + offline trainer (`PolicyTraining`, `ModelBasedExperiment`, dataclass configs, `utils/math.py`) | `scripts/reinforcement_learning/model_based/` (3 364 lines) | merge into the row above + `cli/train.py --offline` | `utils/math.py` (2 002 lines) is a copy of `isaaclab.utils.math`: drop. `PolicyTraining.learn` is `OnPolicyRunner.learn` without a simulator: run the MBPO runner with zero real envs instead. The dataclass config tree becomes the same `RslRl*Cfg` classes the online run uses. |
+| Imagination env, online (`ManagerBasedMBRLEnv`, `AnymalDManagerBasedMBRLEnv`: state parsing, hand-written imagination rewards on predicted state tensors, command/interval resampling in imagination) | `source/mbrl/mbrl/mbrl/envs/manager_based_mbrl_env.py`, `.../config/anymal_d/envs/anymal_d_manager_based_mbrl_env.py` | port upstream-shaped: `rwm/envs/manager_based_mbrl_env.py`, `rwm/envs/anymal_d_manager_based_mbrl_env.py`, close to upstream text | Authors' code; file-to-file mapping is what the upstream re-sync needs. The rewards stay hand-written: Isaac Lab reward terms read the simulator, imagination rewards read predicted tensors. |
+| Offline trainer (`PolicyTraining`, `ModelBasedExperiment`, offline imagination envs, dataclass configs, `utils/math.py`) | `scripts/reinforcement_learning/model_based/` (3 364 lines) | defer | Not ported in step 2. If offline training is needed later, first show that the MBPO runner with zero real envs works, then decide between that and porting this trainer; record the decision in `rwm/UPSTREAM.md`. `utils/math.py` (2 002 lines) is a copy of `isaaclab.utils.math` and is dropped either way. The RWM-U check of step 2 uses the finetune (online imagination) task. |
 | Pretrain / Finetune / Visualize task variants and `system_*` observation groups (`SystemStateCfg`, `SystemActionCfg`, `SystemExtensionCfg`, `SystemContactCfg`, `SystemTerminationCfg`) | `.../config/anymal_d/flat_env_cfg.py`, `agents/rsl_rl_ppo_cfg.py`, `mbrl/rl/rsl_rl/rl_cfg.py` | port as task variants in `tasks/anymal_d.py` + `rwm/cfg.py` | The observation groups are the dynamics-model interface; keep names. `Init` variant (plain PPO) becomes the stock flat task. |
 | `ManagerBasedVisualizeEnv` + `visualize.py` (imagination rollouts rendered next to the real robot) | `mbrl/envs/manager_based_visualize_env.py`, `scripts/.../rsl_rl/visualize.py` | defer | Useful figure for the thesis, not needed for any acceptance check; needs the Kit or OVRTX viewer design first. |
 | Authors' pretrained ensemble and dataset (`assets/models/pretrain_rnn_ens.pt`, `assets/data/state_action_data_0.csv`) | `assets/` | drop | Trained on Isaac Lab 2.2 state layout; no backward compatibility required. Step 2 regenerates both (pretraining run, recorded initial states). |
 | Velocity/pose command terms, visualize events, `body_contact` observation | `mbrl/envs/mdp/` | merge into `tasks/mdp.py` | Keep only what the imagination env uses (command resampling with interval, contact observation). |
-| Author bug: `joint_acc = (joint_vel - last_obs["policy"][:, 12:24]) / dt` (slice 12:24 is `joint_pos_rel`, so the "acceleration" is velocity minus position) | `anymal_d_manager_based_mbrl_env.py:112`, `model_based/envs/anymal_d_flat.py:122` | fix, record as deviation | With one imagination env the fix is one line: keep the previous imagined `joint_vel`. The `dof_acc_l2` reward weight is small (−2.5e-7), so the effect on the RWM-U result is expected to be small; measure in step 2 (train both ways once). |
+| Author bug: `joint_acc = (joint_vel - last_obs["policy"][:, 12:24]) / dt` (slice 12:24 is `joint_pos_rel`, so the "acceleration" is velocity minus position) | `anymal_d_manager_based_mbrl_env.py:112`, `model_based/envs/anymal_d_flat.py:122` | port with the bug kept, fix in a separate commit | Reproduce step 2's behavioural check with the author's code first, so a failed check is not ambiguous between a porting bug and the fix; then fix (previous imagined `joint_vel`) and A/B once. Both recorded in `rwm/UPSTREAM.md`. |
 
 ### 2.2 My changes to the training stack
 
@@ -175,11 +179,11 @@ terminated are excluded from the PPO batch), `wandb_utils.add_figure`, and the `
 |---|---|---|---|
 | `Bench-{Flat,Compliant,Rough,Mixed}` ANYmal-D tasks (shared 48-dim blind obs, `system_*` groups, rough-task rewards + `stand_still`, one PPO config, 1500 it) + `MixedTerrainImporter` (compliant columns in the rough curriculum) | #25 (`anymal_d_bench/`) | port as `tasks/anymal_d.py` variants | The fixed envs every method trains on. Mixed's "placeholder sub-terrain + separate box per tile" trick is needed because the generator merges tiles into one mesh; keep it. The reward TODO (crouched skating gait, `docs/plans/sim2sim-solver-sensitivity.md`) is a follow-up, not a port item. |
 | `Bench-Sand` + 1 m sand pits in Mixed + shank RFT + `base_near_surface` termination | `benchmark-rft-wip` (cbc4a05) | defer | Unmerged WIP with a known bug (sand only acts in each env's spawn tile). |
-| MPM sand (`SandCfg`, `add_sand` proxy coupler, `kinematic_box_cfg`, `reset_sand_solver`, `sand_diverged`, module constants) | #8, #23, #26 (`eval_newton/src/eval_newton/sand.py`) | port as `sand/mpm.py` | Evaluation-only Newton sand. `reset_sand_solver` keeps `flags=StateFlags.PARTICLE` (#26: without it the coupled MuJoCo state reset zeroed the joints). `substeps=1` because of newton#5517 stays until the fork fix is in the pinned Newton. Uses the private `_generate_grid_particles` (pinned `isaaclab==3.0.0`). |
+| MPM sand (`SandCfg`, `add_sand` proxy coupler, `kinematic_box_cfg`, `reset_sand_solver`, `sand_diverged`, module constants) | #8, #23, #26 (`eval_newton/src/eval_newton/sand.py`) | port as `sand/mpm.py`, on the built-in support | `sand.py` already builds on Isaac Lab 3's `NewtonMPMManager`, `MPMSolverCfg` and the MPM grid/points spawners. What the built-ins lack and the module adds: the particle mask under the strip ramps (explicit `MPMPointsCfg` from the grid lattice, which is why it imports the private `_generate_grid_particles`), kinematic walls with the particle contact margin, `reset_solver_state(flags=StateFlags.PARTICLE)` (#26: without it the coupled MuJoCo reset zeroed the joints), the per-env divergence check, and the tuned solver constants (`substeps=1` for newton#5517, relaxed proxies, 5 coupling passes). In 3b, check whether the lattice can be built from public spawner API; if so drop the private import. |
 | Strip pit (`StripLayout`, ramps, `add_strip`, `strip_sand_cfg`) | #23 (`strip/layout.py`, `scene.py`) | port as `terrain/strip.py` | Backend-agnostic boxes; with sand on Newton, rigid/empty pit on both. |
 | Strip-crossing eval (`StripVelocityCommand`, `CrossingTracker`: crossed/fell/veered/stuck/diverged, pit progress, CoT; `eval_strip.py` cyclopts CLI; `--spawn_gap`, `--crossed_margin`, `--ground {flat,pit,sand}`, G1 support) | #11, agent-5/6 uncommitted `eval_newton/scripts/` additions | port as `cli/eval.py strip` | The main sand metric. The task is built from the training task config (`build_env_cfg` on `Isaac-Velocity-Flat-AnymalD` today → on our own task), so joint-order remapping disappears. |
 | Eval suite (versioned condition set, resume, `summary.json`) | #25 (`eval_suite.py`) | port | Small; keep `SUITE_VERSION`. |
-| Sim-to-sim PhysX vs Newton on Bench-Mixed (`terrain.npz` hand-off, compliant tile matching through MuJoCo force-space mode, `kd × 1/sqrt(1−d)` damping correction, friction set to 0.6 on both) | #27 (open) | redesign | On one stack the check is the same script run twice with `physics=ovphysx` and `physics=newton_mjwarp`: no terrain export (same generator, same seed; assert the meshes match once), no joint-order remap, same actuator. What remains physical: (1) compliant tiles map to `NewtonMaterialCfg.contact_stiffness/damping`; (2) the `1/sqrt(1−d)` damping correction is what your Newton PR #5766 fixes at the source, so apply it only while the pinned Newton lacks the fix (one flagged line); (3) friction combine: set `friction_combine_mode="max"` on the PhysX materials with one coefficient per body (PhysX default multiply vs MuJoCo max is otherwise a hidden 0.6 vs 1.0 difference). Known noise floor from the old run: PhysX-vs-Newton gap ≈ PhysX 4/0-vs-16/4 solver-iteration gap. |
+| Sim-to-sim PhysX vs Newton on Bench-Mixed (`terrain.npz` hand-off, compliant tile matching through MuJoCo force-space mode, `kd × 1/sqrt(1−d)` damping correction, friction set to 0.6 on both) | #27 (open) | redesign | On one stack the check is the same eval run twice with `physics=ovphysx` and `physics=newton_mjwarp`: no terrain export (same generator, same seed; assert the meshes match once), no joint-order remap, same actuator. What remains physical: (1) compliant tiles map to `NewtonMaterialCfg.contact_stiffness/damping`; (2) the `1/sqrt(1−d)` damping correction behind a named constant `NEWTON_5766_FIXED = False` (`# newton#5766`) flipped by hand when the pin moves, since a fork commit reports the same `newton.__version__`; (3) friction combine: set `friction_combine_mode="max"` on the PhysX materials with one coefficient per body (PhysX default multiply vs MuJoCo max is otherwise a hidden 0.6 vs 1.0 difference). Old result to keep in mind: compliant tiles track about 2× worse in Newton; that is a physics gap, not a porting target. |
 | `eval_newton.deploy` (policy-specific actuator/joint-order config shared by the Newton evals) | #27 | drop | Only needed across versions. |
 
 ### 2.5 Sand on PhysX (3D-RFT), master only
@@ -187,13 +191,11 @@ terminated are excluded from the PPO batch), `wandb_utils.add_figure`, and the `
 | Feature | Source | Decision | Reason |
 |---|---|---|---|
 | 3D-RFT (`rft3d.py`: generic stress fits, media scaling, leading-edge rule, box/sphere surface grids, `v_eps` static support) + `test_rft3d.py` | #9 (`mbrl/sand/rft3d.py`) | port as `sand/rft3d.py` | Pure torch. Note for later: agent-6's copy (`g1_gm_loco/rft3d.py`) fixes the `c3^16` coefficient typo and adds plasticity; fold those two changes in when that branch is picked up. |
-| `RFTSandAction` (action term applying the sand wrench per substep via the instantaneous wrench composer), `SandBed` with per-env depth/material resampling, `reset_root_on_sand`, `sand_term` | #9 (`mbrl/sand/rft_sand.py`) | port as `sand/rft_action.py`, with one change | Pass the element positions to `add_forces_and_torques_index(..., positions=, is_global=True)` and let the composer build the moment, instead of computing the lever about `body_com_pos_w` by hand (§3). Keep the opt-in sim test (`test_rft_sand_sim.py`: settling, weight support, offset-CoM tilt). |
+| `RFTSandAction` (action term applying the sand wrench per substep via the instantaneous wrench composer), `SandBed` with per-env depth/material resampling, `reset_root_on_sand`, `sand_term` | #9 (`mbrl/sand/rft_sand.py`) | port as `sand/rft_action.py`, lever computed by hand as upstream | Keep the lever about `body_com_pos_w`. The composer's `positions=` path is only adopted if the offset-CoM sim test (`test_rft_sand_sim.py`, written first) passes against it on Isaac Lab 3; on 2.3 that path took the lever from the link origin, which was measured wrong (§3). |
 | RFT calibration against Newton MPM (G1 foot experiments, pydantic schema, `fit_rft.py`, `G1_NEWTON_SAND_MU06` preset, `test_fit_rft.py`) | #21 | port as `cli/calibrate.py` + `sand/calibration.py` | On one stack the Newton recording and the PhysX replay are two calls of the same code with `physics=`. Keep the data file. The G1 foot box is just a box here, no G1 robot needed. |
 
 ### 2.6 Unmerged experiments, audited for later (not planned)
 
-| Feature | Source | Decision | Reason |
-|---|---|---|---|
 These stay on their branches. What to know when they are picked up, so the port of master does not close doors:
 
 | Feature | Source | Note for later |
@@ -210,9 +212,9 @@ These stay on their branches. What to know when they are picked up, so the port 
 
 | Gap | Finding | What the port does |
 |---|---|---|
-| Wrench composer applies forces at the CoM, not the link origin | Confirmed in `isaaclab/utils/wrench_composer.py`: with `positions=None` forces act at the CoM and produce no moment; with `positions` (world points, `is_global=True`) the composer adds `r × F` itself. The old `RFTSandAction` computed its own lever about `body_com_pos_w` (correct); agent-6's `rft_action.py` sums the moment "about the foot link origin" then hands it to the composer, which is a frame mismatch unless the force is also moved. | The merged sand term passes the surface-element positions and per-element forces to `add_forces_and_torques_index(..., positions=, is_global=True)` and no torque of its own. One opt-in sim test: a box with an offset CoM tilts the right way on both backends. |
+| Wrench composer applies forces at the CoM, not the link origin | `isaaclab/utils/wrench_composer.py` docstring: with `positions=None` forces act at the CoM with no moment; with `positions` (world points, `is_global=True`, or body-frame offsets from the CoM) the composer adds `r × F` itself. On 2.3 the `positions=` path used the link origin, which was measured wrong for an offset CoM. Not re-measured on 3.0.0 yet. | Keep the hand-computed lever about `body_com_pos_w`. Write the offset-CoM sim test first (a box whose CoM is offset tilts the right way, both backends), run it against the composer path, and switch only if it passes. |
 | PhysX vs Newton friction combine (multiply vs max) | Isaac Lab 3 exposes `friction_combine_mode` on `PhysxRigidBodyMaterialCfg`; MuJoCo-Warp takes the max. | Set `"max"` explicitly on every PhysX material and give each body one coefficient, so both backends see the same number. Assert in the sim2sim script. |
-| Compliant contact damping `kd × 1/sqrt(1−d_max)` on Newton | Your Newton PR #5766 ("Fix MuJoCo force-space contact damping ratio") addresses the cause; still open, so the pinned 1.6.1 has the bug. | One line, flagged `# newton#5766`, applied only when `newton.__version__` lacks the fix; removed when the fork pin moves. |
+| Compliant contact damping `kd × 1/sqrt(1−d_max)` on Newton | Your Newton PR #5766 ("Fix MuJoCo force-space contact damping ratio") addresses the cause; still open, so the pinned 1.6.1 has the bug. | One line behind `NEWTON_5766_FIXED = False` (`# newton#5766`), flipped by hand when the pin moves; a fork commit reports the same `newton.__version__`, so no version detection. |
 | LSTM actuator torque-speed clamp | Fixed in Isaac Lab 3 (`actuator_net.py:92`). | Nothing to port. |
 | `reset_sand_solver` needing `flags=StateFlags.PARTICLE` | Still required on `NewtonMPMManager.reset_solver_state` (3.0.0). | Keep, with the #26 comment. |
 | Imagination `joint_acc` from the `joint_pos` slice | Confirmed in both envs (§2.1). | Fix; A/B once in step 2. |
@@ -237,7 +239,8 @@ src/oamt/
   tasks/      anymal_d.py  mdp.py                   gym registrations, task variants, MDP terms
   terrain/    tiles.py  strip.py  mixed.py          compliant tiles, strip pit, mixed importer
   sand/       rft3d.py  rft_action.py  mpm.py  calibration.py
-  rwm/        UPSTREAM.md  cfg.py  imagination_env.py
+  rwm/        UPSTREAM.md  cfg.py
+              envs/manager_based_mbrl_env.py  envs/anymal_d_manager_based_mbrl_env.py
               algorithms/mbpo_ppo.py  modules/system_dynamics.py  modules/architectures/{mlp,rnn}.py
               runners/mbpo_on_policy_runner.py  storage/{replay_buffer,rollout_storage}.py   (upstream file names)
   rma/        models.py  adaptation.py  cfg.py
@@ -252,38 +255,43 @@ and every deliberate deviation with one line each.
 
 ## 6. Steps and acceptance checks
 
+Acceptance philosophy (every step): matching old numbers is not a goal. The old results carry known bugs (sand
+reset, LSTM clamp, the `joint_acc` quirk), so they are a sanity reference, not ground truth. A step is accepted when
+the feature works and behaves plausibly, with checks that would catch a porting bug; old numbers are a ballpark,
+at most one run per arm. GPU runs are queued one at a time.
+
 1. **Skeleton and baseline.** uv project on Python 3.12, `isaaclab[ovphysx]==3.0.0` + `rsl-rl-lib==6.0.0`
    override, Newton swap hook, python-starter tooling, `cli/train.py`/`play.py`/`eval.py` thin wrappers over
-   `isaaclab_rl.entrypoints`. *Accept:* stock `Isaac-Velocity-Flat-AnymalD` PPO, seed 42, 4096 envs, 2000 it,
-   headless on ovphysx; report mean reward, `error_vel_xy`, steps/s next to the old repo run with the same seed and
-   iterations (old pretrain run 2026-11-19_14-52-21: 80.6k steps/s, mean reward 23.05 over the last 100 it,
-   `error_vel_xy` 0.20; that run also trained the dynamics model, so the old plain-PPO number is re-run in step 1).
-   Plus one `--video --viz newton_rtx` clip and one `physics=newton_mjwarp` run of the same task.
-2. **RWM / RWM-U on rsl_rl 6.** `rwm/` as in §5, pretrain and finetune task variants, offline mode, `evaluate`
-   protocol. *Accept:* reproduce `logs/eval/offline_rwmu.json`'s contrast: 2000-it pretraining (dynamics RNN
-   ensemble, history 32, forecast 8), then 500 offline iterations × 3 seeds with uncertainty penalty −1 vs 0,
-   evaluated on the pretrain task with 1024 envs × 2 episodes, seed 42. Old numbers: fall rate 0.39/0.23/0.72 with
-   the penalty vs 0.89/0.89/0.92 without; mean return 10.0/14.1/−12.5 vs −16.1/−13.9/−12.6. Pass = penalty lowers
-   the fall rate for every seed. Also a world-model pretraining loss curve (state loss per iteration) comparable to
-   the old run's `Loss/system_dynamics_*` tensorboard scalars.
-3. **Benchmark envs, ground compliance, Newton eval, sim-to-sim.** `Bench-*` tasks with the mixed-terrain
-   importer, compliant tiles via per-backend materials (`Ground-{Hard,Soft,DR}` as stiffness options), strip pit,
-   MPM sand, strip-crossing eval, eval suite, and the sim2sim check as the same eval under two `physics=` values.
-   *Accept:* Bench-Mixed policy (1500 it) evaluated on the strip on both backends; rigid strip crossed 16/16 on
-   both; Bench-Mixed sim2sim gap (fell, lin, yaw) within the old noise floor (0.003, 0.004, 0.023 mean abs over
-   terrain groups); the Ground-{Hard,Soft,DR} stiffness sweep reproduces the ordering at 2.5 kN/m (hard ≫ soft ≈
-   DR, old 0.82 / 0.27 / 0.24 fall rate).
-4. **RMA core.** `rma/` on rsl_rl 6 (encoder actor, adaptation module, distillation phase), toy-env tests.
-   *Accept:* `test_rma` passes on the new stack (phase 1 trains, phase 2 regresses the latent on the toy env);
-   one phase-1 + phase-2 run on the Ground-DR task trains without error and the adaptation module explains ≥ 85 %
-   of the latent variance (old: 89 %).
-5. **3D-RFT sand and calibration.** `sand/rft3d.py`, `sand/rft_action.py`, `cli/calibrate.py`. *Accept:*
-   `test_rft3d` / `test_fit_rft` pass; the opt-in `test_rft_sand_sim` passes on `ovphysx`; the calibration
-   reproduces `xi` ≈ 3.5e6 N/m³ for the G1 foot box on Newton MPM sand (friction 0.6), loss ≈ 4.6 with the
-   preset vs ≈ 7.2 with the old defaults.
+   `isaaclab_rl.entrypoints`. *Accept:* stock flat ANYmal-D PPO learns to walk on ovphysx (seed 42, 4096 envs,
+   2000 it); reward, `error_vel_xy` and steps/s in the old ballpark (old pretrain run 2026-11-19_14-52-21: 80.6k
+   steps/s, mean reward 23.05, `error_vel_xy` 0.20; that run also trained the dynamics model). One
+   `--video --viz newton_rtx` clip and one `physics=newton_mjwarp` run of the same task.
+2. **RWM / RWM-U on rsl_rl 6.** `rwm/` as in §5 with upstream file names, pretrain and finetune task variants,
+   `evaluate` protocol, `UPSTREAM.md`. *Accept:* the world-model loss decreases to a level similar to the old run
+   (`Loss/system_dynamics_*`), and in the finetune task the uncertainty penalty lowers imagination-trained falls vs
+   no penalty, 1 seed per arm, evaluated with 1024 envs × 2 episodes. Old 3-seed offline numbers are reference
+   only: fall rate 0.39/0.23/0.72 with the penalty vs 0.89/0.89/0.92 without. Done with the author's `joint_acc`
+   kept; then the fix in its own commit, A/B once.
+3. **Benchmark, Newton eval, sim-to-sim**, three PRs:
+   - **3a** benchmark tasks (`Bench-{Flat,Compliant,Rough,Mixed}`, mixed-terrain importer) and compliant tiles via
+     per-backend materials, starting with the ovphysx-vs-isaacsim_physx compliance check of §1.2. *Accept:* each
+     task trains without error; a hard-ground policy falls more on soft ground than a DR policy (one seed each).
+   - **3b** strip pit, MPM sand, strip-crossing eval, eval suite. *Accept:* the strip runs with `flat`, `pit` and
+     `sand` ground; a flat policy crosses the rigid strip and falls or stalls in sand; no MPM divergence on a
+     default crossing.
+   - **3c** sim2sim as the same eval under two `physics=` values. *Accept:* rigid tiles match between backends
+     (fell, lin, yaw within the old rigid-group gaps); compliant tiles not worse than the old ≈2× tracking gap.
+     Closing that gap is research, out of scope.
+4. **RMA core.** `rma/` on rsl_rl 6 (encoder actor, adaptation module, distillation phase), toy-env tests kept.
+   *Accept:* `test_rma` passes; phases 1 and 2 train on Ground-DR without error; the adaptation-module latent
+   tracks the encoder latent (report R², no threshold).
+5. **3D-RFT sand and calibration.** `sand/rft3d.py`, `sand/rft_action.py`, `cli/calibrate.py`, with the
+   offset-CoM composer test of §3 first. *Accept:* `test_rft3d` / `test_fit_rft` pass; the opt-in
+   `test_rft_sand_sim` passes on `ovphysx`; the calibration fit converges to a `xi` of the same order as before
+   (≈3.5e6 N/m³).
 
 Later, when their branches are ready (not planned here): G1, GM-Loco, robust DR, the sand-adaptation pipeline,
-the RMA pipeline (#10), `Bench-Sand`.
+the RMA pipeline (#10), `Bench-Sand`, the offline trainer.
 
-Order rationale: 3 before 4 because RMA trains on the compliant ground task; 5 last because nothing on master
-depends on it and the calibration needs the Newton sand of step 3.
+Order rationale: steps 0–2 first, step 2 is the priority; 3 before 4 because RMA trains on the compliant ground
+task; 5 last because nothing on master depends on it and the calibration needs the Newton sand of 3b.
