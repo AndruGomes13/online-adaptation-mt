@@ -7,7 +7,7 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
 | here | upstream | status |
 |---|---|---|
 | `modules/system_dynamics.py`, `modules/architectures/{mlp,rnn}.py` | `rsl_rl/modules/system_dynamics.py`, `rsl_rl/modules/architectures/` | verbatim (import path only) |
-| `storage/replay_buffer.py` | `rsl_rl/storage/replay_buffer.py` | verbatim |
+| `storage/replay_buffer.py` | `rsl_rl/storage/replay_buffer.py` | the ring is ordered oldest first before sampling (below) |
 | `algorithms/mbpo_ppo.py` | `rsl_rl/algorithms/mbpo_ppo.py` | adapted, see below |
 | `runners/mbpo_on_policy_runner.py` | `rsl_rl/runners/mbpo_on_policy_runner.py` | adapted, see below |
 | `envs/manager_based_mbrl_env.py`, `envs/anymal_d_manager_based_mbrl_env.py` | `mbrl/envs/manager_based_mbrl_env.py`, `config/anymal_d/envs/anymal_d_manager_based_mbrl_env.py` | verbatim except `.torch` on asset data and the `joint_acc` fix below |
@@ -29,8 +29,11 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
   `PPO.update` with `self.storage` pointed at the imagination storage, or at `_CombinedStorage`, a view that yields
   real and imagination mini-batches concatenated. Upstream copied the whole PPO update to swap the generator.
 - `save`/`load` are the rsl_rl 6 hooks (`alg.save()` dict, `alg.load(loaded_dict, load_cfg, strict)`); the dynamics
-  model and its optimizer are added there, and `load_system_dynamics` / `system_dynamics_load_path` moved from the
-  runner config to the algorithm (the runner no longer owns loading).
+  model and its optimizer are added there; the algorithm performs the load (`load_system_dynamics` and
+  `system_dynamics_load_path` stay on the runner config), and `learn` refuses to start when the load was requested
+  but no checkpoint was given.
+- rsl_rl 6's `PPO.update` refreshes the observation normalizers from the real rollout; upstream never refreshed
+  them (its `process_env_step` dropped that call). No effect while `obs_normalization` is off, as in every config.
 - `RolloutStorage.add_transitions` → `add_transition`.
 
 ## Deviations in `runners/mbpo_on_policy_runner.py`
@@ -49,6 +52,11 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
   straight from the ring, so a window crossing the write position joined the newest steps onto data a full
   buffer older (about 4 % of training windows at 1000 slots and 40-step windows, most 400-step evaluation
   windows).
+
+## Omitted from rsl_rl 6's `learn`
+
+- The tensor-valued `max_episode_length` branch of `init_at_random_ep_len` and the `release_cuda_graphs()` cleanup:
+  both no-ops for the manager-based env on one GPU.
 
 ## Upstream behaviour kept (candidates for later A/B runs)
 

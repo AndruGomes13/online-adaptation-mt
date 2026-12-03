@@ -47,6 +47,10 @@ class MBPOOnPolicyRunner(OnPolicyRunner):
             unwrapped.uncertainty_penalty_weight = imagination_cfg["uncertainty_penalty_weight"]
 
     def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False) -> None:
+        if self.alg.load_system_dynamics and not self.alg.system_dynamics_loaded:
+            raise RuntimeError(
+                "load_system_dynamics is set but no checkpoint was loaded: pass --checkpoint."
+            )
         # Randomize initial episode lengths (for exploration)
         if init_at_random_ep_len:
             self.env.episode_length_buf = torch.randint_like(

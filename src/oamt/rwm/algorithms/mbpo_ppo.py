@@ -152,6 +152,7 @@ class MBPOPPO(PPO):
         self.system_dynamics_len_eval_trajectory = system_dynamics_len_eval_trajectory
         self.system_dynamics_eval_traj_noise_scale = system_dynamics_eval_traj_noise_scale
         self.load_system_dynamics = load_system_dynamics
+        self.system_dynamics_loaded = False
         self.system_dynamics_load_path = system_dynamics_load_path
 
         self.state_normalizer = state_normalizer
@@ -464,6 +465,7 @@ class MBPOPPO(PPO):
             self.system_dynamics.load_state_dict(
                 system_dynamics_loaded_dict["system_dynamics_state_dict"]
             )
+            self.system_dynamics_loaded = True
             if load_cfg is None or load_cfg.get("optimizer"):
                 self.system_dynamics_optimizer.load_state_dict(
                     system_dynamics_loaded_dict["system_dynamics_optimizer_state_dict"]

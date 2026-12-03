@@ -15,7 +15,11 @@ from isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg import (
 from isaaclab_tasks.core.velocity.config.anymal_d.flat_env_cfg import (
     AnymalDFlatEnvCfg as IsaacLabAnymalDFlatEnvCfg,
 )
-from isaaclab_tasks.core.velocity.velocity_env_cfg import ObservationsCfg, RewardsCfg
+from isaaclab_tasks.core.velocity.velocity_env_cfg import (
+    ObservationsCfg,
+    RewardsCfg,
+    RoughPhysicsCfg,
+)
 
 from oamt.rwm.cfg import (
     RslRlMbrlImaginationCfg,
@@ -105,6 +109,13 @@ class ObservationsCfgPretrain(ObservationsCfg):
 @configclass
 class AnymalDFlatEnvCfg(IsaacLabAnymalDFlatEnvCfg):
     rewards: RewardsCfgTrain = RewardsCfgTrain()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        physics = self.sim.physics
+        assert isinstance(physics, RoughPhysicsCfg)
+        # Isaac Lab's flat cfg picks Newton; the project trains on PhysX (the preset field is typed loosely)
+        physics.default = physics.ovphysx  # ty: ignore[invalid-assignment]
 
 
 @configclass

@@ -16,7 +16,8 @@ def body_contact(
 ) -> torch.Tensor:
     """Contact status of the sensor's bodies."""
     contact_sensor = cast(ContactSensor, env.scene.sensors[sensor_cfg.name])
-    net_contact_forces = contact_sensor.data.net_forces_w_history.torch
+    # normal forces, as Isaac Lab 3's own base-contact termination and undesired-contact reward read them
+    net_contact_forces = contact_sensor.data.net_normal_forces_w_history.torch
     return (
         torch.max(torch.norm(net_contact_forces[:, :, sensor_cfg.body_ids], dim=-1), dim=1)[0]
         > threshold
