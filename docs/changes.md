@@ -6,7 +6,7 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 
 ## Cross-cutting, new in this repo
 
-- **Pinned joint and body order** (`tasks/anymal_d.py`, `pin_joint_order`). PhysX parses the ANYmal-D articulation
+- **Pinned joint and body order** (`tasks/anymal_d/common.py`, `pin_joint_order`). PhysX parses the ANYmal-D articulation
   by joint type, Newton by leg. Every task pins explicit joint lists and contact-body lists with `preserve_order`,
   so policies transfer between backends. Evidence: the step-1 ovphysx policy on Newton fell in 81 % of episodes
   unpinned, 6 % pinned. `STATE_MEAN` / `STATE_STD` of the RWM state normalizer are in this (PhysX) order.

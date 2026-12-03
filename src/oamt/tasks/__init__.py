@@ -2,7 +2,9 @@
 
 import gymnasium as gym
 
-_ANYMAL = "oamt.tasks.anymal_d"
+_RWM = "oamt.tasks.anymal_d.rwm"
+_BENCH = "oamt.tasks.anymal_d.bench"
+_RMA = "oamt.tasks.anymal_d.rma"
 
 gym.register(
     id="Oamt-Velocity-Flat-AnymalD",
@@ -10,7 +12,7 @@ gym.register(
     disable_env_checker=True,
     kwargs={
         "default_agent": "rsl_rl",
-        "env_cfg_entry_point": f"{_ANYMAL}:AnymalDFlatEnvCfg",
+        "env_cfg_entry_point": f"{_RWM}:AnymalDFlatEnvCfg",
         "rsl_rl_cfg_entry_point": "isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg:AnymalDFlatPPORunnerCfg",
     },
 )
@@ -21,8 +23,8 @@ gym.register(
     disable_env_checker=True,
     kwargs={
         "default_agent": "rsl_rl",
-        "env_cfg_entry_point": f"{_ANYMAL}:AnymalDFlatPretrainEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{_ANYMAL}:AnymalDFlatPPOPretrainRunnerCfg",
+        "env_cfg_entry_point": f"{_RWM}:AnymalDFlatPretrainEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{_RWM}:AnymalDFlatPPOPretrainRunnerCfg",
     },
 )
 
@@ -32,20 +34,20 @@ gym.register(
     disable_env_checker=True,
     kwargs={
         "default_agent": "rsl_rl",
-        "env_cfg_entry_point": f"{_ANYMAL}:AnymalDFlatFinetuneEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{_ANYMAL}:AnymalDFlatPPOFinetuneRunnerCfg",
+        "env_cfg_entry_point": f"{_RWM}:AnymalDFlatFinetuneEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{_RWM}:AnymalDFlatPPOFinetuneRunnerCfg",
     },
 )
 
-for _variant, _runner in [
-    ("Flat", "FlatPPORunner"),
-    ("Compliant", "CompliantPPORunner"),
-    ("Compliant-Hard", "CompliantPPORunner"),
-    ("Compliant-Soft", "CompliantPPORunner"),
-    ("Rough", "RoughPPORunner"),
-    ("Mixed", "MixedPPORunner"),
-    ("Compliant-Rma", "CompliantRmaPPORunner"),
-    ("Compliant-Rma-Adapt", "CompliantRmaAdaptRunner"),
+for _module, _variant, _runner in [
+    (_BENCH, "Flat", "FlatPPORunner"),
+    (_BENCH, "Compliant", "CompliantPPORunner"),
+    (_BENCH, "Compliant-Hard", "CompliantPPORunner"),
+    (_BENCH, "Compliant-Soft", "CompliantPPORunner"),
+    (_BENCH, "Rough", "RoughPPORunner"),
+    (_BENCH, "Mixed", "MixedPPORunner"),
+    (_RMA, "Compliant-Rma", "CompliantRmaPPORunner"),
+    (_RMA, "Compliant-Rma-Adapt", "CompliantRmaAdaptRunner"),
 ]:
     gym.register(
         id=f"Oamt-Bench-{_variant}-AnymalD",
@@ -53,7 +55,7 @@ for _variant, _runner in [
         disable_env_checker=True,
         kwargs={
             "default_agent": "rsl_rl",
-            "env_cfg_entry_point": f"{_ANYMAL}:Bench{_variant.replace('-', '')}EnvCfg",
-            "rsl_rl_cfg_entry_point": f"{_ANYMAL}:Bench{_runner}Cfg",
+            "env_cfg_entry_point": f"{_module}:Bench{_variant.replace('-', '')}EnvCfg",
+            "rsl_rl_cfg_entry_point": f"{_module}:Bench{_runner}Cfg",
         },
     )
