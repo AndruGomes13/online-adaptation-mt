@@ -22,6 +22,7 @@ from isaaclab_tasks.core.velocity.config.anymal_d.flat_env_cfg import (
 )
 from isaaclab_tasks.core.velocity.config.anymal_d.rough_env_cfg import AnymalDRoughEnvCfg
 from isaaclab_tasks.core.velocity.velocity_env_cfg import (
+    LocomotionVelocityRoughEnvCfg,
     ObservationsCfg,
     RewardsCfg,
     RoughPhysicsCfg,
@@ -37,6 +38,29 @@ from oamt.rwm.cfg import (
 from oamt.tasks import mdp as oamt_mdp
 from oamt.terrain.mixed import COMPLIANT_TILE, MixedTerrainImporterCfg, SunkenFlatTerrainCfg
 from oamt.terrain.tiles import TileTerrainImporterCfg
+
+# Policy I/O order of the joints and contact bodies, pinned because the backends parse the articulation
+# differently (PhysX by joint type, Newton by leg) and a policy must transfer between them.
+JOINT_NAMES = [
+    f"{leg}_{joint}" for joint in ("HAA", "HFE", "KFE") for leg in ("LF", "LH", "RF", "RH")
+]
+THIGH_NAMES = [f"{leg}_THIGH" for leg in ("LF", "LH", "RF", "RH")]
+FOOT_NAMES = [f"{leg}_FOOT" for leg in ("LF", "LH", "RF", "RH")]
+
+
+def _joints() -> SceneEntityCfg:
+    return SceneEntityCfg("robot", joint_names=list(JOINT_NAMES), preserve_order=True)
+
+
+def _contacts(body_names: list[str]) -> SceneEntityCfg:
+    return SceneEntityCfg("contact_forces", body_names=list(body_names), preserve_order=True)
+
+
+def pin_joint_order(cfg: LocomotionVelocityRoughEnvCfg) -> None:
+    cfg.actions.joint_pos.joint_names = list(JOINT_NAMES)
+    cfg.actions.joint_pos.preserve_order = True
+    for term in (cfg.observations.policy.joint_pos, cfg.observations.policy.joint_vel):
+        term.params["asset_cfg"] = _joints()
 
 
 @configclass
@@ -57,9 +81,9 @@ class ObservationsCfgPretrain(ObservationsCfg):
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
         projected_gravity = ObsTerm(func=mdp.projected_gravity)
-        joint_pos = ObsTerm(func=mdp.joint_pos_rel)
-        joint_vel = ObsTerm(func=mdp.joint_vel_rel)
-        joint_torque = ObsTerm(func=mdp.joint_effort)
+        joint_pos = ObsTerm(func=mdp.joint_pos_rel, params={"asset_cfg": _joints()})
+        joint_vel = ObsTerm(func=mdp.joint_vel_rel, params={"asset_cfg": _joints()})
+        joint_torque = ObsTerm(func=mdp.joint_effort, params={"asset_cfg": _joints()})
 
         def __post_init__(self) -> None:
             self.enable_corruption = False
@@ -77,17 +101,11 @@ class ObservationsCfgPretrain(ObservationsCfg):
     class SystemContactCfg(ObsGroup):
         thigh_contact = ObsTerm(
             func=oamt_mdp.body_contact,
-            params={
-                "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*THIGH"),
-                "threshold": 1.0,
-            },
+            params={"sensor_cfg": _contacts(THIGH_NAMES), "threshold": 1.0},
         )
         foot_contact = ObsTerm(
             func=oamt_mdp.body_contact,
-            params={
-                "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*FOOT"),
-                "threshold": 1.0,
-            },
+            params={"sensor_cfg": _contacts(FOOT_NAMES), "threshold": 1.0},
         )
 
         def __post_init__(self) -> None:
@@ -124,6 +142,7 @@ class AnymalDFlatEnvCfg(IsaacLabAnymalDFlatEnvCfg):
         assert isinstance(physics, RoughPhysicsCfg)
         # Isaac Lab's flat cfg picks Newton; the project trains on PhysX
         physics.default = physics.ovphysx
+        pin_joint_order(self)
 
 
 @configclass
@@ -260,6 +279,7 @@ class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
         assert isinstance(physics, RoughPhysicsCfg)
         # the rough preset picks Newton; the project trains on PhysX (the preset field is typed loosely)
         physics.default = physics.ovphysx
+        pin_joint_order(self)
         self.scene.height_scanner = None
         self.observations.policy.height_scan = None
 
