@@ -152,11 +152,17 @@ class RMAStudent(nn.Module):
             )
         self.history_group = obs_groups["history"][0]
         _, history_length, num_obs = obs[self.history_group].shape
+        self.latent_dim, self.latent_activation = latent_dim, latent_activation
         self.phi = AdaptationModule(
             num_obs, history_length, latent_dim, latent_activation, activation
         )
 
     def bind_teacher(self, teacher: RMAActor) -> None:
+        if (teacher.latent_dim, teacher.latent_activation) != (
+            self.latent_dim,
+            self.latent_activation,
+        ):
+            raise ValueError("The adaptation module's latent must match the phase-1 actor's.")
         object.__setattr__(self, "teacher", teacher)  # plain attribute, not a registered submodule
 
     def to(self, device: str | torch.device) -> RMAStudent:

@@ -78,9 +78,8 @@ def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor | None) -> Non
 RIGID_EQUIVALENT_STIFFNESS = 1.0e6
 LOG_STIFFNESS_OFFSET = 5.0
 REFERENCE_STIFFNESS = 5.0e3
-MASS_SCALE_RATIO = (
-    1.25  # the base mass event scales by [1/1.25, 1.25]: log(m / m0) / log(1.25) is in [-1, 1]
-)
+# the base mass event scales by [1/1.25, 1.25], so log(m / m0) / log(1.25) is in [-1, 1]
+MASS_SCALE_RATIO = 1.25
 COM_SCALE = 0.05  # [m], range of the base centre-of-mass randomization
 
 
