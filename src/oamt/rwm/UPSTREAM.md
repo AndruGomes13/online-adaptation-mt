@@ -12,6 +12,7 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
 | `runners/mbpo_on_policy_runner.py` | `rsl_rl/runners/mbpo_on_policy_runner.py` | adapted, see below |
 | `envs/manager_based_mbrl_env.py`, `envs/anymal_d_manager_based_mbrl_env.py` | `mbrl/envs/manager_based_mbrl_env.py`, `config/anymal_d/envs/anymal_d_manager_based_mbrl_env.py` | verbatim except `.torch` on asset data and the `joint_acc` fix below |
 | `cfg.py` | `mbrl/rl/rsl_rl/rl_cfg.py` | adapted to rsl_rl 6 config classes |
+| `oamt/tasks/mdp.py` `body_contact` | `mbrl/envs/mdp/observations.py` `body_contact` | contact and termination labels from normal forces (`net_normal_forces_w_history`), as Isaac Lab 3's base-contact termination reads them; upstream used the full contact force |
 | (none) | `rsl_rl/storage/rollout_storage.py` `valid_env_mask` | dropped: upstream never sets the mask to False, so it was dead code |
 | (none) | `rsl_rl/modules/plotter.py`, `wandb_utils.add_figure` | not ported (figures); the autoregressive error scalars are kept |
 | (none) | `scripts/reinforcement_learning/model_based/` (offline trainer) | not ported; decide after showing the MBPO runner with zero real envs works |
