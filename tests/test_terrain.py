@@ -68,3 +68,15 @@ def test_compliant_columns_are_sunken_in_the_generated_mesh() -> None:
             assert z == pytest.approx(-SunkenFlatTerrainCfg().depth, abs=1e-6)
         else:
             assert z > -0.5
+
+
+def test_generator_tiles_round_trip_through_tile_index() -> None:
+    gen = TerrainGenerator(replace(ROUGH_TERRAINS_CFG, seed=0, curriculum=True), device="cpu")
+    n_rows, n_cols, size = gen.cfg.num_rows, gen.cfg.num_cols, gen.cfg.size[0]
+    origins = torch.as_tensor(gen.terrain_origins, dtype=torch.float)
+    rows, cols = layout.tile_index(origins, n_rows, n_cols, size)
+    assert rows.tolist() == [[i] * n_cols for i in range(n_rows)]
+    assert cols.tolist() == [list(range(n_cols))] * n_rows
+    # off the grid (on the border) clamps to the edge tile
+    far = torch.tensor([[1.0e3, -1.0e3, 0.0]])
+    assert [t.item() for t in layout.tile_index(far, n_rows, n_cols, size)] == [n_rows - 1, 0]
