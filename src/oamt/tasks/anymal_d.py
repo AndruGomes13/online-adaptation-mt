@@ -440,6 +440,12 @@ RMA_OBS_GROUPS = {
     "critic": ["policy", "env_factors"],
     "env_factors": ["env_factors"],
 }
+RMA_ACTOR = RslRlRmaActorCfg(
+    hidden_dims=[512, 256, 128],
+    activation="elu",
+    obs_normalization=False,
+    distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=1.0),
+)
 
 
 @configclass
@@ -448,12 +454,7 @@ class BenchCompliantRmaPPORunnerCfg(BenchCompliantPPORunnerCfg):
 
     experiment_name = "anymal_d_bench_compliant_rma"
     obs_groups = RMA_OBS_GROUPS
-    actor = RslRlRmaActorCfg(
-        hidden_dims=[512, 256, 128],
-        activation="elu",
-        obs_normalization=False,
-        distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=1.0),
-    )
+    actor = RMA_ACTOR
 
 
 @configclass
@@ -471,5 +472,5 @@ class BenchCompliantRmaAdaptRunnerCfg(RslRlDistillationRunnerCfg):
         "history": ["history"],
     }
     student = RslRlRmaStudentCfg()
-    teacher = BenchCompliantRmaPPORunnerCfg.actor
+    teacher = RMA_ACTOR
     algorithm = RslRlRmaAdaptationAlgorithmCfg()
