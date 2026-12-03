@@ -27,7 +27,7 @@ class RslRlRmaStudentCfg(RslRlMLPModelCfg):
 
 @configclass
 class RslRlRmaAdaptationAlgorithmCfg(RslRlDistillationAlgorithmCfg):
-    """Regression of the adaptation module onto the encoder's extrinsics (paper: Adam, lr 5e-4)."""
+    """Regression of the adaptation module onto the encoder's extrinsics."""
 
     class_name: str = "oamt.rma.adaptation:RMAAdaptation"
     num_learning_epochs: int = 1

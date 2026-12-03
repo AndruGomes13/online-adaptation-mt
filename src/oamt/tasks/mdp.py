@@ -78,16 +78,18 @@ def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor | None) -> Non
 RIGID_EQUIVALENT_STIFFNESS = 1.0e6
 LOG_STIFFNESS_OFFSET = 5.0
 REFERENCE_STIFFNESS = 5.0e3
-MASS_SCALE = 5.0  # [kg], range of the base mass randomization
+MASS_SCALE_RATIO = (
+    1.25  # the base mass event scales by [1/1.25, 1.25]: log(m / m0) / log(1.25) is in [-1, 1]
+)
 COM_SCALE = 0.05  # [m], range of the base centre-of-mass randomization
 
 
 class ground_and_body_factors(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes like functions
     """RMA's privileged env factors: ground compliance under each foot and the randomized base payload and CoM.
 
-    Per env `2 * num_feet + 4` values: log10(k) - 5 and 5e3 / k of the tile under each foot (looked up every
-    step, so walking onto a neighbouring tile is seen), the base mass offset / 5 kg, the base CoM offset / 5 cm.
-    With `include_body=False` only the ground values. Needs the compliant tile ground.
+    Per env `2 * num_feet + 4` values: the two stiffness features of the tile under each foot (per step), the
+    base mass ratio log(m / m0) / log(1.25), the base CoM offset / 5 cm. With `include_body=False` only the
+    ground values.
     """
 
     def __init__(self, cfg: ObservationTermCfg, env: ManagerBasedRLEnv) -> None:
@@ -125,9 +127,8 @@ class ground_and_body_factors(ManagerTermBase):  # noqa: N801  # Isaac Lab names
         ground = [log_stiffness - LOG_STIFFNESS_OFFSET, compliance]
         if not include_body:
             return torch.cat(ground, dim=-1)
-        mass_offset = (
-            self.robot.data.body_mass.torch[:, self.base_id] - self.default_mass
-        ) / MASS_SCALE
+        mass_ratio = torch.log(self.robot.data.body_mass.torch[:, self.base_id] / self.default_mass)
+        mass_offset = mass_ratio / math.log(MASS_SCALE_RATIO)
         com_offset = (
             self.robot.data.body_com_pos_b.torch[:, self.base_id] - self.default_com
         ) / COM_SCALE

@@ -127,7 +127,7 @@ class RMAStudent(nn.Module):
     """Phase 2 student: the adaptation module, acting through the frozen phase-1 actor with z_hat = phi(history).
 
     The actor is the algorithm's teacher, bound by `RMAAdaptation` and not owned here, so the student's parameters
-    and checkpoint hold phi alone. `hidden_dims` is accepted for the model config and unused.
+    and checkpoint hold phi alone.
     """
 
     is_recurrent: bool = False
@@ -158,6 +158,12 @@ class RMAStudent(nn.Module):
 
     def bind_teacher(self, teacher: RMAActor) -> None:
         object.__setattr__(self, "teacher", teacher)  # plain attribute, not a registered submodule
+
+    def to(self, device: str | torch.device) -> RMAStudent:
+        if hasattr(self, "teacher"):  # the bound actor moves with the student
+            self.teacher.to(device)
+        super().to(device)
+        return self
 
     def estimate(self, obs: TensorDict) -> torch.Tensor:
         """z_hat = phi(history)."""
