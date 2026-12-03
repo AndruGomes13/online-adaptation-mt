@@ -102,7 +102,7 @@ def main(
         physics: Backend preset name, e.g. `ovphysx` or `newton_mjwarp`.
         device: Simulation and policy device.
         output: JSON file for the results.
-        overrides: Extra `key=value` config override, repeat the flag per value, e.g. `env.scene.terrain.stiffness=[2500.0]`.
+        overrides: Extra `key=value` config overrides; repeat the flag.
     """
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
     env_cfg, agent_cfg = resolve_task_config(

@@ -1,7 +1,6 @@
 """Flat ground of square tiles with per-tile contact compliance, authored for PhysX and Newton alike.
 
-Each tile is a static box with its own material; envs spawn at tile centres, spread evenly over the levels.
-Stiffness 0 keeps rigid contact. A single level spawns one seamless box.
+Each tile is a static box with its own material; a single level spawns one seamless box.
 """
 
 from __future__ import annotations
@@ -42,14 +41,17 @@ def _tile_color(stiffness: float) -> tuple[float, float, float]:
 def tile_material(
     base: RigidBodyMaterialBaseCfg, stiffness: float, damping: float
 ) -> list[RigidBodyMaterialFragment]:
-    """The base friction plus the compliance of both backends; stiffness 0 leaves the contact rigid."""
+    """The base friction plus the compliance of both backends."""
     physx = PhysxMaterialCfg(
         compliant_contact_stiffness=stiffness,
         compliant_contact_damping=damping,
         friction_combine_mode=getattr(base, "friction_combine_mode", None),
         restitution_combine_mode=getattr(base, "restitution_combine_mode", None),
     )
-    newton = NewtonMaterialCfg(contact_stiffness=stiffness or None, contact_damping=damping or None)
+    soft = stiffness > 0.0
+    newton = NewtonMaterialCfg(
+        contact_stiffness=stiffness if soft else None, contact_damping=damping if soft else None
+    )
     usd = UsdPhysicsRigidBodyMaterialCfg(
         static_friction=base.static_friction,
         dynamic_friction=base.dynamic_friction,
@@ -83,7 +85,6 @@ class TileTerrainImporter(TerrainImporter):
     cfg: TileTerrainImporterCfg
     tile_level: torch.Tensor  # (num_rows, num_cols) index into cfg.stiffness
     tile_stiffness: torch.Tensor  # (num_rows, num_cols) [N/m]
-    tile_damping: torch.Tensor  # (num_rows, num_cols) [N s/m]
 
     def __init__(self, cfg: TileTerrainImporterCfg) -> None:
         # TerrainImporter.__init__ only knows the built-in terrain types; this sets the same attributes.
@@ -101,8 +102,6 @@ class TileTerrainImporter(TerrainImporter):
         levels = layout.tile_levels(len(stiffness), cfg.num_rows, cfg.num_cols, cfg.layout_seed)
         self.tile_level = torch.tensor(levels, device=self.device)
         self.tile_stiffness = torch.tensor(stiffness[levels], device=self.device, dtype=torch.float)
-        self.tile_damping = torch.tensor(damping[levels], device=self.device, dtype=torch.float)
-
         x_min, y_min = layout.grid_min(cfg.num_rows, cfg.num_cols, cfg.tile_size)
         b, size = cfg.border_width, cfg.tile_size
         if len(stiffness) == 1:
@@ -126,32 +125,12 @@ class TileTerrainImporter(TerrainImporter):
         self.configure_env_origins(origins)
         self.set_debug_vis(self.cfg.debug_vis)
 
-    @property
-    def spawn_stiffness(self) -> torch.Tensor:
-        """Stiffness of each env's spawn tile [N/m], (num_envs,)."""
-        return self.tile_stiffness[self.terrain_levels, self.terrain_types]
-
     def stiffness_at(self, positions_w: torch.Tensor) -> torch.Tensor:
-        """Stiffness [N/m] (0 = rigid) of the ground below world positions, (..., 2|3) -> (...)."""
+        """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...)."""
         rows, cols = layout.tile_index(
             positions_w, self.cfg.num_rows, self.cfg.num_cols, self.cfg.tile_size
         )
         return self.tile_stiffness[rows, cols]
-
-    def pin_envs_to_level(self, env_ids: torch.Tensor | None, level: int) -> None:
-        """Spawn envs only on tiles of one level (index into cfg.stiffness), from their next reset."""
-        if env_ids is None:
-            env_ids = torch.arange(self.cfg.num_envs, device=self.device)
-        tiles = torch.nonzero(self.tile_level.flatten() == level).squeeze(-1)
-        if len(tiles) == 0:
-            raise ValueError(f"No tiles with level {level}.")
-        flat = tiles[torch.arange(len(env_ids), device=self.device) % len(tiles)]
-        assert self.terrain_origins is not None
-        self.terrain_levels[env_ids] = flat // self.cfg.num_cols
-        self.terrain_types[env_ids] = flat % self.cfg.num_cols
-        self.env_origins[env_ids] = self.terrain_origins[
-            self.terrain_levels[env_ids], self.terrain_types[env_ids]
-        ]
 
     def _compute_env_origins_curriculum(self, num_envs: int, origins: torch.Tensor) -> torch.Tensor:
         # the parent picks rows at random; spread envs evenly over the tiles instead

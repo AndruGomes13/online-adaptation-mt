@@ -46,7 +46,8 @@ def column_sub_terrains(gen: TerrainGeneratorCfg) -> list[str]:
 class MixedTerrainImporter(TerrainImporter):
     """Compliant boxes on the `COMPLIANT_TILE` tiles of the generator terrain.
 
-    The parent builds every sub-terrain; the stiffness levels are spread evenly over those tiles, shuffled.
+    The parent builds every sub-terrain; the stiffness levels are spread over those tiles as evenly as their
+    count allows (60 tiles over 8 levels with the rough preset), shuffled.
     """
 
     cfg: MixedTerrainImporterCfg

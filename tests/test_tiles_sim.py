@@ -37,9 +37,8 @@ def test_dr_tiles() -> None:
         )
 
         env.reset()
-        assert torch.equal(
-            terrain.stiffness_at(robot.data.root_pos_w.torch), terrain.spawn_stiffness
-        )
+        spawn_stiffness = terrain.tile_stiffness[terrain.terrain_levels, terrain.terrain_types]
+        assert torch.equal(terrain.stiffness_at(robot.data.root_pos_w.torch), spawn_stiffness)
 
         actions = torch.zeros(env.num_envs, env.action_manager.total_action_dim, device=env.device)
         for _ in range(50):
@@ -47,7 +46,4 @@ def test_dr_tiles() -> None:
         assert torch.isfinite(robot.data.root_pos_w.torch).all()
         assert (robot.data.root_pos_w.torch[:, 2] > 0.2).all()  # nobody fell through the ground
 
-        terrain.pin_envs_to_level(None, 0)
-        env.reset()
-        assert (terrain.stiffness_at(robot.data.root_pos_w.torch) == terrain.cfg.stiffness[0]).all()
         env.close()

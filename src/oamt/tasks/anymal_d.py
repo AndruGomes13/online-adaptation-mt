@@ -249,10 +249,7 @@ DR_DAMPING = [SOFT_DAMPING * (k / SOFT_STIFFNESS) ** 0.5 if k > 0.0 else 0.0 for
 
 @configclass
 class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
-    """Benchmark base: the rough task with the blind flat observation and the rough rewards.
-
-    Every policy can then be evaluated on every ground; the dynamics-model groups and stand_still are included.
-    """
+    """Benchmark base: the rough task with the blind flat observation and the rough rewards."""
 
     observations: ObservationsCfgPretrain = ObservationsCfgPretrain()
     rewards: RewardsCfgTrain = RewardsCfgTrain()
@@ -276,29 +273,33 @@ class BenchFlatEnvCfg(BenchRoughEnvCfg):
 class BenchCompliantEnvCfg(BenchFlatEnvCfg):
     """Flat tiles with the contact stiffness randomized soft -> rigid."""
 
-    stiffness: list[float] = DR_STIFFNESS
-    damping: list[float] = DR_DAMPING
-
     def __post_init__(self) -> None:
         super().__post_init__()
+        terrain = self.scene.terrain
         self.scene.terrain = TileTerrainImporterCfg(
-            prim_path="/World/ground",
-            physics_material=cast(RigidBodyMaterialBaseCfg, self.scene.terrain.physics_material),
-            stiffness=list(self.stiffness),
-            damping=list(self.damping),
+            prim_path=terrain.prim_path,
+            physics_material=cast(RigidBodyMaterialBaseCfg, terrain.physics_material),
+            stiffness=list(DR_STIFFNESS),
+            damping=list(DR_DAMPING),
         )
 
 
 @configclass
 class BenchCompliantHardEnvCfg(BenchCompliantEnvCfg):
-    stiffness: list[float] = [HARD_STIFFNESS]
-    damping: list[float] = [0.0]
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        terrain = self.scene.terrain
+        assert isinstance(terrain, TileTerrainImporterCfg)
+        terrain.stiffness, terrain.damping = [HARD_STIFFNESS], [0.0]
 
 
 @configclass
 class BenchCompliantSoftEnvCfg(BenchCompliantEnvCfg):
-    stiffness: list[float] = [SOFT_STIFFNESS]
-    damping: list[float] = [SOFT_DAMPING]
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        terrain = self.scene.terrain
+        assert isinstance(terrain, TileTerrainImporterCfg)
+        terrain.stiffness, terrain.damping = [SOFT_STIFFNESS], [SOFT_DAMPING]
 
 
 @configclass
