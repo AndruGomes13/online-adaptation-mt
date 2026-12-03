@@ -22,10 +22,6 @@ from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg
 
 from oamt.terrain import layout
 
-NEWTON_5766_FIXED = (
-    False  # newton#5766 (MuJoCo force-space damping ratio); flip by hand when the pin carries it
-)
-
 _COLOR_SOFT = (0.72, 0.52, 0.30)
 _COLOR_STIFF = (0.55, 0.55, 0.52)
 _COLOR_RIGID = (0.35, 0.35, 0.38)
@@ -113,8 +109,9 @@ class TileTerrainImporter(TerrainImporter):
         x_min, y_min = layout.grid_min(cfg.num_rows, cfg.num_cols, cfg.tile_size)
         b, size = cfg.border_width, cfg.tile_size
         if len(stiffness) == 1:
+            name = tile_prim_name(0, 0, stiffness[0])
             self._spawn(
-                "ground", x_min - b, -x_min + b, y_min - b, -y_min + b, stiffness[0], damping[0]
+                name, x_min - b, -x_min + b, y_min - b, -y_min + b, stiffness[0], damping[0]
             )
         else:
             for i in range(cfg.num_rows):

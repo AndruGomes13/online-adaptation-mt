@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import numpy as np
 
-NEWTON_5766_FIXED = (
-    False  # newton#5766 (force-space damping ratio); flip by hand when the pin carries the fix
-)
+# newton#5766 (MuJoCo force-space damping ratio); flip by hand when the pin carries the fix
+NEWTON_5766_FIXED = False
 
 
 def soft_tiles_like_physx(terrain_prim: str) -> None:
-    """Make Newton's MuJoCo solver treat the soft tiles like PhysX's compliant contact; call once the env exists.
+    """Call once the env exists.
 
     PhysX compliant contact is a spring of the tile material's stiffness [N/m] and damping [N s/m]. MuJoCo's
     force-space mode scales the gains by the bodies' inverse weight, which gets the resting sinkage right; it only
@@ -37,8 +36,9 @@ def soft_tiles_like_physx(terrain_prim: str) -> None:
         kd[soft] /= np.sqrt(1.0 - model.mujoco.geom_solimp.numpy()[soft, 1])
         model.shape_material_kd.assign(kd)
     priority = solver.mjw_model.geom_priority.numpy()
-    priority[np.isin(solver.mjc_geom_to_newton_shape.numpy(), soft).any(axis=0)] = (
-        1  # (world, geom) -> shape
-    )
+    geom_is_soft = np.isin(solver.mjc_geom_to_newton_shape.numpy(), soft).any(
+        axis=0
+    )  # (world, geom) -> shape
+    priority[geom_is_soft] = 1
     solver.mjw_model.geom_priority.assign(priority)
     solver.notify_model_changed(ModelFlags.SHAPE_PROPERTIES)

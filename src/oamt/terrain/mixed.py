@@ -52,8 +52,8 @@ class MixedTerrainImporter(TerrainImporter):
 
     cfg: MixedTerrainImporterCfg
     compliant_tiles: list[
-        tuple[int, int, float, float]
-    ]  # (row, column, stiffness, damping) of every compliant tile
+        tuple[int, int, float]
+    ]  # (row, column, stiffness) of every compliant tile
 
     def __init__(self, cfg: MixedTerrainImporterCfg) -> None:
         gen = cfg.terrain_generator
@@ -75,7 +75,7 @@ class MixedTerrainImporter(TerrainImporter):
         self.compliant_tiles = []
         for (i, j), level in zip(tiles, levels, strict=True):
             prim_path = f"{cfg.prim_path}/{tile_prim_name(i, j, stiffness[level])}"
-            self.compliant_tiles.append((i, j, float(stiffness[level]), float(damping[level])))
+            self.compliant_tiles.append((i, j, float(stiffness[level])))
             center = (float(origins[i, j, 0]), float(origins[i, j, 1]))
             spawn_tile(
                 prim_path,

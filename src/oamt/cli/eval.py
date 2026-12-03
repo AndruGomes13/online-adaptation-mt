@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, cast
+from typing import TYPE_CHECKING, Annotated, Literal, cast
 
 import cyclopts
 import torch
@@ -411,7 +411,7 @@ def sim2sim(
     checkpoint: Path,
     out: Path,
     *,
-    physics: str = "ovphysx",
+    physics: Literal["ovphysx", "newton_mjwarp"] = "ovphysx",
     task: str = SIM2SIM_TASK,
     terrain_seed: int = 0,
     seed: int = 42,
@@ -436,9 +436,8 @@ def sim2sim(
     env_cfg.sim.device = device
     agent_cfg.device = device  # the runner is built on this; keep it with the env
     env_cfg.episode_length_s = SIM2SIM_DURATION_S + 1.0
-    env_cfg.curriculum.terrain_levels = (
-        None  # the generator keeps its curriculum layout; only the moves stop
-    )
+    # the generator keeps its curriculum layout; only the level moves stop
+    env_cfg.curriculum.terrain_levels = None
     env_cfg.observations.policy.enable_corruption = False
     material = env_cfg.scene.terrain.physics_material  # shared with the compliant tiles
     material.static_friction = material.dynamic_friction = SIM2SIM_FRICTION
@@ -481,9 +480,9 @@ def sim2sim(
         terrain.env_origins[:] = terrain.terrain_origins[rows, cols]
         commands = torch.tensor(SIM2SIM_COMMANDS, device=base.device).repeat(num_tiles, 1)
         base.reset(seed=seed)
-        cast(UniformVelocityCommand, base.command_manager.get_term("base_velocity")).vel_command_b[
-            :
-        ] = commands
+        command_term = cast(UniformVelocityCommand, base.command_manager.get_term("base_velocity"))
+        command_term.vel_command_b[:] = commands
+        base.obs_buf = base.observation_manager.compute()  # the reset observed the random commands
         obs = env.get_observations()
         alive = torch.ones(base.num_envs, dtype=torch.bool, device=base.device)
         fall_time = torch.full((base.num_envs,), math.nan, device=base.device)
@@ -500,7 +499,7 @@ def sim2sim(
                 lin_err += alive * (data.root_lin_vel_b.torch[:, :2] - commands[:, :2]).norm(dim=1)
                 yaw_err += alive * (data.root_ang_vel_b.torch[:, 2] - commands[:, 2]).abs()
                 steps += alive
-        compliant = {(r, c): k for r, c, k, _ in terrain.compliant_tiles}
+        compliant = {(r, c): k for r, c, k in terrain.compliant_tiles}
         env.close()
 
     names = column_sub_terrains(gen)
@@ -538,9 +537,15 @@ def sim2sim(
     }
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{physics}.json").write_text(json.dumps(result, indent=1))
+    saved = json.loads((out / f"{physics}.json").read_text())  # tuples became lists
     for other in sorted(out.glob("*.json")):
-        if other.name != f"{physics}.json":
-            _print_sim2sim(json.loads(other.read_text()), result)
+        if other.name == f"{physics}.json":
+            continue
+        theirs = json.loads(other.read_text())
+        if (theirs["checkpoint"], theirs["protocol"]) != (saved["checkpoint"], saved["protocol"]):
+            print(f"skipping {other.name}: different checkpoint or protocol")  # noqa: T201  # CLI report
+            continue
+        _print_sim2sim(theirs, saved)
 
 
 def _sim2sim_group(record: dict[str, object]) -> str:
@@ -571,6 +576,8 @@ def _print_sim2sim(a: dict[str, object], b: dict[str, object]) -> None:
         f"{'group':>24} {'n':>4}   {'fell':>11}   {'lin err m/s':>11}   {'yaw err rad/s':>13}",
     ]
     for name, (p, q) in sorted(groups.items(), key=lambda item: (item[0] == "all", item[0])):
+        if not p or not q:
+            continue
         cells = [f"{x:5.2f}/{y:<5.2f}" for x, y in zip(stats(p), stats(q), strict=True)]
         lines.append(f"{name:>24} {len(p):>4}   {cells[0]:>11}   {cells[1]:>11}   {cells[2]:>13}")
     print("\n".join(lines))  # noqa: T201  # CLI report
