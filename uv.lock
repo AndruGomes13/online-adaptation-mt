@@ -1788,7 +1788,9 @@ dependencies = [
     { name = "cyclopts" },
     { name = "gymnasium" },
     { name = "isaaclab", extra = ["ovphysx", "ovrtx", "video"] },
+    { name = "numpy" },
     { name = "rsl-rl-lib" },
+    { name = "tensordict" },
     { name = "torch" },
     { name = "warp-lang" },
 ]
@@ -1807,7 +1809,9 @@ requires-dist = [
     { name = "cyclopts", specifier = ">=4.16.1" },
     { name = "gymnasium" },
     { name = "isaaclab", extras = ["ovphysx", "ovrtx", "video"], specifier = "==3.0.0" },
+    { name = "numpy" },
     { name = "rsl-rl-lib", specifier = "==6.0.0" },
+    { name = "tensordict" },
     { name = "torch" },
     { name = "warp-lang" },
 ]

@@ -8,8 +8,12 @@ import warp as wp
 wp.config.enable_backward = False
 
 from isaaclab_rl.entrypoints import run_train_cli  # noqa: E402
+from isaaclab_rl.entrypoints.backends import train_rsl_rl  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
+from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
+
+train_rsl_rl.create_rsl_rl_runner = create_rsl_rl_runner  # ty: ignore[invalid-assignment]  # custom runners (MBPO) by class name
 
 
 def main() -> int:

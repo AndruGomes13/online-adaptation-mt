@@ -14,15 +14,16 @@ import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
 from isaaclab_rl.rsl_rl import (  # noqa: E402
+    RslRlOnPolicyRunnerCfg,
     RslRlVecEnvWrapper,
     check_rsl_rl_version,
-    create_rsl_rl_runner,
     handle_deprecated_rsl_rl_cfg,
 )
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 from rsl_rl.models import MLPModel  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
+from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
 
 app = cyclopts.App(help=__doc__)
 
@@ -106,7 +107,9 @@ def main(
         task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}"]
     )
     # Isaac Lab 3.0.0 writes rsl_rl 5 model configs; this rewrites them for the installed rsl_rl 6.
-    agent_cfg = handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
+    agent_cfg = cast(
+        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
+    )
     env_cfg.scene.num_envs = num_envs
     env_cfg.seed = seed
     env_cfg.sim.device = device

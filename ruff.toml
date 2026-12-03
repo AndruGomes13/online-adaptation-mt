@@ -54,8 +54,24 @@ ignore = [
 split-on-trailing-comma = false
 
 [lint.per-file-ignores]
+# Upstream rsl_rl_rwm / robotic_world_model text, kept diff-able against upstream (src/oamt/rwm/UPSTREAM.md).
+"src/oamt/rwm/**" = [
+  "ANN",
+  "B006",
+  "B008",
+  "B905",
+  "D",
+  "E741",
+  "I",
+  "N",
+  "PGH003",
+  "PLR0402",
+  "SLF001",
+  "T201",
+]
 "tests/*" = [
   "INP001", # Tests are not a package.
+  "PLC2701", # Tests may reach into private names.
 ]
 
 [lint.pydocstyle]
