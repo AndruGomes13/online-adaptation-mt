@@ -39,6 +39,28 @@ gym.register(
     },
 )
 
+gym.register(
+    id="Oamt-Bench-Mixed-AnymalD-Pretrain",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "default_agent": "rsl_rl",
+        "env_cfg_entry_point": f"{_RWM}:BenchMixedPretrainEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{_RWM}:BenchMixedPretrainRunnerCfg",
+    },
+)
+
+gym.register(
+    id="Oamt-Bench-Mixed-AnymalD-Finetune",
+    entry_point="oamt.rwm.envs.anymal_d_manager_based_mbrl_env:ANYmalDManagerBasedMBRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "default_agent": "rsl_rl",
+        "env_cfg_entry_point": f"{_RWM}:BenchMixedFinetuneEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{_RWM}:BenchMixedFinetuneRunnerCfg",
+    },
+)
+
 for _module, _variant, _runner in [
     (_BENCH, "Flat", "FlatPPORunner"),
     (_BENCH, "Compliant", "CompliantPPORunner"),
