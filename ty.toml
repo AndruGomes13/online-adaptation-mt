@@ -26,6 +26,8 @@ include = [
 incompatible-attribute-override = "ignore"
 incompatible-mutable-override = "ignore"
 invalid-assignment = "ignore" # Isaac Lab disables terms by assigning None
+invalid-argument-type = "ignore" # term classes (ManagerTermBase) are passed as `func`
+incompatible-method-override = "ignore" # term classes define __call__ with their own params
 
 [[overrides]]
 # Isaac Lab cfg pattern: narrowed class_type/terrain_type/material fields, sub-terrain functions typed on their own cfg.
@@ -44,3 +46,21 @@ include = ["src/oamt/terrain/mujoco_contacts.py"]
 missing-attribute = "ignore"
 missing-union-attribute = "ignore"
 redundant-condition-strict = "ignore"
+
+[[overrides]]
+# rsl_rl types its models as MLPModel; the algorithms only use the duck-typed model interface.
+include = ["src/oamt/rma/**"]
+
+[overrides.rules]
+incompatible-attribute-override = "ignore"
+incompatible-mutable-override = "ignore"
+invalid-argument-type = "ignore"
+
+[[overrides]]
+# Tests drive rsl_rl runners with a toy env and poke module internals; they stay lightly typed.
+include = ["tests/**"]
+
+[overrides.rules]
+invalid-argument-type = "ignore"
+missing-union-attribute = "ignore"
+not-callable = "ignore"

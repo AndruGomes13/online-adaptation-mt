@@ -44,6 +44,8 @@ for _variant, _agent in [
     ("Compliant-Soft", "Compliant"),
     ("Rough", "Rough"),
     ("Mixed", "Mixed"),
+    ("Compliant-Rma", "CompliantRma"),
+    ("Compliant-Rma-Adapt", "CompliantRmaAdapt"),
 ]:
     gym.register(
         id=f"Oamt-Bench-{_variant}-AnymalD",
@@ -52,6 +54,6 @@ for _variant, _agent in [
         kwargs={
             "default_agent": "rsl_rl",
             "env_cfg_entry_point": f"{_ANYMAL}:Bench{_variant.replace('-', '')}EnvCfg",
-            "rsl_rl_cfg_entry_point": f"{_ANYMAL}:Bench{_agent}PPORunnerCfg",
+            "rsl_rl_cfg_entry_point": f"{_ANYMAL}:Bench{_agent}{'Runner' if _agent.endswith('Adapt') else 'PPORunner'}Cfg",
         },
     )

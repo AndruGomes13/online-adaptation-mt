@@ -19,6 +19,9 @@ uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --over
 # Strip crossing on Newton (rigid pit, empty pit or MPM sand) and the fixed benchmark suite
 uv run oamt-eval strip <run>/model_1499.pt out.json --ground sand --num-envs 1
 uv run oamt-eval suite <run>/model_1499.pt ppo_flat
+# RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
+uv run oamt-train --task Oamt-Bench-Compliant-Rma-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Compliant-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
 # Sim-to-sim: the same Mixed-terrain protocol under each backend, then the comparison
 uv run oamt-eval sim2sim <run>/model_1499.pt logs/sim2sim/mixed --physics ovphysx
 uv run oamt-eval sim2sim <run>/model_1499.pt logs/sim2sim/mixed --physics newton_mjwarp
