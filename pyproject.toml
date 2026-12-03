@@ -75,5 +75,3 @@ ovstage = {index = "nvidia"}
 ovphysx = false
 ovrtx = false
 ovstage = false
-
-["rsl-rl-lib"] # Listed to carry the version override; imported from the RWM port on.

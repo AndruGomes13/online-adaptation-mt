@@ -2,11 +2,6 @@
 respect-type-ignore-comments = false # Use `ty: ignore[<rule>]` instead.
 strict-generic-narrowing = true
 
-[environment]
-extra-paths = [
-  "typings", # Hand-written stubs; ty has no default stub path.
-]
-
 [rules]
 all = "error"
 missing-override-decorator = "ignore"
