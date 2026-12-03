@@ -1,20 +1,26 @@
-"""ANYmal-D flat tasks for RWM: Isaac Lab 3's flat task plus the dynamics-model observation groups.
+"""ANYmal-D tasks: the flat RWM tasks and the benchmark grounds (flat, compliant, rough, mixed).
 
-Upstream: robotic_world_model `config/anymal_d/flat_env_cfg.py` and `agents/rsl_rl_ppo_cfg.py` (82147f9).
+Upstream: robotic_world_model `config/anymal_d/flat_env_cfg.py`, `agents/rsl_rl_ppo_cfg.py` (82147f9),
+`config/anymal_d_bench/` and `config/anymal_d_ground/` (newton-eval, #25).
 """
+
+from typing import cast
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
+from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 from isaaclab.utils import configclass
 from isaaclab_tasks.core.velocity import mdp
 from isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg import (
     AnymalDFlatPPORunnerCfg,
+    AnymalDRoughPPORunnerCfg,
 )
 from isaaclab_tasks.core.velocity.config.anymal_d.flat_env_cfg import (
     AnymalDFlatEnvCfg as IsaacLabAnymalDFlatEnvCfg,
 )
+from isaaclab_tasks.core.velocity.config.anymal_d.rough_env_cfg import AnymalDRoughEnvCfg
 from isaaclab_tasks.core.velocity.velocity_env_cfg import (
     ObservationsCfg,
     RewardsCfg,
@@ -29,6 +35,8 @@ from oamt.rwm.cfg import (
     RslRlSystemDynamicsCfg,
 )
 from oamt.tasks import mdp as oamt_mdp
+from oamt.terrain.mixed import COMPLIANT_TILE, MixedTerrainImporterCfg, SunkenFlatTerrainCfg
+from oamt.terrain.tiles import TileTerrainImporterCfg
 
 
 @configclass
@@ -114,8 +122,8 @@ class AnymalDFlatEnvCfg(IsaacLabAnymalDFlatEnvCfg):
         super().__post_init__()
         physics = self.sim.physics
         assert isinstance(physics, RoughPhysicsCfg)
-        # Isaac Lab's flat cfg picks Newton; the project trains on PhysX (the preset field is typed loosely)
-        physics.default = physics.ovphysx  # ty: ignore[invalid-assignment]
+        # Isaac Lab's flat cfg picks Newton; the project trains on PhysX
+        physics.default = physics.ovphysx
 
 
 @configclass
@@ -230,3 +238,118 @@ class AnymalDFlatPPOFinetuneRunnerCfg(AnymalDFlatPPOPretrainRunnerCfg):
         self.imagination.num_steps_per_env = 24
         self.imagination.max_episode_length = 256
         self.imagination.command_resample_interval_range = [100, 120]
+
+
+# Ground compliance levels [N/m]; damping scales with sqrt(k) to keep the damping ratio of the soft level.
+HARD_STIFFNESS = 0.0
+SOFT_STIFFNESS, SOFT_DAMPING = 5.0e3, 150.0
+DR_STIFFNESS = [5.0e3, 1.0e4, 2.0e4, 5.0e4, 1.0e5, 2.0e5, 5.0e5, HARD_STIFFNESS]
+DR_DAMPING = [SOFT_DAMPING * (k / SOFT_STIFFNESS) ** 0.5 if k > 0.0 else 0.0 for k in DR_STIFFNESS]
+
+
+@configclass
+class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
+    """Benchmark base: the rough task with the blind flat observation and the rough rewards."""
+
+    observations: ObservationsCfgPretrain = ObservationsCfgPretrain()
+    rewards: RewardsCfgTrain = RewardsCfgTrain()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        physics = self.sim.physics
+        assert isinstance(physics, RoughPhysicsCfg)
+        # the rough preset picks Newton; the project trains on PhysX (the preset field is typed loosely)
+        physics.default = physics.ovphysx
+        self.scene.height_scanner = None
+        self.observations.policy.height_scan = None
+
+
+@configclass
+class BenchFlatEnvCfg(BenchRoughEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.scene.terrain.terrain_type = "plane"
+        self.scene.terrain.terrain_generator = None
+        self.curriculum.terrain_levels = None
+
+
+@configclass
+class BenchCompliantEnvCfg(BenchFlatEnvCfg):
+    """Flat tiles with the contact stiffness randomized soft -> rigid."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        terrain = self.scene.terrain
+        self.scene.terrain = TileTerrainImporterCfg(
+            prim_path=terrain.prim_path,
+            physics_material=cast(RigidBodyMaterialBaseCfg, terrain.physics_material),
+            stiffness=list(DR_STIFFNESS),
+            damping=list(DR_DAMPING),
+        )
+
+
+@configclass
+class BenchCompliantHardEnvCfg(BenchCompliantEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        terrain = self.scene.terrain
+        assert isinstance(terrain, TileTerrainImporterCfg)
+        terrain.stiffness, terrain.damping = [HARD_STIFFNESS], [0.0]
+
+
+@configclass
+class BenchCompliantSoftEnvCfg(BenchCompliantEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        terrain = self.scene.terrain
+        assert isinstance(terrain, TileTerrainImporterCfg)
+        terrain.stiffness, terrain.damping = [SOFT_STIFFNESS], [SOFT_DAMPING]
+
+
+@configclass
+class BenchMixedEnvCfg(BenchRoughEnvCfg):
+    """Rough terrain plus flat compliant tiles in 6 of its 20 curriculum columns."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # configclass deep-copies the generator, so adding a sub-terrain leaves ROUGH_TERRAINS_CFG alone
+        terrain = self.scene.terrain
+        assert terrain.terrain_generator is not None
+        terrain.terrain_generator.sub_terrains[COMPLIANT_TILE] = SunkenFlatTerrainCfg(
+            proportion=0.5
+        )
+        self.scene.terrain = MixedTerrainImporterCfg(
+            prim_path=terrain.prim_path,
+            terrain_generator=terrain.terrain_generator,
+            max_init_terrain_level=terrain.max_init_terrain_level,
+            collision_group=terrain.collision_group,
+            physics_material=cast(RigidBodyMaterialBaseCfg, terrain.physics_material),
+            visual_material=terrain.visual_material,
+            stiffness=list(DR_STIFFNESS),
+            damping=list(DR_DAMPING),
+        )
+
+
+@configclass
+class BenchPPORunnerCfg(AnymalDRoughPPORunnerCfg):
+    max_iterations = 1500
+
+
+@configclass
+class BenchFlatPPORunnerCfg(BenchPPORunnerCfg):
+    experiment_name = "anymal_d_bench_flat"
+
+
+@configclass
+class BenchCompliantPPORunnerCfg(BenchPPORunnerCfg):
+    experiment_name = "anymal_d_bench_compliant"
+
+
+@configclass
+class BenchRoughPPORunnerCfg(BenchPPORunnerCfg):
+    experiment_name = "anymal_d_bench_rough"
+
+
+@configclass
+class BenchMixedPPORunnerCfg(BenchPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed"

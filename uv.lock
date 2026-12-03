@@ -1792,6 +1792,7 @@ dependencies = [
     { name = "rsl-rl-lib" },
     { name = "tensordict" },
     { name = "torch" },
+    { name = "trimesh" },
     { name = "warp-lang" },
 ]
 
@@ -1813,6 +1814,7 @@ requires-dist = [
     { name = "rsl-rl-lib", specifier = "==6.0.0" },
     { name = "tensordict" },
     { name = "torch" },
+    { name = "trimesh", specifier = ">=5.2.2" },
     { name = "warp-lang" },
 ]
 

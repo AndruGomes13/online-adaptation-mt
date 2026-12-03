@@ -13,4 +13,7 @@ uv run oamt-eval Oamt-Velocity-Flat-AnymalD ppo=logs/rsl_rl/anymal_d_flat/<run>/
 # RWM: pretrain policy + dynamics ensemble, then fine-tune the policy in imagination (RWM-U: uncertainty penalty < 0)
 uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Pretrain --num_envs 4096 --max_iterations 2000 agent.system_dynamics.ensemble_size=5
 uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Finetune --max_iterations 2000 --checkpoint <pretrain>/model_1999.pt agent.system_dynamics.ensemble_size=5 agent.imagination.uncertainty_penalty_weight=-1.0
+# Benchmark grounds: Oamt-Bench-{Flat,Compliant,Compliant-Hard,Compliant-Soft,Rough,Mixed}-AnymalD; eval on one stiffness
+uv run oamt-train --task Oamt-Bench-Compliant-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --overrides "env.scene.terrain.stiffness=[2500.0]" --overrides "env.scene.terrain.damping=[106.0]"
 ```
