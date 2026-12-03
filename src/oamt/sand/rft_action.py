@@ -44,10 +44,8 @@ def _uniform(lo: float, hi: float, n: int, device: torch.device | str) -> torch.
 class SandBedCfg:
     """Per-env sand bed: depth and material, each drawn uniformly from its range at every reset."""
 
-    depth_range: tuple[float, float] = (
-        0.15,
-        0.15,
-    )  # [m] sand above the hard ground (0: hard ground only)
+    # [m] sand above the hard ground (0: hard ground only)
+    depth_range: tuple[float, float] = (0.15, 0.15)
     rho_c_range: tuple[float, float] = (1150.0, 1150.0)  # [kg/m^3] critical (packed bulk) density
     mu_int_range: tuple[float, float] = (0.6, 0.6)  # internal friction (~0.5-0.7 for dry sand)
     mu_surf_range: tuple[float, float] = (0.4, 0.4)  # body-grain surface friction
@@ -59,9 +57,7 @@ class SandBed:
     def __init__(self, cfg: SandBedCfg, num_envs: int, device: torch.device | str) -> None:
         self.cfg = cfg
         self.depth = torch.zeros(num_envs, device=device)
-        self.surface_z = torch.zeros(
-            num_envs, device=device
-        )  # [m] world height of the sand surface
+        self.surface_z = torch.zeros(num_envs, device=device)  # [m] world sand surface height
         self.xi = torch.zeros(num_envs, device=device)  # [N/m^3] media scaling coefficient
         self.mu_surf = torch.zeros(num_envs, device=device)
 
@@ -195,7 +191,7 @@ class RFTSandAction(ActionTerm):
             self.cfg.plastic,
         )
         d_force = alpha * (depth * self.areas).unsqueeze(-1)
-        # lever about the CoM by hand: the composer's positions= path was measured wrong on 2.3 (docs/porting.md §3)
+        # lever about the CoM by hand: the composer's positions= takes one point per body
         lever = pts - data.body_com_pos_w.torch[:, ids]
         force = torch.zeros_like(self.body_force).index_add_(1, self.elem_body, d_force)
         torque = torch.zeros_like(force).index_add_(
@@ -215,9 +211,10 @@ class RFTSandActionCfg(ActionTermCfg):
 
 
 # 3D-RFT sand fitted to Newton MPM sand (friction 0.6, density 1600 kg/m^3, voxel 2 cm) with a G1 foot box carrying
-# 15-60 kg: xi 3.5e6 N/m^3 (rho_c at mu_int 0.6), loss 4.0; mu_surf is not determined (flat above 0.4), v_eps
-# fits at its bound but gains little below 0.01. RFT is linear in load where MPM is not, and slides under every
-# push where MPM sticks. Reproduce: `oamt-calibrate record <json>` then `oamt-calibrate fit <json>`.
+# 15-60 kg: the old repo's fit, xi 3.5e6 N/m^3 (rho_c at mu_int 0.6), loss 4.0. This repo's fit of the same data
+# lands within 1.5 % on xi (rho_c 3358, mu_surf 0.79, v_eps at its 0.001 bound); mu_surf is not determined (flat
+# above 0.4) and v_eps gains little below 0.01. RFT is linear in load where MPM is not, and slides under every push
+# where MPM sticks. Reproduce: `oamt-calibrate record <json>` then `oamt-calibrate fit <json>`.
 NEWTON_SAND_MU06 = RFTSandActionCfg(
     bed=SandBedCfg(rho_c_range=(3310.0, 3310.0), mu_int_range=(0.6, 0.6), mu_surf_range=(0.8, 0.8)),
     v_eps=0.01,
@@ -246,7 +243,7 @@ class reset_root_on_sand(ManagerTermBase):  # noqa: N801  # Isaac Lab names term
     ) -> None:
         term = sand_term(env, term_name)
         term.bed.resample(env_ids, env.scene.env_origins[env_ids])
-        default_pose = term._asset.data.default_root_pose.torch  # noqa: SLF001
+        default_pose = env.scene[term.cfg.asset_name].data.default_root_pose.torch
         default_z = default_pose[env_ids, 2].clone()
         default_pose[env_ids, 2] += term.bed.depth[env_ids]
         try:

@@ -28,7 +28,6 @@ app = cyclopts.App(help=__doc__)
 
 DT = 0.005
 DURATION = 1.5
-G = 9.81
 FOOT_SIZE = (0.205, 0.074, 0.055)  # G1 foot collider bounds; just a box here
 BED = (0.6, 0.4, 0.20)  # x, y, depth [m]
 WALL = 0.05
@@ -99,7 +98,7 @@ def record(
     add_sand(scene_cfg, sim_cfg, sand, coupled_bodies=[r"/World/envs/env_.*/(Foot|Bed_.*)"])
     num = len(EXPERIMENTS)
     mass = torch.tensor([e[1] for e in EXPERIMENTS], device=device)
-    push = torch.tensor([e[3] for e in EXPERIMENTS], device=device) * mass * G
+    push = torch.tensor([e[3] for e in EXPERIMENTS], device=device) * mass * cal.G
     v0 = torch.tensor([e[2] for e in EXPERIMENTS], device=device)
     start_x = torch.tensor([e[4] for e in EXPERIMENTS], device=device)
 
@@ -143,10 +142,8 @@ def record(
             sim.step(render=False)
             scene.update(DT)
             pose, v = foot.data.root_link_pose_w.torch, foot.data.root_com_vel_w.torch
-            qy, qw = (
-                pose[:, 4] * pose[:, 6].sign(),
-                pose[:, 6].abs(),
-            )  # (x, y, z, w); q and -q are the same
+            # quaternion (x, y, z, w); q and -q are the same rotation
+            qy, qw = pose[:, 4] * pose[:, 6].sign(), pose[:, 6].abs()
             rows.append(
                 torch.stack(
                     (
@@ -179,7 +176,7 @@ def record(
             cal.Experiment(
                 name=name,
                 mass=m,
-                push=k * m * G,
+                push=k * m * cal.G,
                 push_start=PUSH_START,
                 v0=speed,
                 valid=bool(valid[i]),

@@ -14,11 +14,7 @@ Static support: elements that are not rising take their direction from ``v - v_e
 as if pressed in. With ``plastic`` (default) rising elements keep their true direction, so the bed never pushes a body
 back up; otherwise the bed acts as an undamped spring for motion slower than ``v_eps``.
 
-NOTE: ``v_eps`` is our addition, not part of 3D-RFT: Agarwal et al. define the force only for moving elements. The
-GM-Loco authors' code
-(https://github.com/jnskkmhr/IsaacLab/blob/ral26_gm_loco/source/isaaclab_tasks/isaaclab_tasks/manager_based/soft_contact/_impl/soft_contact_model_torch.py,
-``RFT_3D._eval_contacts``) instead treats a body at rest as rising, and also skips the leading-edge check (SI Step 3)
-and flips the lateral force sign (``sign_ft``).
+``v_eps`` is ours, not part of 3D-RFT; GM-Loco's code treats a body at rest as rising instead.
 """
 
 from __future__ import annotations
@@ -151,9 +147,8 @@ def characteristic_angles(
     gamma = torch.atan2(-e_v[..., 2], (e_v * e_r).sum(-1))
     n_r = (e_n * e_r).sum(-1)
     n_t = (e_n * e_t).sum(-1)
-    n_z = torch.where(
-        e_n[..., 2].abs() < 1.0e-6, 0.0, e_n[..., 2]
-    )  # upright faces: no branch flip from noise
+    # upright faces: no branch flip from noise
+    n_z = torch.where(e_n[..., 2].abs() < 1.0e-6, 0.0, e_n[..., 2])
     flip = torch.where(n_r < 0.0, -1.0, 1.0)
     n_r, n_t, n_z = n_r * flip, n_t * flip, n_z * flip
     beta = -torch.acos(torch.clamp(n_z, -1.0, 1.0)) + math.pi * (n_z < 0.0).float()
