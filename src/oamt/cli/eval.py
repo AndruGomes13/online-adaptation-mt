@@ -434,6 +434,7 @@ def sim2sim(
     env_cfg.scene.num_envs = num_tiles * len(SIM2SIM_COMMANDS)
     env_cfg.seed = seed
     env_cfg.sim.device = device
+    agent_cfg.device = device  # the runner is built on this; keep it with the env
     env_cfg.episode_length_s = SIM2SIM_DURATION_S + 1.0
     env_cfg.curriculum.terrain_levels = (
         None  # the generator keeps its curriculum layout; only the moves stop
