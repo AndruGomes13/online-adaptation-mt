@@ -22,6 +22,10 @@ from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg
 
 from oamt.terrain import layout
 
+NEWTON_5766_FIXED = (
+    False  # newton#5766 (MuJoCo force-space damping ratio); flip by hand when the pin carries it
+)
+
 _COLOR_SOFT = (0.72, 0.52, 0.30)
 _COLOR_STIFF = (0.55, 0.55, 0.52)
 _COLOR_RIGID = (0.35, 0.35, 0.38)
@@ -35,6 +39,11 @@ def _tile_color(stiffness: float) -> tuple[float, float, float]:
     t = min(max(math.log(stiffness / lo) / math.log(hi / lo), 0.0), 1.0)
     r, g, b = (s + t * (h - s) for s, h in zip(_COLOR_SOFT, _COLOR_STIFF, strict=True))
     return r, g, b
+
+
+def tile_prim_name(row: int, col: int, stiffness: float) -> str:
+    """Soft tiles are named apart so `mujoco_contacts.soft_tiles_like_physx` can find them."""
+    return f"{'soft' if stiffness > 0.0 else 'rigid'}_{row}_{col}"
 
 
 def tile_material(
@@ -116,7 +125,7 @@ class TileTerrainImporter(TerrainImporter):
                     y0 = y_min + j * size - (b if j == 0 else 0.0)
                     y1 = y_min + (j + 1) * size + (b if j == cfg.num_cols - 1 else 0.0)
                     k, c = stiffness[levels[i, j]], damping[levels[i, j]]
-                    self._spawn(f"tile_{i}_{j}", x0, x1, y0, y1, k, c)
+                    self._spawn(tile_prim_name(i, j, k), x0, x1, y0, y1, k, c)
 
         origins = np.zeros((cfg.num_rows, cfg.num_cols, 3))
         origins[..., 0] = x_min + (np.arange(cfg.num_rows)[:, None] + 0.5) * size
