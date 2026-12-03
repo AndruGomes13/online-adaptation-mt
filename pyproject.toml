@@ -11,6 +11,7 @@ dependencies = [
   "newton>=1.6.1",
   "numpy",
   "rsl-rl-lib==6.0.0",
+  "scipy>=1.18.1",
   "tensordict",
   "torch",
   "trimesh>=5.2.2",
@@ -18,6 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
+oamt-calibrate = "oamt.cli.calibrate:app"
 oamt-eval = "oamt.cli.eval:app"
 oamt-play = "oamt.cli.play:main"
 oamt-train = "oamt.cli.train:main"
