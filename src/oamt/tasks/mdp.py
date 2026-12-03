@@ -92,7 +92,7 @@ class ground_and_body_factors(ManagerTermBase):  # noqa: N801  # Isaac Lab names
 
     def __init__(self, cfg: ObservationTermCfg, env: ManagerBasedRLEnv) -> None:
         super().__init__(cfg, env)
-        asset_cfg: SceneEntityCfg = cfg.params.get("asset_cfg", SceneEntityCfg("robot"))
+        asset_cfg = cfg.params.get("asset_cfg") or SceneEntityCfg("robot")
         self.robot = cast(Articulation, env.scene[asset_cfg.name])
         terrain = env.scene.terrain
         if not isinstance(terrain, TileTerrainImporter):
