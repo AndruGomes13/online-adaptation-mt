@@ -7,7 +7,8 @@ on the body at every physics substep. Unlisted bodies pass through the sand.
 
 Usage: add `sand = RFTSandActionCfg(asset_name="robot", bodies=[RFTBodyCfg(...)])` to the task's actions and use
 `reset_root_on_sand` as the root reset event. It is an action term (with no action dimensions) because
-`ActionManager.apply_action` runs at every physics substep.
+`ActionManager.apply_action` runs at every physics substep on PhysX; Newton handles the decimation itself, so there
+the wrench is applied once per env step.
 Upstream: robotic_world_model `mbrl/sand/rft_sand.py` (master, #9).
 """
 
