@@ -20,6 +20,7 @@ from isaaclab_rl.rsl_rl import (  # noqa: E402
     handle_deprecated_rsl_rl_cfg,
 )
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
+from rsl_rl.models import MLPModel  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 
@@ -27,8 +28,8 @@ app = cyclopts.App(help=__doc__)
 
 
 @torch.inference_mode()
-def rollout(env, policy, num_steps: int) -> dict[str, object]:  # noqa: ANN001  # Isaac Lab wrapper types are untyped
-    base = env.unwrapped
+def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[str, object]:
+    base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
     num_envs = base.num_envs
     obs = env.get_observations()
@@ -109,6 +110,7 @@ def main(
     env_cfg.scene.num_envs = num_envs
     env_cfg.seed = seed
     env_cfg.sim.device = device
+    agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(
             cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)),

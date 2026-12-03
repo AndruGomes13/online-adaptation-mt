@@ -53,8 +53,7 @@ trailing_comma_inline_array = true
 # Ignore releases younger than 24 hours: a compromised release is usually yanked within that window.
 exclude-newer = "PT24H"
 # Isaac Lab 3.0.0 pins rsl-rl-lib 5.5.1; its wrapper works unchanged with 6.0 (docs/porting.md §1).
-# To swap the newton[sim]==1.6.1 pin for a fork commit, add "newton[sim] @ git+https://github.com/AndruGomes13/newton@<sha>"
-# here; for a local clone, uncomment the newton entry under [tool.uv.sources] instead.
+# To test a Newton fork, add "newton[sim] @ git+https://github.com/AndruGomes13/newton@<sha>" here or a path source below.
 override-dependencies = [
   "rsl-rl-lib==6.0.0",
 ]
@@ -70,7 +69,6 @@ url = "https://pypi.nvidia.com"
 explicit = true
 
 [tool.uv.sources]
-# newton = { path = "/home/andreg/Repos/newton", editable = true }
 ovphysx = {index = "nvidia"}
 ovrtx = {index = "nvidia"}
 ovstage = {index = "nvidia"}

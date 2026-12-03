@@ -1,4 +1,4 @@
-"""Play a checkpoint with Isaac Lab's rsl_rl entrypoint (argparse: the launcher integration requires it)."""
+"""Play a checkpoint with Isaac Lab's rsl_rl entrypoint."""
 
 import sys
 
