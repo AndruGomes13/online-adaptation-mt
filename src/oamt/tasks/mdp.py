@@ -60,5 +60,6 @@ def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor) -> None:
 
     terrain = env.scene.terrain
     assert terrain is not None
-    if issubclass(env.sim.physics_manager, NewtonManager):
+    manager = env.sim.physics_manager  # a class on some backends, an instance on others
+    if issubclass(manager if isinstance(manager, type) else type(manager), NewtonManager):
         soft_tiles_like_physx(terrain.cfg.prim_path)
