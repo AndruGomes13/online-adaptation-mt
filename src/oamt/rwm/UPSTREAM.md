@@ -43,8 +43,12 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
 - The imagination env attributes are wired in `__init__` instead of `_construct_algorithm`.
 - Checkpoints: during the warm-up the policy transition is discarded (upstream kept `act()` without storing too).
 
-## Known upstream quirk kept on purpose
+## Upstream quirk fixed
 
-- `anymal_d_manager_based_mbrl_env.py`: `joint_acc = (joint_vel - last_obs["policy"][:, 12:24]) / dt` takes the
-  `joint_pos_rel` slice of the policy observation, so the "acceleration" is velocity minus position. Kept so the
-  step-2 behavioural check reproduces upstream; fixed in a separate commit and A/B'd once.
+- `anymal_d_manager_based_mbrl_env.py`: upstream computed `joint_acc = (joint_vel - last_obs["policy"][:, 12:24]) / dt`,
+  and slice 12:24 of the policy observation is `joint_pos_rel`, so the "acceleration" was velocity minus position.
+  The port now differences against the previous imagined `joint_vel` (zero after a reset, as in the simulator).
+  A/B, one seed, finetune with penalty -1 from the same pretrain checkpoint, `oamt-eval` 1024 envs x 2 episodes:
+  fall rate 0.312 (upstream term) vs 0.368 (fixed), returns 15.20 vs 14.32. The same upstream-term policy scored
+  0.279 in an earlier eval of the same checkpoint, so the difference is within single-seed eval noise. The imagined
+  `dof_acc_l2` term is about half as large with the fix.

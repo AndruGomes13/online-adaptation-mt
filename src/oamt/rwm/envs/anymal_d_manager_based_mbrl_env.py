@@ -19,8 +19,10 @@ class ANYmalDManagerBasedMBRLEnv(ManagerBasedMBRLEnv):
         self.current_air_time = torch.zeros(self.num_imagination_envs, 4, device=self.device)
         self.last_contact_time = torch.zeros(self.num_imagination_envs, 4, device=self.device)
         self.current_contact_time = torch.zeros(self.num_imagination_envs, 4, device=self.device)
+        self.last_joint_vel = torch.zeros(self.num_imagination_envs, 12, device=self.device)
 
     def _reset_additional_imagination_attributes(self, env_ids):
+        self.last_joint_vel[env_ids] = 0.0
         self.last_air_time[env_ids] = 0.0
         self.current_air_time[env_ids] = 0.0
         self.last_contact_time[env_ids] = 0.0
@@ -110,8 +112,9 @@ class ANYmalDManagerBasedMBRLEnv(ManagerBasedMBRLEnv):
         joint_pos = parsed_imagination_states["joint_pos"]
         joint_vel = parsed_imagination_states["joint_vel"]
         joint_torque = parsed_imagination_states["joint_torque"]
-        # upstream as is: slice 12:24 of the policy observation is joint_pos_rel, not joint_vel (UPSTREAM.md)
-        joint_acc = (joint_vel - self.last_obs["policy"][:, 12:24]) / self.step_dt
+        # upstream differenced against the joint_pos_rel slice of the policy observation (UPSTREAM.md)
+        joint_acc = (joint_vel - self.last_joint_vel) / self.step_dt
+        self.last_joint_vel = joint_vel
         thigh_contact = parsed_contacts["thigh_contact"]
         foot_contact = parsed_contacts["foot_contact"]
 
