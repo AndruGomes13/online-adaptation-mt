@@ -1,0 +1,93 @@
+"""Isaac Lab's rough terrain generator plus flat compliant tiles in some of its curriculum columns."""
+
+from __future__ import annotations
+
+import numpy as np
+import trimesh
+from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
+from isaaclab.terrains import (
+    SubTerrainBaseCfg,
+    TerrainGeneratorCfg,
+    TerrainImporter,
+    TerrainImporterCfg,
+)
+from isaaclab.terrains.trimesh.utils import make_plane
+from isaaclab.utils import configclass
+
+from oamt.terrain.layout import contact_levels
+from oamt.terrain.tiles import spawn_tile
+
+COMPLIANT_TILE = "compliant_flat"
+BOX_THICKNESS = 0.5
+
+
+def sunken_flat_terrain(
+    difficulty: float, cfg: SunkenFlatTerrainCfg
+) -> tuple[list[trimesh.Trimesh], np.ndarray]:
+    """A plane `depth` below the tile surface, out of reach under the compliant box placed there."""
+    origin = np.array((cfg.size[0] / 2, cfg.size[1] / 2, 0.0))
+    return [make_plane(cfg.size, -cfg.depth, center_zero=False)], origin
+
+
+@configclass
+class SunkenFlatTerrainCfg(SubTerrainBaseCfg):
+    function = sunken_flat_terrain
+    depth: float = 2.0
+
+
+def column_sub_terrains(gen: TerrainGeneratorCfg) -> list[str]:
+    """Sub-terrain name of each column, as `TerrainGenerator` assigns them in curriculum mode."""
+    names = list(gen.sub_terrains)
+    proportions = np.array([gen.sub_terrains[n].proportion for n in names])
+    cum = np.cumsum(proportions / proportions.sum())
+    return [names[np.min(np.where(j / gen.num_cols + 0.001 < cum)[0])] for j in range(gen.num_cols)]
+
+
+class MixedTerrainImporter(TerrainImporter):
+    """Compliant boxes on the `COMPLIANT_TILE` tiles of the generator terrain.
+
+    The parent builds every sub-terrain; the stiffness levels are spread evenly over those tiles, shuffled.
+    """
+
+    cfg: MixedTerrainImporterCfg
+
+    def __init__(self, cfg: MixedTerrainImporterCfg) -> None:
+        gen = cfg.terrain_generator
+        if gen is None or not gen.curriculum:
+            raise ValueError("MixedTerrainImporter needs a terrain generator with the curriculum.")
+        super().__init__(cfg)
+        stiffness, damping = contact_levels(cfg.stiffness, cfg.damping)
+        tiles = [
+            (i, j)
+            for j, name in enumerate(column_sub_terrains(gen))
+            if name == COMPLIANT_TILE
+            for i in range(gen.num_rows)
+        ]
+        levels = np.random.default_rng(cfg.layout_seed).permutation(
+            np.arange(len(tiles)) % len(stiffness)
+        )
+        assert self.terrain_origins is not None
+        origins = self.terrain_origins.cpu().numpy()
+        for (i, j), level in zip(tiles, levels, strict=True):
+            prim_path = f"{cfg.prim_path}/compliant_{i}_{j}"
+            center = (float(origins[i, j, 0]), float(origins[i, j, 1]))
+            spawn_tile(
+                prim_path,
+                cfg.physics_material,
+                center,
+                gen.size,
+                BOX_THICKNESS,
+                stiffness[level],
+                damping[level],
+            )
+            self.terrain_prim_paths.append(prim_path)
+
+
+@configclass
+class MixedTerrainImporterCfg(TerrainImporterCfg):
+    class_type: type = MixedTerrainImporter
+    terrain_type: str = "generator"
+    physics_material: RigidBodyMaterialBaseCfg = RigidBodyMaterialBaseCfg()
+    stiffness: list[float] = [0.0]  # [N/m], 0 = rigid
+    damping: list[float] = [0.0]
+    layout_seed: int = 0

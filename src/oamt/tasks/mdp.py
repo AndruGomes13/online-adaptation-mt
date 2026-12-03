@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import torch
-from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
 from isaaclab.envs.mdp.commands.velocity_command import UniformVelocityCommand
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.sensors import ContactSensor
+
+if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
 
 
 def body_contact(

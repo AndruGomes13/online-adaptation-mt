@@ -36,3 +36,22 @@ gym.register(
         "rsl_rl_cfg_entry_point": f"{_ANYMAL}:AnymalDFlatPPOFinetuneRunnerCfg",
     },
 )
+
+for _variant, _agent in [
+    ("Flat", "Flat"),
+    ("Compliant", "Compliant"),
+    ("Compliant-Hard", "Compliant"),
+    ("Compliant-Soft", "Compliant"),
+    ("Rough", "Rough"),
+    ("Mixed", "Mixed"),
+]:
+    gym.register(
+        id=f"Oamt-Bench-{_variant}-AnymalD",
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        disable_env_checker=True,
+        kwargs={
+            "default_agent": "rsl_rl",
+            "env_cfg_entry_point": f"{_ANYMAL}:Bench{_variant.replace('-', '')}EnvCfg",
+            "rsl_rl_cfg_entry_point": f"{_ANYMAL}:Bench{_agent}PPORunnerCfg",
+        },
+    )
