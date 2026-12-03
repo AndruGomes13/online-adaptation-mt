@@ -5,6 +5,7 @@ from rsl_rl.storage import RolloutStorage
 from tensordict import TensorDict
 
 from oamt.rwm.algorithms.mbpo_ppo import _CombinedStorage
+from oamt.rwm.cfg import RslRlMbrlPpoAlgorithmCfg
 from oamt.rwm.envs.anymal_d_manager_based_mbrl_env import IMAGINATION_REWARD_TERMS
 from oamt.rwm.storage import ReplayBuffer
 from oamt.tasks.anymal_d.bench import BenchMixedPPORunnerCfg
@@ -116,6 +117,8 @@ def test_mixed_rwm_matches_the_benchmark_policy() -> None:
     fine = BenchMixedFinetuneRunnerCfg()
     assert fine.imagination.uncertainty_penalty_weight == -1.0
     assert (fine.max_iterations, fine.system_dynamics_warmup_iterations) == (1500, 500)
+    assert isinstance(pre.algorithm, RslRlMbrlPpoAlgorithmCfg)
+    assert pre.algorithm.system_dynamics_mini_batch_size == 1000
 
 
 def test_mixed_finetune_covers_every_column() -> None:

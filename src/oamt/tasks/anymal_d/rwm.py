@@ -181,7 +181,8 @@ class BenchMixedPretrainRunnerCfg(BenchMixedPPORunnerCfg, RslRlMbrlOnPolicyRunne
     run_name = "pretrain"
     system_dynamics = replace(SYSTEM_DYNAMICS, ensemble_size=5)
     imagination = IMAGINATION
-    algorithm = ALGORITHM
+    # ensemble 5 at the flat 5000 runs out of memory on a 32 GB GPU
+    algorithm = replace(ALGORITHM, system_dynamics_mini_batch_size=1000)
 
 
 @configclass
