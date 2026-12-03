@@ -44,7 +44,6 @@ from oamt.strip.layout import StripLayout  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, CrossingTracker, aggregate  # noqa: E402
 from oamt.strip.scene import Ground, strip_sand_cfg  # noqa: E402
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
-from oamt.terrain.mujoco_contacts import soft_tiles_like_physx  # noqa: E402
 
 if TYPE_CHECKING:  # only named in a cast; keeps the plain eval from loading Newton internals
     from isaaclab_newton.assets.mpm_object.mpm_object_data import MPMObjectData
@@ -467,8 +466,6 @@ def sim2sim(
         base = cast(ManagerBasedRLEnv, env.unwrapped)
         terrain = cast(MixedTerrainImporter, base.scene.terrain)
         robot = base.scene["robot"]
-        if physics.startswith("newton"):
-            soft_tiles_like_physx(terrain.cfg.prim_path)
         runner = create_rsl_rl_runner(env, agent_cfg)
         runner.load(str(checkpoint), map_location=device)
         policy = runner.get_inference_policy(device)

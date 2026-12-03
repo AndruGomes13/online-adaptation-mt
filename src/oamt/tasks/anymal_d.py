@@ -6,6 +6,7 @@ Upstream: robotic_world_model `config/anymal_d/flat_env_cfg.py`, `agents/rsl_rl_
 
 from typing import cast
 
+from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
@@ -22,6 +23,7 @@ from isaaclab_tasks.core.velocity.config.anymal_d.flat_env_cfg import (
 )
 from isaaclab_tasks.core.velocity.config.anymal_d.rough_env_cfg import AnymalDRoughEnvCfg
 from isaaclab_tasks.core.velocity.velocity_env_cfg import (
+    EventsCfg,
     LocomotionVelocityRoughEnvCfg,
     ObservationsCfg,
     RewardsCfg,
@@ -294,8 +296,15 @@ class BenchFlatEnvCfg(BenchRoughEnvCfg):
 
 
 @configclass
+class EventsCfgTiles(EventsCfg):
+    newton_soft_tiles = EventTerm(func=oamt_mdp.newton_soft_tiles, mode="startup")
+
+
+@configclass
 class BenchCompliantEnvCfg(BenchFlatEnvCfg):
     """Flat tiles with the contact stiffness randomized soft -> rigid."""
+
+    events: EventsCfgTiles = EventsCfgTiles()
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -329,6 +338,8 @@ class BenchCompliantSoftEnvCfg(BenchCompliantEnvCfg):
 @configclass
 class BenchMixedEnvCfg(BenchRoughEnvCfg):
     """Rough terrain plus flat compliant tiles in 6 of its 20 curriculum columns."""
+
+    events: EventsCfgTiles = EventsCfgTiles()
 
     def __post_init__(self) -> None:
         super().__post_init__()

@@ -9,6 +9,8 @@ from isaaclab.envs.mdp.commands.velocity_command import UniformVelocityCommand
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.sensors import ContactSensor
 
+from oamt.terrain.mujoco_contacts import soft_tiles_like_physx
+
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
 
@@ -50,3 +52,13 @@ class SampleUniformVelocityCommand(UniformVelocityCommand):
         vel_command_b[:, 1] = r.uniform_(*self.cfg.ranges.lin_vel_y)
         vel_command_b[:, 2] = r.uniform_(*self.cfg.ranges.ang_vel_z)
         return vel_command_b
+
+
+def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor) -> None:
+    """Startup event: on Newton, make the soft tiles behave like PhysX's compliant contact (no-op elsewhere)."""
+    from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415  # loads USD, which must wait for Kit
+
+    terrain = env.scene.terrain
+    assert terrain is not None
+    if issubclass(env.sim.physics_manager, NewtonManager):
+        soft_tiles_like_physx(terrain.cfg.prim_path)

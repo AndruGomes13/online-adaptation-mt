@@ -36,9 +36,8 @@ def soft_tiles_like_physx(terrain_prim: str) -> None:
         kd[soft] /= np.sqrt(1.0 - model.mujoco.geom_solimp.numpy()[soft, 1])
         model.shape_material_kd.assign(kd)
     priority = solver.mjw_model.geom_priority.numpy()
-    geom_is_soft = np.isin(solver.mjc_geom_to_newton_shape.numpy(), soft).any(
-        axis=0
-    )  # (world, geom) -> shape
+    geom_to_shape = solver.mjc_geom_to_newton_shape.numpy()  # (world, geom) -> shape
+    geom_is_soft = np.isin(geom_to_shape, soft).any(axis=0)
     priority[geom_is_soft] = 1
     solver.mjw_model.geom_priority.assign(priority)
     solver.notify_model_changed(ModelFlags.SHAPE_PROPERTIES)

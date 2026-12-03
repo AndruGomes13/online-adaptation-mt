@@ -51,9 +51,7 @@ class MixedTerrainImporter(TerrainImporter):
     """
 
     cfg: MixedTerrainImporterCfg
-    compliant_tiles: list[
-        tuple[int, int, float]
-    ]  # (row, column, stiffness) of every compliant tile
+    compliant_tiles: list[tuple[int, int, float]]  # (row, column, stiffness)
 
     def __init__(self, cfg: MixedTerrainImporterCfg) -> None:
         gen = cfg.terrain_generator
