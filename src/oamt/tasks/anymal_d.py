@@ -256,6 +256,10 @@ class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        physics = self.sim.physics
+        assert isinstance(physics, RoughPhysicsCfg)
+        # the rough preset picks Newton; the project trains on PhysX (the preset field is typed loosely)
+        physics.default = physics.ovphysx
         self.scene.height_scanner = None
         self.observations.policy.height_scan = None
 

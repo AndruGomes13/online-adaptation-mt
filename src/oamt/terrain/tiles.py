@@ -18,7 +18,6 @@ from isaaclab.sim.spawners.materials import (
 from isaaclab.terrains import TerrainImporter, TerrainImporterCfg
 from isaaclab.utils import configclass, validate
 from isaaclab_newton.sim.spawners.materials import NewtonMaterialCfg
-from isaaclab_physx.sim.schemas import CollisionPropertiesCfg
 from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg
 
 from oamt.terrain import layout
@@ -74,7 +73,7 @@ def spawn_tile(
 
     cfg = sim_utils.CuboidCfg(
         size=(size_xy[0], size_xy[1], thickness),
-        collision_props=CollisionPropertiesCfg(collision_enabled=True),
+        collision_props=sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
         physics_material=tile_material(material, stiffness, damping),
         visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=_tile_color(stiffness)),
     )
