@@ -230,6 +230,7 @@ def strip(  # every strip setting is a CLI option so the suite can spell them al
     )
     env_cfg.seed = seed
     env_cfg.sim.device = device
+    agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(
             ManagerBasedRLEnv(cfg=env_cfg), clip_actions=agent_cfg.clip_actions
