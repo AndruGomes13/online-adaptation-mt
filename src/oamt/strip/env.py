@@ -9,6 +9,7 @@ import isaaclab.sim as sim_utils
 import torch
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.managers import ObservationGroupCfg
+from isaaclab.sensors import ContactSensorCfg
 from isaaclab.utils import configclass
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
@@ -17,6 +18,7 @@ from isaaclab_tasks.utils import resolve_task_config
 
 from oamt.sand.mpm import SandCfg
 from oamt.strip.layout import StripLayout
+from oamt.strip.materials import SnowCfg
 from oamt.strip.scene import Ground, add_strip
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
@@ -68,6 +70,11 @@ def build_env_cfg(
     scene.env_spacing = layout.total_length + 1.0
     # the strip boxes are the ground; the height scanner is unused and couplers reject contact sensors
     scene.terrain = scene.height_scanner = scene.contact_forces = None
+    if ground == "snow":  # the snow is carved under the feet's load, averaged over the env step
+        scene.contact_forces = ContactSensorCfg(
+            prim_path=f"{{ENV_REGEX_NS}}/Robot/{SnowCfg.foot_bodies}",
+            history_length=env_cfg.decimation,
+        )
 
     robot = scene.robot
     robot.init_state.pos = (layout.spawn_x, 0.0, robot.init_state.pos[2])
@@ -104,4 +111,9 @@ def build_env_cfg(
     env_cfg.episode_length_s = episode_length_s
 
     add_strip(scene, env_cfg.sim, layout, sand, ground, [ROBOT_PRIMS])
+    if ground == "gravel" and not physics.startswith("newton"):
+        # PhysX allows 64K materials in all, so one per stone runs out at ~25 envs; Newton resolves
+        # materials per env and cannot share one outside it
+        for stone in scene.gravel.rigid_objects.values():
+            stone.spawn.physics_material_path = "/World/Materials/gravel"
     return env_cfg, agent_cfg

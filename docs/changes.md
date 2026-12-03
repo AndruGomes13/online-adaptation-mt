@@ -72,6 +72,21 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   (no public lattice API in 3.0.0); `substeps=1` for newton#5517 and `reset_solver_state(flags=PARTICLE)` keep their
   upstream reasons.
 
+## Material strip (`src/oamt/strip/materials.py`, `oamt-eval materials`), new
+
+A second strip suite with no MPM, so it runs in minutes: gravel, balance boards, a seesaw and snow in a 2 m x 2 m
+pit, one material per process. Not in the old repo; the sizes follow the author's MuJoCo draft.
+
+- **Gravel** is an Isaac Lab rigid-object collection and runs on ovphysx: Newton (MuJoCo Warp) was 13x slower,
+  needs the CG solver and drops contacts past its buffers (the stones then explode). On PhysX the stones share one
+  physics material (64K limit); `gravel_cfg` raises `re`'s pattern cache, without which Isaac Lab's clone matching
+  made the scene build grow as stones^2.
+- **Boards, seesaw and snow** are added to every Newton world by builder hooks (Isaac Lab has no config for hinged
+  bodies or height fields) and are Newton-only. `reset_hinges` puts the hinges back per batch.
+- **Snow** is a Newton height field carved after every env step to the Bekker sinkage of each foot's load. Newton's
+  collision pipeline (the strip preset's) reads the elevations every step; MuJoCo Warp's own collision shares one
+  height field across worlds and caps a pair at 50 contacts, so it would need one env and small feet.
+
 ## RMA (`src/oamt/rma/`) versus the old `rsl_rl_rwm` RMA modules
 
 - **rsl_rl 6 model / algorithm split.** Phase 1 is `RMAActor(MLPModel)` whose MLP takes `[policy obs, mu(env

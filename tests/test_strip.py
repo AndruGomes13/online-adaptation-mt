@@ -9,6 +9,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
+from oamt.strip.materials import BoardsCfg, SnowCfg, bekker_sinkage, boards_hook
 from oamt.strip.metrics import CrossingTracker
 from oamt.strip.scene import strip_sand_cfg
 
@@ -139,3 +140,20 @@ def test_fall_height_is_measured_from_the_pit_floor() -> None:
     flush = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=False)
     flush.update(0.02, standing_on_floor, **kwargs)
     assert flush.outcome.tolist() == [2, 0]  # on a flush pit that height is a fall
+
+
+def test_snow_sinkage_carries_the_load_up_to_the_cap() -> None:
+    cfg = SnowCfg(k=3.0e5, n=1.0, max_sink=0.07, foot_radius=0.03)
+    r = cfg.foot_radius
+    load = torch.tensor([0.0, 5.0, 50.0, 1.0e5])  # the 50 N sphere sinks past its radius
+    z = bekker_sinkage(load, cfg)
+    area = math.pi * torch.where(z < r, 2 * r * z - z**2, torch.full_like(z, r**2))
+    torch.testing.assert_close((cfg.k * z * area)[:3], load[:3], rtol=1e-4, atol=1e-3)
+    assert z[2] > r
+    assert z[3] == pytest.approx(cfg.max_sink)
+
+
+def test_boards_that_would_swing_through_the_pit_floor_are_rejected() -> None:
+    shallow = StripLayout(pit_length=2.0, pit_width=1.0, pit_depth=0.05, ramp_length=0.0)
+    with pytest.raises(ValueError, match="swing"):
+        boards_hook(shallow, BoardsCfg())
