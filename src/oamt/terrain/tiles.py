@@ -37,6 +37,11 @@ def _tile_color(stiffness: float) -> tuple[float, float, float]:
     return r, g, b
 
 
+def tile_prim_name(row: int, col: int, stiffness: float) -> str:
+    """Soft tiles are named apart so `mujoco_contacts.soft_tiles_like_physx` can find them."""
+    return f"{'soft' if stiffness > 0.0 else 'rigid'}_{row}_{col}"
+
+
 def tile_material(
     base: RigidBodyMaterialBaseCfg, stiffness: float, damping: float
 ) -> list[RigidBodyMaterialFragment]:
@@ -104,8 +109,9 @@ class TileTerrainImporter(TerrainImporter):
         x_min, y_min = layout.grid_min(cfg.num_rows, cfg.num_cols, cfg.tile_size)
         b, size = cfg.border_width, cfg.tile_size
         if len(stiffness) == 1:
+            name = tile_prim_name(0, 0, stiffness[0])
             self._spawn(
-                "ground", x_min - b, -x_min + b, y_min - b, -y_min + b, stiffness[0], damping[0]
+                name, x_min - b, -x_min + b, y_min - b, -y_min + b, stiffness[0], damping[0]
             )
         else:
             for i in range(cfg.num_rows):
@@ -116,7 +122,7 @@ class TileTerrainImporter(TerrainImporter):
                     y0 = y_min + j * size - (b if j == 0 else 0.0)
                     y1 = y_min + (j + 1) * size + (b if j == cfg.num_cols - 1 else 0.0)
                     k, c = stiffness[levels[i, j]], damping[levels[i, j]]
-                    self._spawn(f"tile_{i}_{j}", x0, x1, y0, y1, k, c)
+                    self._spawn(tile_prim_name(i, j, k), x0, x1, y0, y1, k, c)
 
         origins = np.zeros((cfg.num_rows, cfg.num_cols, 3))
         origins[..., 0] = x_min + (np.arange(cfg.num_rows)[:, None] + 0.5) * size

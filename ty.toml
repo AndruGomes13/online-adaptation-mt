@@ -35,3 +35,12 @@ include = ["src/oamt/sand/**", "src/oamt/strip/**", "src/oamt/terrain/**"]
 incompatible-attribute-override = "ignore"
 incompatible-mutable-override = "ignore"
 invalid-assignment = "ignore"
+
+[[overrides]]
+# Newton registers the MuJoCo model attributes at runtime; NEWTON_5766_FIXED is a hand-flipped constant.
+include = ["src/oamt/terrain/mujoco_contacts.py"]
+
+[overrides.rules]
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
+redundant-condition-strict = "ignore"
