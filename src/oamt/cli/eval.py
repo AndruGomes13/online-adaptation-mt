@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, cast
+from typing import TYPE_CHECKING, Annotated, cast
 
 import cyclopts
 import torch
@@ -24,7 +24,6 @@ wp.config.enable_backward = False
 import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
-from isaaclab_newton.assets.mpm_object.mpm_object_data import MPMObjectData  # noqa: E402
 from isaaclab_rl.rsl_rl import (  # noqa: E402
     RslRlOnPolicyRunnerCfg,
     RslRlVecEnvWrapper,
@@ -41,6 +40,9 @@ from oamt.strip.env import StripVelocityCommand, build_env_cfg  # noqa: E402
 from oamt.strip.layout import StripLayout  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, CrossingTracker, aggregate  # noqa: E402
 from oamt.strip.scene import Ground, strip_sand_cfg  # noqa: E402
+
+if TYPE_CHECKING:  # only named in a cast; keeps the plain eval from loading Newton internals
+    from isaaclab_newton.assets.mpm_object.mpm_object_data import MPMObjectData
 
 app = cyclopts.App(help=__doc__)
 
@@ -174,12 +176,12 @@ STRIP_TASK = "Oamt-Bench-Flat-AnymalD"
 
 
 @app.command
-def strip(  # every strip setting is a CLI option so the suite can spell them all out
+def strip(
     checkpoint: Path,
     output: Path,
     *,
     task: str = STRIP_TASK,
-    ground: Ground = "sand",
+    ground: Ground = "flat",
     physics: str = "newton_mjwarp",
     pit_length: float = 2.0,
     pit_width: float = 1.2,
@@ -242,9 +244,8 @@ def strip(  # every strip setting is a CLI option so the suite can spell them al
         for b, start in enumerate(range(0, len(crossing_speeds), batch)):
             chunk_speeds = crossing_speeds[start : start + batch]
             chunk_timeouts = timeouts[start : start + batch]
-            pad = batch - len(
-                chunk_speeds
-            )  # the last batch fills its spare envs with copies, then drops them
+            # the last batch fills its spare envs with copies, then drops them
+            pad = batch - len(chunk_speeds)
             batch_records = _run_crossings(
                 env,
                 policy,
@@ -258,9 +259,10 @@ def strip(  # every strip setting is a CLI option so the suite can spell them al
 
     rows = aggregate(records)
     columns = ["speed", *(f"{o}_rate" for o in OUTCOMES), *METRICS]
-    print("  ".join(f"{c:>12.12}" for c in columns))  # noqa: T201  # CLI report
+    widths = [max(12, len(c)) for c in columns]
+    print("  ".join(f"{c:>{w}}" for c, w in zip(columns, widths, strict=True)))  # noqa: T201  # CLI report
     for row in rows:
-        print("  ".join(f"{row[c]:>12.3f}" for c in columns))  # noqa: T201
+        print("  ".join(f"{row[c]:>{w}.3f}" for c, w in zip(columns, widths, strict=True)))  # noqa: T201
     result = {
         "checkpoint": str(checkpoint.resolve()),
         "task": task,
@@ -274,9 +276,8 @@ def strip(  # every strip setting is a CLI option so the suite can spell them al
         "records": records,
     }
     output.parent.mkdir(parents=True, exist_ok=True)
-    strict = json.loads(
-        json.dumps(result), parse_constant=lambda _: None
-    )  # undefined metrics: NaN -> null
+    # undefined metrics: NaN -> null
+    strict = json.loads(json.dumps(result), parse_constant=lambda _: None)
     output.write_text(json.dumps(strict, indent=2, allow_nan=False))
 
 
@@ -292,7 +293,7 @@ def _run_crossings(
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
     sand = base.scene.deformable_objects.get("sand")
-    particles = cast(MPMObjectData, sand.data) if sand is not None else None
+    particles = cast("MPMObjectData", sand.data) if sand is not None else None
     feet, _ = robot.find_bodies(".*FOOT")
     origins = base.scene.env_origins
     tracker = CrossingTracker(
@@ -306,7 +307,7 @@ def _run_crossings(
     base.reset(seed=seed)  # samples the commands with the new speeds
     obs = env.get_observations()
     if sand is not None:
-        reset_sand_solver(base.num_envs)
+        reset_sand_solver()
     steps = math.ceil(max(timeouts) / base.step_dt) + 1
     with torch.inference_mode():
         for step in range(1, steps + 1):
@@ -334,6 +335,7 @@ SUITE_VERSION = 1
 SUITE_COMMON = [
     "--pit-length", "2.0", "--pit-width", "1.2", "--ramp-length", "0.3", "--side-ramp-length", "0.0",
     "--density", "1600", "--voxel-size", "0.02", "--speeds", "0.25", "0.5", "0.75", "1.0",
+    "--spawn-gap", "1.5", "--finish-margin", "0.5", "--physics", "newton_mjwarp",
     "--repeats", "4", "--max-time", "30", "--seed", "42",
 ]  # fmt: skip
 SUITE = {
@@ -348,7 +350,7 @@ SUITE = {
         "0.20",
         "--friction",
         "0.9",
-    ],
+    ],  # fmt: skip
 }
 
 

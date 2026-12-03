@@ -78,9 +78,8 @@ def test_floor_slopes_down_to_the_pit_depth() -> None:
     np.testing.assert_allclose(LAYOUT.floor_z(x, 0.0), [0.0, -0.05, -0.1, -0.1, -0.05, 0.0])
     y = np.array([-0.6, -0.5, -0.4, 0.0, 0.5, 0.6])
     np.testing.assert_allclose(LAYOUT.floor_z(1.0, y), [0.0, -0.05, -0.1, -0.1, -0.05, 0.0])
-    assert LAYOUT.floor_z(0.15, 0.55) == pytest.approx(
-        -0.025
-    )  # in a corner the shallower ramp wins
+    # in a corner the shallower ramp wins
+    assert LAYOUT.floor_z(0.15, 0.55) == pytest.approx(-0.025)
     np.testing.assert_allclose(StripLayout(ramp_length=0.0).floor_z(x, 0.6), -0.1)
 
 

@@ -167,8 +167,7 @@ class StripLayout:
     def _ramp(self, name: str, axis: Axis, a0: float, a1: float, down: bool) -> Box:
         """Slab across the pit whose top face runs between runway level and the pit floor from `a0` to `a1`.
 
-        Its ends reach into the neighbouring boxes and it is thick enough to reach below the pit floor, so where
-        two ramps overlap (pit corners) the higher one closes the gap down to the floor.
+        Thick enough to reach below the pit floor, so overlapping corner ramps leave no gap.
         """
         run, rise = a1 - a0, self.pit_depth
         slope = math.atan2(rise, run)
@@ -183,8 +182,6 @@ class StripLayout:
             top = (self.pit_length / 2, (a0 + a1) / 2, -rise / 2)
             size = (self.pit_length, math.hypot(run, rise), thickness)
         turn: Axis = "y" if axis == "x" else "x"  # a ramp along x turns about y
-        normal = _rotation_matrix(turn, angle) @ np.array(
-            [0.0, 0.0, 1.0]
-        )  # upward normal of the top face
+        normal = _rotation_matrix(turn, angle) @ np.array([0.0, 0.0, 1.0])  # upward normal
         center = tuple(float(t - thickness / 2 * n) for t, n in zip(top, normal, strict=True))
         return Box(name, size, (center[0], center[1], center[2]), turn, angle)

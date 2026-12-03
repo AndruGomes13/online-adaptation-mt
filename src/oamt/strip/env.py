@@ -66,9 +66,8 @@ def build_env_cfg(
     scene = env_cfg.scene
     scene.num_envs = num_envs
     scene.env_spacing = layout.total_length + 1.0
-    scene.terrain = scene.height_scanner = scene.contact_forces = (
-        None  # couplers reject contact sensors
-    )
+    # the strip boxes are the ground; the height scanner is unused and couplers reject contact sensors
+    scene.terrain = scene.height_scanner = scene.contact_forces = None
 
     robot = scene.robot
     robot.init_state.pos = (layout.spawn_x, 0.0, robot.init_state.pos[2])
@@ -94,9 +93,8 @@ def build_env_cfg(
         if isinstance(group, ObservationGroupCfg) and name != "policy":
             setattr(env_cfg.observations, name, None)
     events = env_cfg.events
-    events.add_base_mass = events.base_com = events.base_external_force_torque = (
-        events.push_robot
-    ) = None
+    events.add_base_mass = events.base_com = None
+    events.base_external_force_torque = events.push_robot = None
     events.reset_base.params["pose_range"] = {"y": (-0.05, 0.05), "yaw": (-0.05, 0.05)}
     events.reset_base.params["velocity_range"] = {}
     for name in list(vars(env_cfg.rewards)):
