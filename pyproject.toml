@@ -37,9 +37,6 @@ build-backend = "uv_build"
 isaaclab = ["isaaclab", "isaaclab_rl", "isaaclab_tasks"] # One wheel, several top-level packages.
 rsl-rl-lib = ["rsl_rl"]
 
-[tool.deptry.per_rule_ignores]
-DEP002 = ["rsl-rl-lib"] # Listed to carry the version override; imported from the RWM port on.
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:dash" # dash, pulled in by Isaac Lab, registers a noisy pytest plugin
@@ -78,3 +75,5 @@ ovstage = {index = "nvidia"}
 ovphysx = false
 ovrtx = false
 ovstage = false
+
+["rsl-rl-lib"] # Listed to carry the version override; imported from the RWM port on.
