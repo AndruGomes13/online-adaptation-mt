@@ -7,6 +7,8 @@ Upstream: robotic_world_model `rsl_rl_rwm/rsl_rl/modules/rma.py` (master, #7).
 
 from __future__ import annotations
 
+import copy
+
 import torch
 from rsl_rl.models import MLPModel
 from rsl_rl.modules import MLP, EmpiricalNormalization, HiddenState
@@ -38,6 +40,7 @@ class RMAActor(MLPModel):
         num_env_factors = sum(obs[group].shape[-1] for group in self.env_factor_groups)
         super().__init__(obs, obs_groups, obs_set, output_dim, activation=activation, **kwargs)  # type: ignore[arg-type]
         self.latent_activation = latent_activation
+        self.num_env_factors = num_env_factors
         self.env_factor_normalizer: EmpiricalNormalization | nn.Identity = (
             EmpiricalNormalization(num_env_factors) if self.obs_normalization else nn.Identity()
         )
@@ -83,6 +86,47 @@ class RMAActor(MLPModel):
     def _get_latent_dim(self) -> int:
         return self.obs_dim + self.latent_dim
 
+    def as_jit(self) -> nn.Module:
+        return _TorchRMAActor(self)
+
+    def as_onnx(self) -> nn.Module:
+        return _TorchRMAActor(self)
+
+
+class _TorchRMAActor(nn.Module):
+    """Export of `RMAActor` taking (policy obs, env factors), scriptable like rsl_rl's own exports."""
+
+    is_recurrent: bool = False
+
+    def __init__(self, model: RMAActor) -> None:
+        super().__init__()
+        self.obs_normalizer = copy.deepcopy(model.obs_normalizer)
+        self.env_factor_normalizer = copy.deepcopy(model.env_factor_normalizer)
+        self.encoder = copy.deepcopy(model.encoder)
+        self.mlp = copy.deepcopy(model.mlp)
+        self.deterministic_output: nn.Module = (
+            model.distribution.as_deterministic_output_module()
+            if model.distribution is not None
+            else nn.Identity()
+        )
+        self.input_size = model.obs_dim
+        self.num_env_factors = model.num_env_factors
+        self.input_names = ["obs", "env_factors"]
+        self.output_names = ["actions"]
+
+    def forward(self, obs: torch.Tensor, env_factors: torch.Tensor) -> torch.Tensor:
+        latent = self.encoder(self.env_factor_normalizer(env_factors))
+        return self.deterministic_output(
+            self.mlp(torch.cat([self.obs_normalizer(obs), latent], dim=-1))
+        )
+
+    @torch.jit.export
+    def reset(self) -> None:
+        pass
+
+    def get_dummy_inputs(self) -> tuple[torch.Tensor, torch.Tensor]:
+        return torch.zeros(1, self.input_size), torch.zeros(1, self.num_env_factors)
+
 
 class AdaptationModule(nn.Module):
     """phi: history -> z_hat. Paper architecture (Sec. IV-B) plus running input normalization; needs >= 40 steps."""
@@ -97,6 +141,7 @@ class AdaptationModule(nn.Module):
     ) -> None:
         super().__init__()
         self.num_obs = num_obs
+        self.history_length = history_length
         self.obs_normalizer = EmpiricalNormalization(num_obs)
         self.embed = MLP(num_obs, 32, [32], activation, last_activation=activation)
         self.conv = nn.Sequential(
@@ -195,3 +240,40 @@ class RMAStudent(nn.Module):
 
     def detach_hidden_state(self, dones: torch.Tensor | None = None) -> None:
         pass
+
+    def as_jit(self) -> nn.Module:
+        return _TorchRMAStudent(self)
+
+    def as_onnx(self) -> nn.Module:
+        return _TorchRMAStudent(self)
+
+
+class _TorchRMAStudent(nn.Module):
+    """Export of `RMAStudent` taking (policy obs, history): phi, then the frozen actor's MLP."""
+
+    is_recurrent: bool = False
+
+    def __init__(self, model: RMAStudent) -> None:
+        super().__init__()
+        actor = _TorchRMAActor(model.teacher)
+        self.phi = copy.deepcopy(model.phi)
+        self.obs_normalizer = actor.obs_normalizer
+        self.mlp = actor.mlp
+        self.deterministic_output = actor.deterministic_output
+        self.input_size = actor.input_size
+        self.history_shape = (model.phi.history_length, model.phi.num_obs)
+        self.input_names = ["obs", "history"]
+        self.output_names = ["actions"]
+
+    def forward(self, obs: torch.Tensor, history: torch.Tensor) -> torch.Tensor:
+        latent = self.phi(history)
+        return self.deterministic_output(
+            self.mlp(torch.cat([self.obs_normalizer(obs), latent], dim=-1))
+        )
+
+    @torch.jit.export
+    def reset(self) -> None:
+        pass
+
+    def get_dummy_inputs(self) -> tuple[torch.Tensor, torch.Tensor]:
+        return torch.zeros(1, self.input_size), torch.zeros(1, *self.history_shape)

@@ -37,12 +37,23 @@ class RMAAdaptation(Distillation):
         obs = self.storage.observations.flatten(0, 1)
         with torch.no_grad():
             target = self.teacher.encode(obs)
-        mean_loss, num_steps = 0.0, 0
-        for _ in range(self.num_learning_epochs):
+        mean_loss, num_steps, residual = 0.0, 0, 0.0
+        autocast = torch.amp.autocast(
+            device_type=torch.device(self.device).type,
+            enabled=self.use_mixed_precision,
+            dtype=torch.bfloat16,
+        )
+        for epoch in range(self.num_learning_epochs):
             for ids in torch.randperm(target.shape[0], device=self.device).chunk(
                 self.num_mini_batches
             ):
-                loss = self.loss_fn(self.student.estimate(obs[ids]), target[ids])
+                with autocast:
+                    estimate = self.student.estimate(obs[ids])
+                    loss = self.loss_fn(estimate, target[ids])
+                if (
+                    epoch == self.num_learning_epochs - 1
+                ):  # the r2 diagnostic, from the last epoch's batches
+                    residual += (estimate.detach() - target[ids]).square().sum().item()
                 self.optimizer.zero_grad()
                 loss.backward()
                 if self.is_multi_gpu:
@@ -52,12 +63,10 @@ class RMAAdaptation(Distillation):
                 self.optimizer.step()
                 mean_loss += loss.item()
                 num_steps += 1
-        with torch.no_grad():  # how much of z the estimate explains, over this rollout
-            residual = (self.student.estimate(obs) - target).square().mean()
-            r2 = 1.0 - residual / target.var(dim=0).mean().clamp(min=1e-8)
+        r2 = 1.0 - residual / target.numel() / target.var(dim=0).mean().clamp(min=1e-8).item()
         self.student.update_normalization(obs)
         self.storage.clear()
         return {"latent": mean_loss / num_steps}, {
             "Optimizer/learning_rate": self.learning_rate,
-            "Adaptation/latent_r2": r2.item(),
+            "Adaptation/latent_r2": r2,
         }

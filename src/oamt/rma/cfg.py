@@ -16,7 +16,10 @@ class RslRlRmaActorCfg(RslRlMLPModelCfg):
 
 @configclass
 class RslRlRmaStudentCfg(RslRlMLPModelCfg):
-    """The adaptation module; `latent_dim` and `latent_activation` must match the phase-1 actor."""
+    """The adaptation module; `latent_dim` and `latent_activation` must match the phase-1 actor.
+
+    The inherited `obs_normalization` and `distribution_cfg` are unused: phi always normalizes its input.
+    """
 
     class_name: str = "oamt.rma.models:RMAStudent"
     hidden_dims: list[int] = []  # unused: the architecture is the paper's

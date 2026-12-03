@@ -160,3 +160,20 @@ def test_phase2_learns_and_round_trips(tmp_path: Path) -> None:
     with torch.no_grad():
         expected = student.teacher(obs, latent=student.estimate(obs))
         torch.testing.assert_close(restored.alg.student.eval()(obs), expected)
+
+
+def test_exports_script_and_match_the_models() -> None:
+    obs = ToyEnv().get_observations()
+    cfg = {k: v for k, v in ACTOR_CFG.items() if k != "class_name"}
+    actor = RMAActor(obs, OBS_GROUPS, "actor", NUM_ACTIONS, **cfg).eval()
+    groups = {**OBS_GROUPS, "student": ["policy"], "teacher": ["policy"], "history": ["history"]}
+    student = RMAStudent(obs, groups, "student", NUM_ACTIONS, latent_dim=8).eval()
+    student.bind_teacher(actor)
+    with torch.no_grad():
+        for model, exported, inputs in (
+            (actor, actor.as_jit(), (obs["policy"], obs["env_factors"])),
+            (student, student.as_jit(), (obs["policy"], obs["history"])),
+        ):
+            scripted = torch.jit.script(exported)
+            torch.testing.assert_close(scripted(*inputs), model(obs))
+            assert len(exported.get_dummy_inputs()) == len(exported.input_names)

@@ -459,7 +459,10 @@ class BenchCompliantRmaPPORunnerCfg(BenchCompliantPPORunnerCfg):
 
 @configclass
 class BenchCompliantRmaAdaptRunnerCfg(RslRlDistillationRunnerCfg):
-    """Phase 2 on a frozen phase-1 actor (`--checkpoint <phase-1 model.pt>`); paper: lr 5e-4, 4 mini-batches."""
+    """Phase 2 on a frozen phase-1 actor (`--checkpoint <phase-1 model.pt>`); paper: lr 5e-4, 4 mini-batches.
+
+    Keep the default `--resume_optimizer_state`: with it off, rsl_rl expects a phase-2 checkpoint.
+    """
 
     experiment_name = "anymal_d_bench_compliant_rma_adapt"
     num_steps_per_env = 24

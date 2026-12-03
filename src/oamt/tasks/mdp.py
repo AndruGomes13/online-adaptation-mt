@@ -106,7 +106,7 @@ class ground_and_body_factors(ManagerTermBase):  # noqa: N801  # Isaac Lab names
         )
         self.base_id = self.robot.find_bodies(cfg.params["base_body_name"])[0][0]
         # nominal values: the observation manager is built before the startup events randomize the base
-        self.default_mass = self.robot.data.default_mass.torch[:, self.base_id].clone()
+        self.default_mass = self.robot.data.body_mass.torch[:, self.base_id].clone()
         self.default_com = self.robot.data.body_com_pos_b.torch[:, self.base_id].clone()
 
     def __call__(
