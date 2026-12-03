@@ -539,7 +539,10 @@ def sim2sim(
         if other.name == f"{physics}.json":
             continue
         theirs = json.loads(other.read_text())
-        if (theirs["checkpoint"], theirs["protocol"]) != (saved["checkpoint"], saved["protocol"]):
+        if (theirs.get("checkpoint"), theirs.get("protocol")) != (
+            saved["checkpoint"],
+            saved["protocol"],
+        ):
             print(f"skipping {other.name}: different checkpoint or protocol")  # noqa: T201  # CLI report
             continue
         _print_sim2sim(theirs, saved)

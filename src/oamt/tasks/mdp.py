@@ -54,12 +54,17 @@ class SampleUniformVelocityCommand(UniformVelocityCommand):
         return vel_command_b
 
 
-def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor) -> None:
-    """Startup event: on Newton, make the soft tiles behave like PhysX's compliant contact (no-op elsewhere)."""
+def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor | None) -> None:
+    """Startup event: on Newton, make the soft tiles behave like PhysX's compliant contact.
+
+    A no-op on other backends, without a terrain (the strip env) and on a ground with no soft tile.
+    """
     from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415  # loads USD, which must wait for Kit
 
     terrain = env.scene.terrain
-    assert terrain is not None
     manager = env.sim.physics_manager  # a class on some backends, an instance on others
-    if issubclass(manager if isinstance(manager, type) else type(manager), NewtonManager):
-        soft_tiles_like_physx(terrain.cfg.prim_path)
+    if terrain is None or not issubclass(
+        manager if isinstance(manager, type) else type(manager), NewtonManager
+    ):
+        return
+    soft_tiles_like_physx(terrain.cfg.prim_path)

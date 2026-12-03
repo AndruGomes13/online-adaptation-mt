@@ -26,8 +26,10 @@ def soft_tiles_like_physx(terrain_prim: str) -> None:
     labels = list(model.shape_label)
     soft = [i for i, label in enumerate(labels) if label.startswith(f"{terrain_prim}/soft_")]
     robots = [i for i, label in enumerate(labels) if "/Robot/" in label]
-    if not soft or not robots or solver is None:
-        raise RuntimeError(f"Found {len(soft)} soft tile and {len(robots)} robot shapes.")
+    if not robots or solver is None:
+        raise RuntimeError(f"Found {len(robots)} robot shapes and solver {solver}.")
+    if not soft:  # a rigid-only ground
+        return
     mode = model.mujoco.solref_mode.numpy()
     mode[soft + robots] = SOLREF_MODE_FORCE_SPACE
     model.mujoco.solref_mode.assign(mode)
