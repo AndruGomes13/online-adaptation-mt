@@ -1,0 +1,141 @@
+"""Strip geometry (boxes tile the strip, ramps meet the floor), the sand lattice mask and the divergence check."""
+
+import math
+
+import numpy as np
+import pytest
+import torch
+from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
+
+from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
+from oamt.strip.layout import StripLayout
+from oamt.strip.metrics import CrossingTracker
+from oamt.strip.scene import strip_sand_cfg
+
+LAYOUT = StripLayout(
+    pit_length=2.0, pit_width=1.2, pit_depth=0.1, ramp_length=0.3, side_ramp_length=0.2
+)
+RAMPS = {"ramp_entry", "ramp_exit", "ramp_left", "ramp_right"}
+
+
+def _corners(box):  # noqa: ANN001, ANN202
+    lower = tuple(c - s / 2 for c, s in zip(box.center, box.size, strict=True))
+    upper = tuple(c + s / 2 for c, s in zip(box.center, box.size, strict=True))
+    return lower, upper
+
+
+def _sorted_rows(a) -> np.ndarray:  # noqa: ANN001
+    return np.asarray(sorted(np.round(a, 12).tolist()))
+
+
+@pytest.mark.parametrize("sunken", [True, False])
+def test_boxes_tile_the_strip_without_gaps(sunken: bool) -> None:
+    b = {box.name: _corners(box) for box in LAYOUT.boxes(sunken) if box.name not in RAMPS}
+    end = LAYOUT.ramp_length if sunken else 0.0
+    side = LAYOUT.side_ramp_length if sunken else 0.0
+    half = LAYOUT.pit_width / 2
+    assert b["approach"][1][0] == pytest.approx(0.0, abs=1e-12)
+    assert b["exit"][0][0] == pytest.approx(LAYOUT.pit_length)
+    assert b["wall_left"][0][1] == pytest.approx(half)
+    np.testing.assert_allclose(b["pit_floor"][0][:2], (end, -half + side), atol=1e-12)
+    np.testing.assert_allclose(
+        b["pit_floor"][1][:2], (LAYOUT.pit_length - end, half - side), atol=1e-12
+    )
+    assert b["pit_floor"][1][2] == pytest.approx(-LAYOUT.pit_depth if sunken else 0.0, abs=1e-12)
+
+
+def test_ramps_join_the_runway_level_to_the_pit_floor() -> None:
+    b = {box.name: box for box in LAYOUT.boxes(sunken=True)}
+    x1, r, s, d, h = (
+        LAYOUT.pit_length,
+        LAYOUT.ramp_length,
+        LAYOUT.side_ramp_length,
+        LAYOUT.pit_depth,
+        0.6,
+    )
+    expected = {
+        "ramp_entry": [(0, -h, 0), (0, h, 0), (r, -h, -d), (r, h, -d)],
+        "ramp_exit": [(x1 - r, -h, -d), (x1 - r, h, -d), (x1, -h, 0), (x1, h, 0)],
+        "ramp_right": [(0, -h, 0), (x1, -h, 0), (0, -h + s, -d), (x1, -h + s, -d)],
+        "ramp_left": [(0, h - s, -d), (x1, h - s, -d), (0, h, 0), (x1, h, 0)],
+    }
+    for name, want in expected.items():
+        np.testing.assert_allclose(
+            _sorted_rows(b[name].top_corners()), _sorted_rows(want), atol=1e-12, err_msg=name
+        )
+    # the quaternion agrees with the matrix: both must give the same upward normal of the top face
+    entry = b["ramp_entry"]
+    x, y, z, w = entry.quat_xyzw
+    normal_quat = np.array([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)])
+    top = entry.top_corners()
+    normal_box = np.cross(top[1] - top[0], top[2] - top[0])
+    normal_box /= np.linalg.norm(normal_box) * np.sign(normal_box[2])
+    np.testing.assert_allclose(normal_box, normal_quat, atol=1e-12)
+    assert normal_quat[0] > 0.0  # the entry ramp leans forward, its normal tilts towards +x
+
+
+def test_floor_slopes_down_to_the_pit_depth() -> None:
+    x = np.array([0.0, 0.15, 0.3, 1.0, 1.85, 2.0])
+    np.testing.assert_allclose(LAYOUT.floor_z(x, 0.0), [0.0, -0.05, -0.1, -0.1, -0.05, 0.0])
+    y = np.array([-0.6, -0.5, -0.4, 0.0, 0.5, 0.6])
+    np.testing.assert_allclose(LAYOUT.floor_z(1.0, y), [0.0, -0.05, -0.1, -0.1, -0.05, 0.0])
+    # in a corner the shallower ramp wins
+    assert LAYOUT.floor_z(0.15, 0.55) == pytest.approx(-0.025)
+    np.testing.assert_allclose(StripLayout(ramp_length=0.0).floor_z(x, 0.6), -0.1)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"pit_depth": 0.0}, {"pit_length": -1.0}, {"ramp_length": 1.0}, {"side_ramp_length": 0.6}],
+)
+def test_invalid_layouts_are_rejected(kwargs: dict[str, float]) -> None:
+    with pytest.raises(ValueError):
+        StripLayout(**kwargs)
+
+
+def test_sand_spawner_drops_particles_below_the_ramps() -> None:
+    sand = strip_sand_cfg(LAYOUT, voxel_size=0.05)
+    grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.above_floor)
+    assert isinstance(points, MPMPointsCfg)
+    positions = np.asarray(points.positions)
+    assert LAYOUT.above_floor(positions).all()
+    # kept fraction of the block = mean sand depth / pit depth
+    x, y = np.meshgrid(np.linspace(0.0, 2.0, 401), np.linspace(-0.6, 0.6, 241))
+    fraction = -LAYOUT.floor_z(x, y).mean() / LAYOUT.pit_depth
+    full = math.prod(
+        math.ceil(2 * e / sand.voxel_size) for e in np.subtract(sand.upper, sand.lower)
+    )
+    assert len(positions) / full == pytest.approx(fraction, abs=0.02)
+    assert points.material == grid.material
+    assert points.radius == pytest.approx(sand.particle_spacing / 2)
+
+
+def test_sand_diverged_flags_fast_and_non_finite_particles_per_env() -> None:
+    pos = torch.zeros(4, 10, 3)
+    vel = torch.zeros(4, 10, 3)
+    vel[1, 3, 0] = MAX_SAND_SPEED + 1.0
+    pos[2, 5, 1] = float("nan")
+    vel[3, 7, 2] = float("inf")
+    assert sand_diverged(pos, vel).tolist() == [False, True, True, True]
+    pos[0, 0] = 100.0  # far but slow sand (kicked out of the pit) is fine
+    assert not sand_diverged(pos, vel)[0]
+
+
+def test_fall_height_is_measured_from_the_pit_floor() -> None:
+    deep = StripLayout(pit_length=2.0, pit_width=1.2, pit_depth=0.3, ramp_length=0.3)
+    speeds, timeouts = torch.tensor([0.5, 0.5]), torch.tensor([30.0, 30.0])
+    standing_on_floor = torch.tensor(
+        [[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]]
+    )  # in the pit, on the runway
+    kwargs = dict(
+        lin_vel_b=torch.zeros(2, 3),
+        gravity_b=torch.tensor([[0.0, 0.0, -1.0]] * 2),
+        foot_pos=torch.zeros(2, 4, 3),
+        power=torch.zeros(2),
+    )
+    tracker = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=True)
+    tracker.update(0.02, standing_on_floor, **kwargs)
+    assert tracker.outcome.tolist() == [0, 0]  # upright on the pit floor is not a fall
+    flush = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=False)
+    flush.update(0.02, standing_on_floor, **kwargs)
+    assert flush.outcome.tolist() == [2, 0]  # on a flush pit that height is a fall

@@ -11,9 +11,10 @@ exclude = [
 [rules]
 all = "error"
 missing-override-decorator = "ignore"
-unsound-assignment = "warn"
-unsound-return = "warn"
-unsound-yield = "warn"
+# unsound-* fire on every untyped Isaac Lab / rsl_rl return and ty exits non-zero on warnings.
+unsound-assignment = "ignore"
+unsound-return = "ignore"
+unsound-yield = "ignore"
 
 [[overrides]]
 # Isaac Lab configclasses narrow inherited fields to subclass configs by design.
@@ -28,7 +29,7 @@ invalid-assignment = "ignore" # Isaac Lab disables terms by assigning None
 
 [[overrides]]
 # Isaac Lab cfg pattern: narrowed class_type/terrain_type/material fields, sub-terrain functions typed on their own cfg.
-include = ["src/oamt/terrain/**"]
+include = ["src/oamt/sand/**", "src/oamt/strip/**", "src/oamt/terrain/**"]
 
 [overrides.rules]
 incompatible-attribute-override = "ignore"

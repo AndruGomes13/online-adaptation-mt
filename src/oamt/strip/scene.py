@@ -1,0 +1,53 @@
+"""Add the strip (runways, pit, side walls and optionally sand) to a Newton scene config."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from isaaclab.scene import InteractiveSceneCfg
+from isaaclab.sim import SimulationCfg
+
+from oamt.sand.mpm import SandCfg, add_sand, kinematic_box_cfg
+from oamt.strip.layout import StripLayout
+
+GROUND_PRIMS = r"/World/envs/env_.*/Ground.*"  # prim path regex of every rigid box of the strip
+
+Ground = Literal["flat", "pit", "sand"]
+"""The pit filled flush with the runways, sunken and empty, or sunken and full of sand."""
+
+
+def strip_sand_cfg(layout: StripLayout, **kwargs: float) -> SandCfg:
+    """Sand filling the pit of `layout`; `kwargs` set the other `SandCfg` fields."""
+    return SandCfg(*layout.sand_region(), **kwargs)
+
+
+def add_strip(
+    scene_cfg: InteractiveSceneCfg,
+    sim_cfg: SimulationCfg,
+    layout: StripLayout,
+    sand: SandCfg,
+    ground: Ground,
+    coupled_bodies: list[str],
+) -> None:
+    """Add the rigid boxes as `scene_cfg.ground_<name>` and, for the `sand` ground, the sand as `scene_cfg.sand`.
+
+    `sand` also sets the contact margin of the rigid boxes, so all grounds share the same contacts.
+    `coupled_bodies` lists the scene's other rigid bodies (the robot) for the sand coupling.
+    """
+    for box in layout.boxes(sunken=ground != "flat"):
+        prim = "Ground" + box.name.title().replace("_", "")
+        setattr(
+            scene_cfg,
+            f"ground_{box.name}",
+            kinematic_box_cfg(
+                f"{{ENV_REGEX_NS}}/{prim}", box.size, box.center, sand, rot=box.quat_xyzw
+            ),
+        )
+    if ground == "sand":
+        add_sand(
+            scene_cfg,
+            sim_cfg,
+            sand,
+            [*coupled_bodies, GROUND_PRIMS],
+            particle_mask=layout.above_floor,
+        )
