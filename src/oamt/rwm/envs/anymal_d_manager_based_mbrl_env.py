@@ -27,18 +27,14 @@ class ANYmalDManagerBasedMBRLEnv(ManagerBasedMBRLEnv):
         self.current_contact_time[env_ids] = 0.0
 
     def get_imagination_observation(self, state_history, action_history, observation_noise=True):
-        obs_base_lin_vel = self.imagination_state_normalizer.inverse(state_history[:, -1])[:, 0:3]
-        obs_base_ang_vel = self.imagination_state_normalizer.inverse(state_history[:, -1])[:, 3:6]
-        obs_projected_gravity = self.imagination_state_normalizer.inverse(state_history[:, -1])[
-            :, 6:9
-        ]
-        obs_joint_pos = self.imagination_state_normalizer.inverse(state_history[:, -1])[:, 9:21]
-        obs_joint_vel = self.imagination_state_normalizer.inverse(state_history[:, -1])[:, 21:33]
-        # previous joint velocity for the imagined dof_acc, exact after resets too; a fresh inverse() so the
-        # observation noise added in place below does not touch it
-        self.last_joint_vel = self.imagination_state_normalizer.inverse(state_history[:, -1])[
-            :, 21:33
-        ]
+        state = self.imagination_state_normalizer.inverse(state_history[:, -1])
+        obs_base_lin_vel = state[:, 0:3]
+        obs_base_ang_vel = state[:, 3:6]
+        obs_projected_gravity = state[:, 6:9]
+        obs_joint_pos = state[:, 9:21]
+        obs_joint_vel = state[:, 21:33]
+        # previous joint velocity for the imagined dof_acc, exact after resets too; cloned before the noise below
+        self.last_joint_vel = state[:, 21:33].clone()
         self.obs_last_action = self.imagination_action_normalizer.inverse(action_history[:, -1])
         if observation_noise:
             obs_base_lin_vel += 2 * (torch.rand_like(obs_base_lin_vel) - 0.5) * 0.1

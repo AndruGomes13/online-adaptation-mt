@@ -43,10 +43,28 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
 - The `imagination_infos` list is created once, up front (601bbfa: upstream only created it inside the
   imagination branch and crashed during pretraining).
 
+## Deviations in `storage/replay_buffer.py`
+
+- Once the ring buffer has wrapped, sampling works on a copy ordered oldest first. Upstream sampled windows
+  straight from the ring, so a window crossing the write position joined the newest steps onto data a full
+  buffer older (about 4 % of training windows at 1000 slots and 40-step windows, most 400-step evaluation
+  windows).
+
+## Upstream behaviour kept (candidates for later A/B runs)
+
+- In imagination the GRU never sees its history: `imagine()` resets the model and cuts the history to one step
+  whenever the real env's `common_step_counter > 0`, which is always, so every rollout and every imagined reset
+  starts from a zero hidden state and a single input, while training and evaluation warm the GRU up on the full
+  history.
+- Replay windows are only kept from crossing base-contact terminations; time-out resets are not marked.
+- The autoregressive error is skipped until the replay buffer holds a full evaluation window (upstream logged
+  0 / 0 on the zero-padded buffer).
+
 ## Upstream quirk fixed
 
 - `anymal_d_manager_based_mbrl_env.py`: upstream computed `joint_acc = (joint_vel - last_obs["policy"][:, 12:24]) / dt`,
   and slice 12:24 of the policy observation is `joint_pos_rel`, so the "acceleration" was velocity minus position.
   The port differences against the joint velocity of the state the policy observed, taken from the history the
-  dynamics model used, so it is exact after imagination resets too. A/B (one seed, penalty -1, PR #3): within
-  single-seed eval noise.
+  dynamics model used, so it is exact after imagination resets too. A/B, one seed each, finetune with penalty -1
+  from the same pretrain checkpoint, `oamt-eval` 1024 envs x 2 episodes: fall rate 0.312 and return 15.2 with the
+  upstream term, 0.429 and 11.0 with the fix. Kept for correctness; more seeds would be needed to call the gap real.

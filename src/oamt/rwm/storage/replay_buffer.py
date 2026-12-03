@@ -93,6 +93,16 @@ class ReplayBuffer:
         replay_buf = (
             _pad_and_get_replay_buf() if self.num_transitions < sequence_length else self.replay_buf
         )
+        if self.num_transitions == self.buffer_size and self.step:
+            # the ring has wrapped: order it oldest first so no window joins new data onto old (UPSTREAM.md)
+            def roll(buf):
+                return torch.roll(buf, -self.step, dims=1) if buf is not None else None
+
+            replay_buf = (
+                [roll(buf) for buf in replay_buf]
+                if isinstance(replay_buf, list)
+                else roll(replay_buf)
+            )
         reset_data = replay_buf[-1] if isinstance(replay_buf, list) else None
 
         valid_indices = None

@@ -74,3 +74,18 @@ def test_combined_batches_concatenate_real_and_imagination() -> None:
             == batch.old_distribution_params[0].shape[0]
             == batch.observations.batch_size[0]
         )
+
+
+def test_replay_windows_stay_in_order_once_the_ring_has_wrapped() -> None:
+    num_envs, steps, size, seq = 2, 100, 64, 8
+    buffer = ReplayBuffer([1, 1, 0, 0, 1], size, "cpu")
+    for t in range(steps):
+        state = torch.full((num_envs, 1, 1), float(t))
+        buffer.insert([state, torch.zeros(num_envs, 1, 1), None, None, torch.zeros(num_envs, 1, 1)])
+    torch.manual_seed(0)
+    for state_batch, *_ in buffer.mini_batch_generator(seq, 10, 64):
+        steps_in_window = state_batch[:, :, 0]
+        assert torch.equal(
+            steps_in_window[:, 1:] - steps_in_window[:, :-1], torch.ones(64, seq - 1)
+        )
+        assert steps_in_window.min() >= steps - size  # only the newest `size` steps are in the ring

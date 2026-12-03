@@ -165,7 +165,7 @@ class AnymalDFlatPPOPretrainRunnerCfg(AnymalDFlatPPORunnerCfg, RslRlMbrlOnPolicy
         num_steps_per_env=0,
         max_episode_length=0,
         command_resample_interval_range=None,
-        uncertainty_penalty_weight=-0.0,
+        uncertainty_penalty_weight=0.0,
         state_normalizer=RslRlNormalizerCfg(mean=STATE_MEAN, std=STATE_STD),
         action_normalizer=RslRlNormalizerCfg(mean=[0.0] * 12, std=[1.0] * 12),
     )

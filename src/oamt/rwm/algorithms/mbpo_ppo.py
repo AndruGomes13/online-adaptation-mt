@@ -5,6 +5,8 @@ What changed against upstream is listed in `oamt/rwm/UPSTREAM.md`.
 
 from __future__ import annotations
 
+import contextlib
+
 from collections.abc import Generator
 
 import torch
@@ -142,7 +144,6 @@ class MBPOPPO(PPO):
             weight_decay=system_dynamics_weight_decay,
         )
 
-        # System dynamics parameters
         self.system_dynamics_forecast_horizon = system_dynamics_forecast_horizon
         self.system_dynamics_loss_weights = system_dynamics_loss_weights
         self.system_dynamics_num_mini_batches = system_dynamics_num_mini_batches
@@ -156,38 +157,18 @@ class MBPOPPO(PPO):
         self.state_normalizer = state_normalizer
         self.action_normalizer = action_normalizer
 
+    @contextlib.contextmanager
+    def _using(self, storage):
+        """Run PPO's own code with `self.storage` pointed at another rollout storage."""
+        self.storage, real_storage = storage, self.storage
+        try:
+            yield
+        finally:
+            self.storage = real_storage
+
     def process_env_step(self, obs, rewards, dones, extras, imagination=False):
-        step_dict = {"Training/mean_reward": rewards}
-        # Record the rewards and dones
-        # Note: we clone here because later on we bootstrap the rewards based on timeouts
-        self.transition.rewards = rewards.clone()
-        self.transition.dones = dones
-
-        # Compute the intrinsic rewards and add to extrinsic rewards
-        if self.rnd:
-            # Compute the intrinsic rewards
-            self.intrinsic_rewards = self.rnd.get_intrinsic_reward(obs)
-            # Add intrinsic rewards to extrinsic rewards
-            self.transition.rewards += self.intrinsic_rewards
-            step_dict["Training/mean_reward"] = rewards + self.intrinsic_rewards
-            step_dict["Rnd/mean_extrinsic_reward"] = rewards
-            step_dict["Rnd/mean_intrinsic_reward"] = self.intrinsic_rewards
-
-        # Bootstrapping on time outs
-        if "time_outs" in extras:
-            self.transition.rewards += self.gamma * torch.squeeze(
-                self.transition.values * extras["time_outs"].unsqueeze(1).to(self.device), 1
-            )
-
-        # record the transition
-        if imagination:
-            self.imagination_storage.add_transition(self.transition)
-        else:
-            self.storage.add_transition(self.transition)
-        self.transition.clear()
-        self.actor.reset(dones)
-        self.critic.reset(dones)
-        return step_dict
+        with self._using(self.imagination_storage if imagination else self.storage):
+            return super().process_env_step(obs, rewards, dones, extras)
 
     def fill_history_buffer(self, obs):
         system_state = obs["system_state"]
@@ -209,14 +190,8 @@ class MBPOPPO(PPO):
         )
 
     def compute_returns(self, obs, imagination=False):
-        if not imagination:
-            return super().compute_returns(obs)
-        # PPO.compute_returns reads self.storage; point it at the imagination rollout for the call
-        self.storage, real_storage = self.imagination_storage, self.storage
-        try:
+        with self._using(self.imagination_storage if imagination else self.storage):
             super().compute_returns(obs)
-        finally:
-            self.storage = real_storage
 
     def update_system_dynamics(self):
         mean_system_state_loss = 0
@@ -460,17 +435,14 @@ class MBPOPPO(PPO):
         return imagination_state_history, imagination_action_history
 
     def update(self, imagination=False):
-        if not imagination:
-            return super().update()
-        # PPO.update reads self.storage; serve it the real and imagination rollouts as one storage
-        self.storage, real_storage = (
-            _CombinedStorage(self.storage, self.imagination_storage),
-            self.storage,
+        # with imagination, PPO.update sees the real and imagination rollouts as one storage
+        storage = (
+            _CombinedStorage(self.storage, self.imagination_storage)
+            if imagination
+            else self.storage
         )
-        try:
+        with self._using(storage):
             return super().update()
-        finally:
-            self.storage = real_storage
 
     def save(self):
         saved_dict = super().save()

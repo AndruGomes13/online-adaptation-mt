@@ -145,7 +145,11 @@ class MBPOOnPolicyRunner(OnPolicyRunner):
                     strict=True,
                 ):
                     loss_dict[f"system_dynamics_{name}"] = value
-                if it % self.cfg["save_interval"] == 0:
+                full_window = (
+                    self.alg.system_replay_buffer.num_transitions
+                    >= self.alg.system_dynamics_len_eval_trajectory
+                )
+                if it % self.cfg["save_interval"] == 0 and full_window:  # else zero-padded: 0 / 0
                     *_, traj_autoregressive_error, traj_autoregressive_error_noised_dict = (
                         self.alg.evaluate_system_dynamics()
                     )
