@@ -81,10 +81,9 @@ class _CombinedStorage:
 
 
 class MBPOPPO(PPO):
-    """Proximal Policy Optimization algorithm (https://arxiv.org/abs/1707.06347)."""
+    """PPO trained on real and imagined rollouts, with the dynamics ensemble it imagines with."""
 
     system_dynamics: SystemDynamicsEnsemble
-    """The system dynamics ensemble module."""
 
     def __init__(
         self,

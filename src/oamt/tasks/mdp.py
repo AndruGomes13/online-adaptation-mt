@@ -14,7 +14,7 @@ from isaaclab.sensors import ContactSensor
 def body_contact(
     env: ManagerBasedEnv, threshold: float, sensor_cfg: SceneEntityCfg
 ) -> torch.Tensor:
-    """Contact status of the bodies of the asset."""
+    """Contact status of the sensor's bodies."""
     contact_sensor = cast(ContactSensor, env.scene.sensors[sensor_cfg.name])
     net_contact_forces = contact_sensor.data.net_forces_w_history.torch
     return (

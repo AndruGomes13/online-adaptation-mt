@@ -19,10 +19,8 @@ class ANYmalDManagerBasedMBRLEnv(ManagerBasedMBRLEnv):
         self.current_air_time = torch.zeros(self.num_imagination_envs, 4, device=self.device)
         self.last_contact_time = torch.zeros(self.num_imagination_envs, 4, device=self.device)
         self.current_contact_time = torch.zeros(self.num_imagination_envs, 4, device=self.device)
-        self.last_joint_vel = torch.zeros(self.num_imagination_envs, 12, device=self.device)
 
     def _reset_additional_imagination_attributes(self, env_ids):
-        self.last_joint_vel[env_ids] = 0.0
         self.last_air_time[env_ids] = 0.0
         self.current_air_time[env_ids] = 0.0
         self.last_contact_time[env_ids] = 0.0
@@ -36,6 +34,11 @@ class ANYmalDManagerBasedMBRLEnv(ManagerBasedMBRLEnv):
         ]
         obs_joint_pos = self.imagination_state_normalizer.inverse(state_history[:, -1])[:, 9:21]
         obs_joint_vel = self.imagination_state_normalizer.inverse(state_history[:, -1])[:, 21:33]
+        # previous joint velocity for the imagined dof_acc, exact after resets too; a fresh inverse() so the
+        # observation noise added in place below does not touch it
+        self.last_joint_vel = self.imagination_state_normalizer.inverse(state_history[:, -1])[
+            :, 21:33
+        ]
         self.obs_last_action = self.imagination_action_normalizer.inverse(action_history[:, -1])
         if observation_noise:
             obs_base_lin_vel += 2 * (torch.rand_like(obs_base_lin_vel) - 0.5) * 0.1
@@ -114,7 +117,6 @@ class ANYmalDManagerBasedMBRLEnv(ManagerBasedMBRLEnv):
         joint_torque = parsed_imagination_states["joint_torque"]
         # upstream differenced against the joint_pos_rel slice of the policy observation (UPSTREAM.md)
         joint_acc = (joint_vel - self.last_joint_vel) / self.step_dt
-        self.last_joint_vel = joint_vel
         thigh_contact = parsed_contacts["thigh_contact"]
         foot_contact = parsed_contacts["foot_contact"]
 

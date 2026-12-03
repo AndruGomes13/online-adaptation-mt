@@ -19,7 +19,7 @@ from oamt.rwm.algorithms import MBPOPPO
 
 
 class MBPOOnPolicyRunner(OnPolicyRunner):
-    """On-policy runner for training and evaluation of actor-critic methods."""
+    """rsl_rl 6's on-policy runner plus the dynamics warm-up, the dynamics updates and the imagination phase."""
 
     alg: MBPOPPO
 
@@ -173,13 +173,13 @@ class MBPOOnPolicyRunner(OnPolicyRunner):
 
                 # Save model
                 if self.logger.writer is not None and it % self.cfg["save_interval"] == 0:
-                    self.save(os.path.join(self.logger.log_dir, f"model_{it}.pt"))  # type: ignore
+                    self.save(os.path.join(self.logger.log_dir, f"model_{it}.pt"))
 
             # Save the final model after training
             if self.logger.writer is not None:
                 self.save(
                     os.path.join(self.logger.log_dir, f"model_{self.current_learning_iteration}.pt")
-                )  # type: ignore
+                )
 
         except BaseException:
             # Close the run as aborted, e.g., due to a KeyboardInterrupt or an exception
