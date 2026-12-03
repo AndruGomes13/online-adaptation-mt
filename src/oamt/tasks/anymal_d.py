@@ -122,8 +122,8 @@ class AnymalDFlatEnvCfg(IsaacLabAnymalDFlatEnvCfg):
         super().__post_init__()
         physics = self.sim.physics
         assert isinstance(physics, RoughPhysicsCfg)
-        # Isaac Lab's flat cfg picks Newton; the project trains on PhysX (the preset field is typed loosely)
-        physics.default = physics.ovphysx  # ty: ignore[invalid-assignment]
+        # Isaac Lab's flat cfg picks Newton; the project trains on PhysX
+        physics.default = physics.ovphysx
 
 
 @configclass
