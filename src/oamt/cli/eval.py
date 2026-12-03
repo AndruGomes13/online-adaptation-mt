@@ -208,7 +208,8 @@ def strip(
     """Walk `checkpoint` across the strip at each speed `repeats` times and write the outcomes to `output`.
 
     Crossings run in batches of up to `num_envs` parallel envs. With sand, envs share one MPM grid, so a blow-up
-    in one grows the grid until the GPU runs out of memory: run sand crossings with `--num-envs 1`.
+    in one grows the grid until the GPU runs out of memory: run sand crossings with `--num-envs 1`. The env is
+    `task`'s, including its physics preset (the benchmark tasks use the rough preset's MuJoCo-Warp settings).
     """
     layout = StripLayout(
         pit_length=pit_length,
@@ -332,7 +333,9 @@ def _run_crossings(
     return tracker.records()
 
 
-SUITE_VERSION = 1
+# v2: the fall height is measured from the pit floor and the strip runs under the rough task's Newton preset
+# (pyramidal cone, impratio 1), so v1 results from the old repo are not comparable.
+SUITE_VERSION = 2
 # Every setting is spelled out so a change of the `strip` defaults does not change the suite; change the
 # conditions only together with SUITE_VERSION so results stay comparable across methods.
 SUITE_COMMON = [
