@@ -250,6 +250,7 @@ def strip(
                 env,
                 policy,
                 layout,
+                ground != "flat",
                 chunk_speeds + chunk_speeds[-1:] * pad,
                 chunk_timeouts + chunk_timeouts[-1:] * pad,
                 seed + b,
@@ -285,6 +286,7 @@ def _run_crossings(
     env: RslRlVecEnvWrapper,
     policy: Callable[[TensorDict], torch.Tensor],
     layout: StripLayout,
+    sunken: bool,
     speeds: list[float],
     timeouts: list[float],
     seed: int,
@@ -302,6 +304,7 @@ def _run_crossings(
         torch.tensor(timeouts, device=base.device),
         base.step_dt,
         mass=float(robot.data.body_mass.torch[0].sum()),
+        sunken=sunken,
     )
     cast(StripVelocityCommand, base.command_manager.get_term("base_velocity")).set_speeds(speeds)
     base.reset(seed=seed)  # samples the commands with the new speeds
@@ -341,17 +344,8 @@ SUITE_COMMON = [
 SUITE = {
     "flat": ["--ground", "flat", "--num-envs", "16", "--pit-depth", "0.10", "--friction", "0.6"],
     # one sand condition keeps a run near an hour (a sand crossing takes up to ~5 min): deep, firm sand
-    "firm_20cm": [
-        "--ground",
-        "sand",
-        "--num-envs",
-        "1",
-        "--pit-depth",
-        "0.20",
-        "--friction",
-        "0.9",
-    ],  # fmt: skip
-}
+    "firm_20cm": ["--ground", "sand", "--num-envs", "1", "--pit-depth", "0.20", "--friction", "0.9"],
+}  # fmt: skip
 
 
 @app.command

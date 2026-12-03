@@ -53,8 +53,10 @@ class CrossingTracker:
         timeouts: torch.Tensor,
         dt: float,
         mass: float,
+        sunken: bool = True,
     ) -> None:
         self.layout = layout
+        self.sunken = sunken  # the pit floor lies pit_depth below the runways (false: flush)
         self.speeds = speeds
         self.timeouts = timeouts
         self.dt = dt
@@ -96,7 +98,10 @@ class CrossingTracker:
         over_pit = (x >= 0.0) & (x <= layout.pit_length)
         events = [
             (Outcome.DIVERGED, diverged),
-            (Outcome.FELL, (gravity_b[:, 2] > FALL_GRAVITY_Z) | (z < FALL_HEIGHT)),
+            (
+                Outcome.FELL,
+                (gravity_b[:, 2] > FALL_GRAVITY_Z) | (z - self._floor_z(x, y) < FALL_HEIGHT),
+            ),
             (Outcome.VEERED, over_pit & (y.abs() > layout.pit_width / 2)),
             (Outcome.CROSSED, x > layout.finish_x),
             (Outcome.STUCK, t >= self.timeouts),
@@ -123,6 +128,23 @@ class CrossingTracker:
         self.pit_min_foot_z = torch.minimum(self.pit_min_foot_z, min_foot_z)
         self.pit_x0 = torch.where(on_pit & self.pit_x0.isnan(), x, self.pit_x0)
         self.pit_x1 = torch.where(on_pit, x, self.pit_x1)
+
+    def _floor_z(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+        """`StripLayout.floor_z` in torch, zero outside the pit and on a flush pit."""
+        layout = self.layout
+        if not self.sunken:
+            return torch.zeros_like(x)
+
+        def fraction(to_edge: torch.Tensor, ramp: float) -> torch.Tensor:
+            return torch.ones_like(to_edge) if ramp == 0.0 else (to_edge / ramp).clamp(0.0, 1.0)
+
+        to_end = torch.minimum(x, layout.pit_length - x)
+        to_side = layout.pit_width / 2 - y.abs()
+        depth = -layout.pit_depth * torch.minimum(
+            fraction(to_end, layout.ramp_length), fraction(to_side, layout.side_ramp_length)
+        )
+        over_pit = (x >= 0.0) & (x <= layout.pit_length)
+        return torch.where(over_pit, depth, 0.0)
 
     def records(self) -> list[dict[str, object]]:
         """One dict per env: speed, outcome, outcome time and metrics (NaN where undefined)."""

@@ -9,6 +9,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
+from oamt.strip.metrics import CrossingTracker
 from oamt.strip.scene import strip_sand_cfg
 
 LAYOUT = StripLayout(
@@ -118,3 +119,23 @@ def test_sand_diverged_flags_fast_and_non_finite_particles_per_env() -> None:
     assert sand_diverged(pos, vel).tolist() == [False, True, True, True]
     pos[0, 0] = 100.0  # far but slow sand (kicked out of the pit) is fine
     assert not sand_diverged(pos, vel)[0]
+
+
+def test_fall_height_is_measured_from_the_pit_floor() -> None:
+    deep = StripLayout(pit_length=2.0, pit_width=1.2, pit_depth=0.3, ramp_length=0.3)
+    speeds, timeouts = torch.tensor([0.5, 0.5]), torch.tensor([30.0, 30.0])
+    standing_on_floor = torch.tensor(
+        [[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]]
+    )  # in the pit, on the runway
+    kwargs = dict(
+        lin_vel_b=torch.zeros(2, 3),
+        gravity_b=torch.tensor([[0.0, 0.0, -1.0]] * 2),
+        foot_pos=torch.zeros(2, 4, 3),
+        power=torch.zeros(2),
+    )
+    tracker = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=True)
+    tracker.update(0.02, standing_on_floor, **kwargs)
+    assert tracker.outcome.tolist() == [0, 0]  # upright on the pit floor is not a fall
+    flush = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=False)
+    flush.update(0.02, standing_on_floor, **kwargs)
+    assert flush.outcome.tolist() == [2, 0]  # on a flush pit that height is a fall
