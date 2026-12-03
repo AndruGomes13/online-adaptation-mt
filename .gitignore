@@ -2,6 +2,7 @@
 logs/
 outputs/
 __pycache__/
-*.pyc
+*.py[cod]
 .ruff_cache/
 .pytest_cache/
+.env

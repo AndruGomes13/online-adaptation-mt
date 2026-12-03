@@ -1,0 +1,77 @@
+[project]
+name = "oamt"
+version = "0.1.0"
+description = "Online adaptation of legged-robot policies with learned world models, on Isaac Lab 3"
+readme = "README.md"
+requires-python = "==3.12.*"
+dependencies = [
+  "cyclopts>=4.16.1",
+  "gymnasium",
+  "isaaclab[ovphysx,ovrtx,video]==3.0.0",
+  "rsl-rl-lib==6.0.0",
+  "torch",
+  "warp-lang",
+]
+
+[project.scripts]
+oamt-eval = "oamt.cli.eval:app"
+oamt-play = "oamt.cli.play:main"
+oamt-train = "oamt.cli.train:main"
+
+[dependency-groups]
+dev = [
+  "deptry>=0.25.1",
+  "pre-commit>=4.6.0",
+  "pytest>=8",
+  "ruff>=0.16.4",
+  "ty>=0.0.74",
+]
+
+[build-system]
+requires = [
+  "uv_build>=0.13,<0.14",
+]
+build-backend = "uv_build"
+
+[tool.deptry.package_module_name_map]
+isaaclab = ["isaaclab", "isaaclab_rl", "isaaclab_tasks"] # One wheel, several top-level packages.
+rsl-rl-lib = ["rsl_rl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:dash" # dash, pulled in by Isaac Lab, registers a noisy pytest plugin
+
+[tool.tomlsort]
+no_sort_tables = true
+sort_inline_arrays = true
+trailing_comma_inline_array = true
+
+[tool.uv]
+# Ignore releases younger than 24 hours: a compromised release is usually yanked within that window.
+exclude-newer = "PT24H"
+# Isaac Lab 3.0.0 pins rsl-rl-lib 5.5.1; its wrapper works unchanged with 6.0 (docs/porting.md §1).
+# To test a Newton fork, add "newton[sim] @ git+https://github.com/AndruGomes13/newton@<sha>" here or a path source below.
+override-dependencies = [
+  "rsl-rl-lib==6.0.0",
+]
+# Isaac Lab ships Linux x86_64 wheels only.
+required-environments = [
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+required-version = ">=0.13"
+
+[[tool.uv.index]]
+name = "nvidia"
+url = "https://pypi.nvidia.com"
+explicit = true
+
+[tool.uv.sources]
+ovphysx = {index = "nvidia"}
+ovrtx = {index = "nvidia"}
+ovstage = {index = "nvidia"}
+
+# The NVIDIA index publishes no upload times, so `exclude-newer` would reject these.
+[tool.uv.exclude-newer-package]
+ovphysx = false
+ovrtx = false
+ovstage = false
