@@ -37,7 +37,7 @@ requires = [
 build-backend = "uv_build"
 
 [tool.deptry.package_module_name_map]
-isaaclab = ["isaaclab", "isaaclab_newton", "isaaclab_physx", "isaaclab_rl", "isaaclab_tasks"] # One wheel, several top-level packages.
+isaaclab = ["isaaclab", "isaaclab_contrib", "isaaclab_newton", "isaaclab_physx", "isaaclab_rl", "isaaclab_tasks"] # One wheel, several top-level packages.
 rsl-rl-lib = ["rsl_rl"]
 
 [tool.pytest.ini_options]

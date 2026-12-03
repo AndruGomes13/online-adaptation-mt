@@ -28,7 +28,7 @@ invalid-assignment = "ignore" # Isaac Lab disables terms by assigning None
 
 [[overrides]]
 # Isaac Lab cfg pattern: narrowed class_type/terrain_type/material fields, sub-terrain functions typed on their own cfg.
-include = ["src/oamt/terrain/**"]
+include = ["src/oamt/terrain/**", "src/oamt/strip/**", "src/oamt/sand/**"]
 
 [overrides.rules]
 incompatible-attribute-override = "ignore"

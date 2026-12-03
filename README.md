@@ -16,4 +16,7 @@ uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Finetune --max_iterations 20
 # Benchmark grounds: Oamt-Bench-{Flat,Compliant,Compliant-Hard,Compliant-Soft,Rough,Mixed}-AnymalD; eval on one stiffness
 uv run oamt-train --task Oamt-Bench-Compliant-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --overrides "env.scene.terrain.stiffness=[2500.0]" --overrides "env.scene.terrain.damping=[106.0]"
+# Strip crossing on Newton (rigid pit, empty pit or MPM sand) and the fixed benchmark suite
+uv run oamt-eval strip <run>/model_1499.pt out.json --ground sand --num-envs 1
+uv run oamt-eval suite <run>/model_1499.pt ppo_flat
 ```
