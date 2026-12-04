@@ -42,9 +42,9 @@ from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
 from oamt.sand.mpm import SandCfg, reset_sand_solver, sand_diverged  # noqa: E402
 from oamt.strip.env import StripVelocityCommand, build_env_cfg  # noqa: E402
 from oamt.strip.layout import StripLayout  # noqa: E402
-from oamt.strip.materials import SnowCfg, SnowField, newton_hooks, reset_gravel, reset_hinges  # noqa: E402
+from oamt.strip.materials import Material, newton_hooks  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, CrossingTracker, aggregate  # noqa: E402
-from oamt.strip.scene import FLUSH, HINGED, NEWTON_ONLY, Ground, strip_sand_cfg, world_hooks  # noqa: E402
+from oamt.strip.scene import FLUSH, NEWTON_ONLY, Ground, ground_runtime, strip_sand_cfg, world_hooks  # noqa: E402
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
 
 if TYPE_CHECKING:  # only named in a cast; keeps the plain eval from loading Newton internals
@@ -248,7 +248,7 @@ def strip(
                 ManagerBasedRLEnv(cfg=env_cfg), clip_actions=agent_cfg.clip_actions
             )
         base = cast(ManagerBasedRLEnv, env.unwrapped)
-        snow = SnowField(base, layout, SnowCfg()) if ground == "snow" else None
+        materials = ground_runtime(ground, base, layout, physics.startswith("newton"))
         runner = create_rsl_rl_runner(env, agent_cfg)
         runner.load(str(checkpoint), map_location=device)
         policy = runner.get_inference_policy(device)
@@ -266,8 +266,7 @@ def strip(
                 chunk_speeds + chunk_speeds[-1:] * pad,
                 chunk_timeouts + chunk_timeouts[-1:] * pad,
                 seed + b,
-                snow,
-                ground in HINGED,
+                materials,
             )
             records += batch_records[: len(chunk_speeds)]
         env.close()
@@ -304,8 +303,7 @@ def _run_crossings(
     speeds: list[float],
     timeouts: list[float],
     seed: int,
-    snow: SnowField | None = None,
-    hinged: bool = False,
+    materials: list[Material] | None = None,
 ) -> list[dict[str, object]]:
     """One crossing per env from a full reset of the robot and the material."""
     base = cast(ManagerBasedRLEnv, env.unwrapped)
@@ -324,12 +322,9 @@ def _run_crossings(
     )
     cast(StripVelocityCommand, base.command_manager.get_term("base_velocity")).set_speeds(speeds)
     base.reset(seed=seed)  # samples the commands with the new speeds
-    if "gravel" in base.scene.rigid_object_collections:
-        reset_gravel(base)
-    if hinged:
-        reset_hinges(base)
-    if snow is not None:
-        snow.reset()
+    materials = materials or []
+    for material in materials:
+        material.reset()
     obs = env.get_observations()
     if sand is not None:
         reset_sand_solver()
@@ -337,8 +332,8 @@ def _run_crossings(
     with torch.inference_mode():
         for step in range(1, steps + 1):
             obs, *_ = env.step(policy(obs))
-            if snow is not None:
-                snow.update()
+            for material in materials:
+                material.update()
             data = robot.data
             tracker.update(
                 step * base.step_dt,
@@ -374,23 +369,29 @@ SUITE = {
 }  # fmt: skip
 
 
-# The material strip: a separate suite of fast grounds (no MPM) in a straight-walled 2 m x 2 m pit;
-# the seesaw lies on the flush pit.
+# The material strip: a separate suite of fast grounds (no MPM) in a 2 m x 2 m pit, straight-walled except
+# for the water's ramps; the seesaw, foam and ice lie on the flush pit.
 MATERIALS_VERSION = 1
 MATERIALS_COMMON = [
-    "--pit-length", "2.0", "--pit-width", "2.0", "--ramp-length", "0.0", "--side-ramp-length", "0.0",
+    "--pit-length", "2.0", "--pit-width", "2.0", "--side-ramp-length", "0.0",
     "--speeds", "0.25", "0.5", "0.75", "1.0", "--spawn-gap", "1.5", "--finish-margin", "0.5",
     "--repeats", "4", "--max-time", "30", "--seed", "42",
 ]  # fmt: skip
+_NEWTON_16 = ["--num-envs", "16", "--physics", "newton_mjwarp", "--ramp-length", "0.0"]
 MATERIALS = {
-    "flat": ["--ground", "flat", "--num-envs", "16", "--pit-depth", "0.10", "--physics", "newton_mjwarp"],
-    "gravel": ["--ground", "gravel", "--num-envs", "16", "--pit-depth", "0.10", "--physics", "ovphysx"],
-    # 14 deg across a 2 m wide pit needs 0.28 m below the boards
-    "balance_boards": [
-        "--ground", "balance_boards", "--num-envs", "16", "--pit-depth", "0.28", "--physics", "newton_mjwarp",
+    "flat": ["--ground", "flat", "--pit-depth", "0.10", *_NEWTON_16],
+    "gravel": [
+        "--ground", "gravel", "--pit-depth", "0.10", "--num-envs", "16", "--physics", "ovphysx", "--ramp-length", "0.0",
     ],
-    "seesaw": ["--ground", "seesaw", "--num-envs", "16", "--pit-depth", "0.10", "--physics", "newton_mjwarp"],
-    "snow": ["--ground", "snow", "--num-envs", "1", "--pit-depth", "0.25", "--physics", "newton_mjwarp"],
+    "balance_boards": ["--ground", "balance_boards", "--pit-depth", "0.28", *_NEWTON_16],  # 14 deg across 2 m
+    "seesaw": ["--ground", "seesaw", "--pit-depth", "0.10", *_NEWTON_16],
+    "foam": ["--ground", "foam", "--pit-depth", "0.10", *_NEWTON_16],
+    "ice": ["--ground", "ice", "--pit-depth", "0.10", *_NEWTON_16],
+    "water": [
+        "--ground", "water", "--pit-depth", "0.20", "--num-envs", "16", "--physics", "newton_mjwarp", "--ramp-length", "0.6",
+    ],
+    "snow": ["--ground", "snow", "--pit-depth", "0.25", *_NEWTON_16],
+    "mud": ["--ground", "mud", "--pit-depth", "0.15", *_NEWTON_16],
 }  # fmt: skip
 
 

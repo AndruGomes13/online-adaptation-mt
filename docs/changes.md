@@ -74,8 +74,9 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 
 ## Material strip (`src/oamt/strip/materials.py`, `oamt-eval materials`), new
 
-A second strip suite with no MPM, so it runs in minutes: gravel, balance boards, a seesaw and snow in a 2 m x 2 m
-pit, one material per process. Not in the old repo; the sizes follow the author's MuJoCo draft.
+A second strip suite with no MPM, so it runs in minutes: gravel, balance boards, a seesaw, snow, mud, foam, ice and
+water in a 2 m x 2 m pit, one material per process. Not in the old repo; the sizes follow the author's MuJoCo draft
+(its rocking tiles are left out).
 
 - **Gravel** is an Isaac Lab rigid-object collection and runs on ovphysx: Newton (MuJoCo Warp) was 13x slower,
   needs the CG solver and drops contacts past its buffers (the stones then explode). On PhysX the stones share one
@@ -84,8 +85,15 @@ pit, one material per process. Not in the old repo; the sizes follow the author'
 - **Boards, seesaw and snow** are added to every Newton world by builder hooks (Isaac Lab has no config for hinged
   bodies or height fields) and are Newton-only. `reset_hinges` puts the hinges back per batch.
 - **Snow** is a Newton height field carved after every env step to the Bekker sinkage of each foot's load. Newton's
-  collision pipeline (the strip preset's) reads the elevations every step; MuJoCo Warp's own collision shares one
-  height field across worlds and caps a pair at 50 contacts, so it would need one env and small feet.
+  collision pipeline (the strip preset's) reads the elevations every step and keeps one field per env (checked with
+  four envs walking apart); MuJoCo Warp's own collision shares one height field across worlds and caps a pair at
+  50 contacts, so it would need one env and small feet.
+- **Mud** is snow's model with drag on the feet below the surface. **Foam** is compliant contact on the flush pit
+  floor (the compliant tiles' material and Newton fix, now by label pattern): elastic, so no prints remain, and
+  underdamped, so it gives energy back; a height field would only follow the load a step late. **Ice** is a
+  0.1-friction floor that wins over the feet: PhysX's "min" combine, Newton's geom priority (MuJoCo otherwise takes
+  the larger friction). **Water** is buoyancy and quadratic drag on every robot body over the pool, each body a
+  sphere of its mass over 1000 kg/m^3; the pool is reached down ramps.
 
 ## RMA (`src/oamt/rma/`) versus the old `rsl_rl_rwm` RMA modules
 

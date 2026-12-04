@@ -9,7 +9,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.materials import BoardsCfg, SnowCfg, bekker_sinkage, boards_hook
+from oamt.strip.materials import BoardsCfg, SoilCfg, bekker_sinkage, boards_hook
 from oamt.strip.metrics import CrossingTracker
 from oamt.strip.scene import strip_sand_cfg
 
@@ -143,7 +143,7 @@ def test_fall_height_is_measured_from_the_pit_floor() -> None:
 
 
 def test_snow_sinkage_carries_the_load_up_to_the_cap() -> None:
-    cfg = SnowCfg(k=3.0e5, n=1.0, max_sink=0.07, foot_radius=0.03)
+    cfg = SoilCfg(k=3.0e5, n=1.0, max_sink=0.07, foot_radius=0.03)
     r = cfg.foot_radius
     load = torch.tensor([0.0, 5.0, 50.0, 1.0e5])  # the 50 N sphere sinks past its radius
     z = bekker_sinkage(load, cfg)

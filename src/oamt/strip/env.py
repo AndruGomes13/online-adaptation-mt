@@ -18,7 +18,7 @@ from isaaclab_tasks.utils import resolve_task_config
 
 from oamt.sand.mpm import SandCfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.materials import SnowCfg
+from oamt.strip.materials import SoilCfg
 from oamt.strip.scene import Ground, add_strip
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
@@ -70,9 +70,12 @@ def build_env_cfg(
     scene.env_spacing = layout.total_length + 1.0
     # the strip boxes are the ground; the height scanner is unused and couplers reject contact sensors
     scene.terrain = scene.height_scanner = scene.contact_forces = None
-    if ground == "snow":  # the snow is carved under the feet's load, averaged over the env step
+    if ground in (
+        "snow",
+        "mud",
+    ):  # the soil is carved under the feet's load, averaged over the env step
         scene.contact_forces = ContactSensorCfg(
-            prim_path=f"{{ENV_REGEX_NS}}/Robot/{SnowCfg.foot_bodies}",
+            prim_path=f"{{ENV_REGEX_NS}}/Robot/{SoilCfg.foot_bodies}",
             history_length=env_cfg.decimation,
         )
 
