@@ -5,7 +5,14 @@ from rsl_rl.storage import RolloutStorage
 from tensordict import TensorDict
 
 from oamt.rwm.algorithms.mbpo_ppo import _CombinedStorage
+from oamt.rwm.cfg import RslRlMbrlPpoAlgorithmCfg
 from oamt.rwm.storage import ReplayBuffer
+from oamt.tasks.anymal_d.bench import BenchMixedPPORunnerCfg
+from oamt.tasks.anymal_d.rwm import (
+    BenchMixedFinetuneEnvCfg,
+    BenchMixedFinetuneRunnerCfg,
+    BenchMixedPretrainRunnerCfg,
+)
 
 
 def test_replay_sequences_never_cross_a_reset() -> None:
@@ -89,3 +96,28 @@ def test_replay_windows_stay_in_order_once_the_ring_has_wrapped() -> None:
             steps_in_window[:, 1:] - steps_in_window[:, :-1], torch.ones(64, seq - 1)
         )
         assert steps_in_window.min() >= steps - size  # only the newest `size` steps are in the ring
+
+
+def test_mixed_rwm_matches_the_benchmark_policy() -> None:
+    pre, bench = BenchMixedPretrainRunnerCfg(), BenchMixedPPORunnerCfg()
+    assert pre.actor.hidden_dims == bench.actor.hidden_dims == [512, 256, 128]
+    assert pre.max_iterations == bench.max_iterations == 1500
+    assert (
+        pre.system_dynamics.ensemble_size
+        == BenchMixedFinetuneRunnerCfg().system_dynamics.ensemble_size
+        == 5
+    )
+    fine = BenchMixedFinetuneRunnerCfg()
+    assert fine.imagination.uncertainty_penalty_weight == -1.0
+    assert fine.imagination.state_normalizer == pre.imagination.state_normalizer
+    assert (fine.max_iterations, fine.system_dynamics_warmup_iterations) == (1500, 500)
+    assert isinstance(pre.algorithm, RslRlMbrlPpoAlgorithmCfg)
+    assert pre.algorithm.system_dynamics_mini_batch_size == 1000
+
+
+def test_mixed_finetune_covers_every_column() -> None:
+    cfg = BenchMixedFinetuneEnvCfg()
+    gen = cfg.scene.terrain.terrain_generator
+    # Isaac Lab: column = floor(i / (num_envs / num_cols))
+    assert cfg.scene.num_envs == gen.num_cols
+    assert cfg.curriculum.terrain_levels is not None
