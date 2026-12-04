@@ -127,7 +127,7 @@ class SoilField(Material):
         if len(shapes) != env.num_envs:
             raise RuntimeError(f"found {len(shapes)} soil height fields for {env.num_envs} envs")
         solver = NewtonManager._solver  # noqa: SLF001
-        if getattr(solver, "use_mujoco_contacts", False) and env.num_envs > 1:
+        if getattr(solver, "_use_mujoco_contacts", False) and env.num_envs > 1:
             raise RuntimeError(
                 "MuJoCo Warp's own collision shares env 0's soil with every env: use Newton's collision "
                 "pipeline (use_mujoco_contacts=False) or one env"

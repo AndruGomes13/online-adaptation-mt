@@ -7,6 +7,7 @@ from typing import get_args
 import numpy as np
 import pytest
 import torch
+from isaaclab.sim import CuboidCfg
 from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 import oamt.materials
@@ -194,15 +195,19 @@ def test_patch_bounds_and_contains_follow_its_offset() -> None:
     assert flat.tolist() == [True, False]
 
 
-@pytest.mark.parametrize("depth", [0.05, 0.085, 0.10, 0.13, 0.25])
-def test_gravel_fills_the_patch_without_sticking_out(depth: float) -> None:
+@pytest.mark.parametrize("depth", [0.05, 0.085, 0.25])
+def test_gravel_rests_on_the_floor_below_the_surface(depth: float) -> None:
     patch = Patch(length=1.0, width=0.6, depth=depth, x=0.5, y=0.2)
-    stones = GravelCfg().stones(patch, newton=True).values()
-    assert stones
+    gravel = GravelCfg(cover=0.5)
+    stones = gravel.stones(patch, newton=True).values()
+    cells = int(1.0 / (1.5 * 0.95 * gravel.stone)) * int(0.6 / (1.5 * 0.95 * gravel.stone))
+    assert 0.3 * cells < len(stones) < 0.7 * cells
     for stone in stones:
         x, y, z = stone.init_state.pos
+        assert isinstance(stone.spawn, CuboidCfg)
         height = stone.spawn.size[2]
-        assert -depth - 1e-9 <= z - height / 2 and z + height / 2 <= 1e-9
+        assert z - height / 2 == pytest.approx(-depth + 0.001)
+        assert z + height / 2 <= 1e-9
         assert patch.contains(torch.tensor([x, y, 0.0])).item()
 
 

@@ -7,7 +7,6 @@ from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
-import isaaclab.sim as sim_utils
 import numpy as np
 import torch
 import warp as wp
@@ -52,9 +51,8 @@ class MaterialCfg:
     """
 
     flush: ClassVar[bool] = False  # lies on a floor at the surface: the patch must not be sunken
-    fills_pit: ClassVar[bool] = (
-        False  # fills the patch up to the surface: its sides must be straight walls
-    )
+    # fills the patch up to the surface: its sides must be straight walls
+    fills_pit: ClassVar[bool] = False
     newton_only: ClassVar[bool] = False
 
     @property
@@ -115,9 +113,9 @@ def add_slab(
     lower, upper = patch.bounds
     size = (upper[0] - lower[0], upper[1] - lower[1], upper[2] - lower[2])
     center = ((lower[0] + upper[0]) / 2, (lower[1] + upper[1]) / 2, (lower[2] + upper[2]) / 2)
-    box = kinematic_box_cfg(f"{{ENV_REGEX_NS}}/{prim}", size, center, margin)
-    box.spawn.physics_material = material
-    box.spawn.visual_material = sim_utils.PreviewSurfaceCfg(diffuse_color=color)
+    box = kinematic_box_cfg(
+        f"{{ENV_REGEX_NS}}/{prim}", size, center, margin, physics_material=material, color=color
+    )
     setattr(env_cfg.scene, prim, box)
 
 

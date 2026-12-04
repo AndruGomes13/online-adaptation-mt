@@ -1,4 +1,7 @@
-"""Gravel: loose stones filling the patch, an Isaac Lab rigid-object collection; ovphysx in practice (see PR #11)."""
+"""Gravel: loose stones scattered on the hard floor of a shallow patch, an Isaac Lab rigid-object collection.
+
+The floor carries the robot; the stones roll and slide under the feet. ovphysx in practice (see PR #11).
+"""
 
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ class GravelCfg(MaterialCfg):
     fills_pit: ClassVar[bool] = True
 
     stone: float = 0.05  # [m] nominal edge
+    cover: float = 0.5  # share of the grid cells that hold a stone
     density: float = 2500.0
     friction: float = 0.8
     seed: int = 0
@@ -40,39 +44,39 @@ class GravelCfg(MaterialCfg):
         setattr(env_cfg.scene, "gravel", RigidObjectCollectionCfg(rigid_objects=stones))  # noqa: B010
 
     def stones(self, patch: Patch, newton: bool) -> dict[str, RigidObjectCfg]:
-        """Stones of random size and yaw on a grid, in as many layers as fit in the patch's depth.
+        """One layer of stones of random size and yaw resting on the patch's floor, in a random `cover` of a grid.
 
-        A cell is wider than a stone's diagonal and a layer at least a stone high, so no stone overlaps a
-        neighbour or a wall at any yaw, and the top layer ends at most at the surface.
+        A cell is wider than a stone's diagonal, so no stone overlaps a neighbour or a wall at any yaw; the patch
+        must be at least a stone deep, so no stone sticks out above the surface.
         """
         rng = np.random.default_rng(self.seed)
         largest = 0.95 * self.stone  # the longest edge a stone draws
-        cell = largest * 1.5
-        nx, ny = int(patch.length / cell), int(patch.width / cell)
-        layers = int(patch.depth / largest)
-        if layers == 0:
+        if patch.depth < largest:
             raise ValueError(
                 f"the patch is {patch.depth} m deep, shallower than a {largest:.3f} m stone"
             )
-        layer_height = patch.depth / layers
+        cell = largest * 1.5
+        nx, ny = int(patch.length / cell), int(patch.width / cell)
         (x0, y0, _), _ = patch.bounds
         material = UsdPhysicsRigidBodyMaterialCfg(
             static_friction=self.friction, dynamic_friction=self.friction
         )
         stones = {}
-        for layer, i, j in itertools.product(range(layers), range(nx), range(ny)):
+        for i, j in itertools.product(range(nx), range(ny)):
+            if rng.random() >= self.cover:
+                continue
             edge = self.stone * rng.uniform(0.8, 0.95)
             size = (edge, edge * rng.uniform(0.8, 1.0), edge * rng.uniform(0.7, 1.0))
             pos = (
                 x0 + (i + 0.5) * patch.length / nx,
                 y0 + (j + 0.5) * patch.width / ny,
-                -patch.depth + (layer + 0.5) * layer_height,
+                -patch.depth + size[2] / 2 + 0.001,  # 1 mm above the floor
             )
             yaw = rng.uniform(0.0, math.pi)
             spawn = sim_utils.CuboidCfg(
                 size=size,
                 rigid_props=sim_utils.UsdPhysicsRigidBodyCfg(rigid_body_enabled=True),
-                mass_props=sim_utils.MassPropertiesCfg(density=self.density),
+                mass_props=[sim_utils.MassCfg(density=self.density)],
                 collision_props=[
                     sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
                     # Newton's default 0.1 m gap pairs every stone with ~30 neighbours
