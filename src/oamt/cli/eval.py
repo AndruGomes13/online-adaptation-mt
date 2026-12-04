@@ -377,6 +377,7 @@ MATERIAL_SUITE = {
     "balance_boards": _condition("balance_boards", 0.28),  # 14 deg across 2 m
     "seesaw": _condition("seesaw", 0.10),
     "foam": _condition("foam", 0.10),
+    "memory_foam": _condition("memory_foam", 0.10),
     "ice": _condition("ice", 0.10),
     "water": _condition("water", 0.20, ramp=0.6),
     "snow": _condition("snow", 0.25),

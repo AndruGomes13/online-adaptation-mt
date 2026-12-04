@@ -1,9 +1,11 @@
-"""Snow and mud: a Newton height field filling the patch, carved after every env step under each loaded foot.
+"""Snow, mud and memory foam: a Newton height field filling the patch, carved under each loaded foot.
 
-A print deepens to the sinkage at which a Bekker pressure p = k z^n carries the foot's load, and never rises again.
-Mud also drags on the feet sunk into it. Newton's collision pipeline (the strip preset's) reads the elevations
-every step and keeps one field per env; MuJoCo Warp's own collision shares one field across worlds, so with it
-the soil runs on one env only.
+After every env step a print sinks at once to the depth at which a Bekker pressure p = k z^n carries the foot's
+load. Snow and mud are plastic: a print never rises again. Memory foam rises back toward its rest at `recovery`.
+Mud also drags on the feet sunk into it. Between updates the surface is rigid: it carries a foot like any ground,
+at the carved height. Newton's collision pipeline (the strip preset's) reads the elevations every step and keeps
+one field per env; MuJoCo Warp's own collision shares one field across worlds, so with it the soil runs on one env
+only.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ class SoilCfg(GroundCfg):
     n: float = 1.0
     max_sink: float = 0.07  # [m]
     drag: float = 0.0  # [N / (m depth * m/s)] on each foot below the undisturbed surface
+    recovery: float = 0.0  # [m/s] the surface rises back toward its rest; 0 is plastic
     res: float = 0.02  # [m] grid spacing
     headroom: float = 0.05  # [m] height range above the undisturbed surface
     friction: float = 0.4
@@ -90,6 +93,8 @@ class SoilCfg(GroundCfg):
 
 SNOW = SoilCfg()
 MUD = SoilCfg(k=3.5e5, max_sink=0.06, drag=2000.0, friction=0.5, color=(0.33, 0.25, 0.19))
+# stiffer than snow (a standing ANYmal foot, ~150 N, sinks ~3 cm); a 3 cm print fills back in about a second
+MEMORY_FOAM = SoilCfg(k=2.0e6, max_sink=0.05, recovery=0.03, friction=0.9, color=(0.62, 0.55, 0.78))
 
 
 def bekker_sinkage(load: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
@@ -104,6 +109,13 @@ def bekker_sinkage(load: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
         short = _carried(z, cfg) < load
         lo, hi = torch.where(short, z, lo), torch.where(short, hi, z)
     return torch.where(_carried(hi, cfg) <= load, hi, (lo + hi) / 2)
+
+
+def settle(
+    height: torch.Tensor, carve: torch.Tensor, rest: torch.Tensor, rise: float
+) -> torch.Tensor:
+    """The surface after a step: down at once to `carve` (inf: no foot), else up toward `rest` by at most `rise`."""
+    return torch.minimum(torch.minimum(rest, carve), height + rise)
 
 
 def print_radius(sink: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
@@ -185,12 +197,12 @@ class SoilField(Runtime):
         inside = (dx**2 + dy**2 < radius[..., None, None] ** 2) & loaded[..., None, None]
         surface = self.patch.surface_z(feet[..., 0], feet[..., 1])  # undisturbed, under each foot
         floor = (surface - self.base - sink)[..., None, None]
-        target = (
+        carve = (
             torch.where(inside, floor, torch.inf).amin(dim=1).clamp(min=0.0)
         )  # not below the base
-        carved = torch.minimum(self.height, target)
-        if not torch.equal(carved, self.height):
-            self.height = carved
+        settled = settle(self.height, carve, self.rest, cfg.recovery * self.env.step_dt)
+        if not torch.equal(settled, self.height):
+            self.height = settled
             self._write()
         if cfg.drag > 0.0:
             depth = (surface + cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink)

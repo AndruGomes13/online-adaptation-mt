@@ -18,7 +18,7 @@ from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.patch import Patch
 from oamt.grounds.sand import MPMSandCfg
-from oamt.grounds.soil import SoilCfg, bekker_sinkage, print_radius
+from oamt.grounds.soil import MEMORY_FOAM, SoilCfg, bekker_sinkage, print_radius, settle
 from oamt.grounds.water import WaterCfg
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
@@ -298,3 +298,26 @@ def test_a_pile_gets_a_floor_but_no_walls() -> None:
     scene = SimpleNamespace()
     add_container(SimpleNamespace(scene=scene), "Pile", Patch(1.0, 1.0, 0.1, z=0.1, edge=0.3), 0.01)
     assert list(vars(scene)) == ["Pile_floor"]
+
+
+def test_snow_keeps_its_prints_and_memory_foam_fills_them_back() -> None:
+    rest, carve = torch.full((3,), 0.1), torch.tensor([0.07, torch.inf, torch.inf])
+    printed = settle(rest, carve, rest, rise=0.0)
+    torch.testing.assert_close(printed, torch.tensor([0.07, 0.1, 0.1]))
+    lifted = torch.full((3,), torch.inf)
+    torch.testing.assert_close(settle(printed, lifted, rest, rise=0.0), printed)  # plastic
+    torch.testing.assert_close(
+        settle(printed, lifted, rest, rise=0.01), torch.tensor([0.08, 0.1, 0.1])
+    )
+    torch.testing.assert_close(
+        settle(printed, lifted, rest, rise=1.0), rest
+    )  # back at rest, not above
+    deeper = torch.tensor([0.05, torch.inf, torch.inf])
+    torch.testing.assert_close(
+        settle(printed, deeper, rest, rise=0.01)[0], torch.tensor(0.05)
+    )  # sinks at once
+
+
+def test_memory_foam_carries_a_standing_anymal_foot_below_its_cap() -> None:
+    z = bekker_sinkage(torch.tensor([150.0]), MEMORY_FOAM).item()
+    assert 0.02 < z < MEMORY_FOAM.max_sink

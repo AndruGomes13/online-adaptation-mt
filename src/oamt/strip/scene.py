@@ -11,7 +11,7 @@ from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.ice import IceCfg
 from oamt.grounds.sand import FIRM_SAND, SAND
 from oamt.grounds.seesaw import SeesawCfg
-from oamt.grounds.soil import MUD, SNOW
+from oamt.grounds.soil import MEMORY_FOAM, MUD, SNOW
 from oamt.grounds.water import WaterCfg
 from oamt.sand.mpm import kinematic_box_cfg
 from oamt.strip.layout import StripLayout
@@ -30,6 +30,7 @@ Ground = Literal[
     "snow",
     "mud",
     "foam",
+    "memory_foam",
     "ice",
     "water",
 ]
@@ -45,6 +46,7 @@ GROUNDS: dict[str, GroundCfg] = {
     "snow": SNOW,
     "mud": MUD,
     "foam": FoamCfg(),
+    "memory_foam": MEMORY_FOAM,
     "ice": IceCfg(),
     "water": WaterCfg(),
 }
