@@ -9,9 +9,10 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.materials import BoardsCfg, SoilCfg, bekker_sinkage, boards_hook
+from oamt.strip.materials.boards import BoardsCfg
+from oamt.strip.materials.sand import MPMSandCfg
+from oamt.strip.materials.soil import SoilCfg, bekker_sinkage
 from oamt.strip.metrics import CrossingTracker
-from oamt.strip.scene import strip_sand_cfg
 
 LAYOUT = StripLayout(
     pit_length=2.0, pit_width=1.2, pit_depth=0.1, ramp_length=0.3, side_ramp_length=0.2
@@ -95,7 +96,7 @@ def test_invalid_layouts_are_rejected(kwargs: dict[str, float]) -> None:
 
 
 def test_sand_spawner_drops_particles_below_the_ramps() -> None:
-    sand = strip_sand_cfg(LAYOUT, voxel_size=0.05)
+    sand = MPMSandCfg(voxel_size=0.05).block(LAYOUT)
     grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.above_floor)
     assert isinstance(points, MPMPointsCfg)
     positions = np.asarray(points.positions)
@@ -156,4 +157,4 @@ def test_snow_sinkage_carries_the_load_up_to_the_cap() -> None:
 def test_boards_that_would_swing_through_the_pit_floor_are_rejected() -> None:
     shallow = StripLayout(pit_length=2.0, pit_width=1.0, pit_depth=0.05, ramp_length=0.0)
     with pytest.raises(ValueError, match="swing"):
-        boards_hook(shallow, BoardsCfg())
+        BoardsCfg().world_hook(shallow)

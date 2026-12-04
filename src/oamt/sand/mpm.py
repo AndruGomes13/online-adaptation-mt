@@ -65,12 +65,12 @@ def kinematic_box_cfg(
     prim_path: str,
     size: Vec3,
     center: Vec3,
-    sand: SandCfg,
+    margin: float,
     rot: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0),
 ) -> RigidObjectCfg:
     """A static rigid box that collides with robots and with the sand; `rot` is an (x, y, z, w) quaternion.
 
-    Its contact margin of one particle spacing keeps the particles from leaking through.
+    A contact `margin` of one particle spacing keeps sand particles from leaking through.
     """
     return RigidObjectCfg(
         prim_path=prim_path,
@@ -81,7 +81,7 @@ def kinematic_box_cfg(
             ),
             collision_props=[
                 sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-                NewtonCollisionCfg(contact_margin=sand.particle_spacing, contact_gap=0.0),
+                NewtonCollisionCfg(contact_margin=margin, contact_gap=0.0),
             ],
             physics_material=sim_utils.NewtonMaterialPropertiesCfg(
                 static_friction=1.0, dynamic_friction=1.0

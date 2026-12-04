@@ -9,22 +9,17 @@ import isaaclab.sim as sim_utils
 import torch
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.managers import ObservationGroupCfg
-from isaaclab.sensors import ContactSensorCfg
 from isaaclab.utils import configclass
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
 from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
 from isaaclab_tasks.utils import resolve_task_config
 
-from oamt.sand.mpm import SandCfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.materials import SoilCfg
-from oamt.strip.scene import Ground, add_strip
+from oamt.strip.scene import Ground, add_strip, material
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedEnv
-
-ROBOT_PRIMS = r"/World/envs/env_.*/Robot"
 
 
 class StripVelocityCommand(UniformVelocityCommand):
@@ -54,7 +49,6 @@ class StripVelocityCommandCfg(UniformVelocityCommandCfg):
 def build_env_cfg(
     task: str,
     layout: StripLayout,
-    sand: SandCfg,
     ground: Ground,
     num_envs: int,
     episode_length_s: float,
@@ -70,21 +64,13 @@ def build_env_cfg(
     scene.env_spacing = layout.total_length + 1.0
     # the strip boxes are the ground; the height scanner is unused and couplers reject contact sensors
     scene.terrain = scene.height_scanner = scene.contact_forces = None
-    if ground in (
-        "snow",
-        "mud",
-    ):  # the soil is carved under the feet's load, averaged over the env step
-        scene.contact_forces = ContactSensorCfg(
-            prim_path=f"{{ENV_REGEX_NS}}/Robot/{SoilCfg.foot_bodies}",
-            history_length=env_cfg.decimation,
-        )
 
     robot = scene.robot
     robot.init_state.pos = (layout.spawn_x, 0.0, robot.init_state.pos[2])
     robot.spawn.make_uninstanceable = True  # so the collision margin reaches every collider
     robot.spawn.collision_props = [
         sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-        NewtonCollisionCfg(contact_margin=sand.particle_spacing, contact_gap=0.0),
+        NewtonCollisionCfg(contact_margin=material(ground).contact_margin, contact_gap=0.0),
     ]
 
     command = env_cfg.commands.base_velocity
@@ -113,10 +99,5 @@ def build_env_cfg(
     env_cfg.curriculum.terrain_levels = None
     env_cfg.episode_length_s = episode_length_s
 
-    add_strip(scene, env_cfg.sim, layout, sand, ground, [ROBOT_PRIMS])
-    if ground == "gravel" and not physics.startswith("newton"):
-        # PhysX allows 64K materials in all, so one per stone runs out at ~25 envs; Newton resolves
-        # materials per env and cannot share one outside it
-        for stone in scene.gravel.rigid_objects.values():
-            stone.spawn.physics_material_path = "/World/Materials/gravel"
+    add_strip(env_cfg, layout, ground, physics.startswith("newton"))
     return env_cfg, agent_cfg
