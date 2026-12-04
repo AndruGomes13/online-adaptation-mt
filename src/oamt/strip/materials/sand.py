@@ -31,9 +31,9 @@ class MPMSandCfg(MaterialCfg):
 
     newton_only: ClassVar[bool] = True
 
-    voxel_size: float = 0.02  # [m] MPM grid voxel; particles are spaced half of it
-    friction: float = 0.6  # internal friction coefficient
-    density: float = 1600.0  # [kg/m^3]
+    voxel_size: float = SandCfg.voxel_size  # [m] MPM grid voxel
+    friction: float = SandCfg.friction  # internal friction coefficient
+    density: float = SandCfg.density  # [kg/m^3]
 
     def block(self, layout: StripLayout) -> SandCfg:
         return SandCfg(*layout.sand_region(), self.voxel_size, self.friction, self.density)

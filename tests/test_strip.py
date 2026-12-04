@@ -1,6 +1,7 @@
 """Strip geometry (boxes tile the strip, ramps meet the floor), the sand lattice mask and the divergence check."""
 
 import math
+from typing import get_args
 
 import numpy as np
 import pytest
@@ -11,8 +12,9 @@ from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
 from oamt.strip.materials.boards import BoardsCfg
 from oamt.strip.materials.sand import MPMSandCfg
-from oamt.strip.materials.soil import SoilCfg, bekker_sinkage
+from oamt.strip.materials.soil import SoilCfg, bekker_sinkage, print_radius
 from oamt.strip.metrics import CrossingTracker
+from oamt.strip.scene import MATERIALS, Ground, walks_on_pit_floor
 
 LAYOUT = StripLayout(
     pit_length=2.0, pit_width=1.2, pit_depth=0.1, ramp_length=0.3, side_ramp_length=0.2
@@ -158,3 +160,21 @@ def test_boards_that_would_swing_through_the_pit_floor_are_rejected() -> None:
     shallow = StripLayout(pit_length=2.0, pit_width=1.0, pit_depth=0.05, ramp_length=0.0)
     with pytest.raises(ValueError, match="swing"):
         BoardsCfg().world_hook(shallow)
+
+
+def test_snow_print_is_the_foot_wide_once_sunk_past_its_radius() -> None:
+    cfg = SoilCfg(foot_radius=0.03)
+    sink = torch.tensor([0.0, 0.01, 0.03, 0.05, 0.07])
+    radius = print_radius(sink, cfg)
+    assert (radius.diff() >= 0).all()
+    torch.testing.assert_close(radius[2:], torch.full((3,), 0.03))
+
+
+def test_every_ground_has_a_material() -> None:
+    assert set(get_args(Ground)) == set(MATERIALS)
+
+
+def test_falls_count_from_the_runways_on_materials_that_fill_the_pit() -> None:
+    assert walks_on_pit_floor("pit") and walks_on_pit_floor("water")
+    for ground in ("flat", "foam", "gravel", "balance_boards", "snow", "mud"):
+        assert not walks_on_pit_floor(ground)

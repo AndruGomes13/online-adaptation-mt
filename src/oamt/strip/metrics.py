@@ -56,7 +56,7 @@ class CrossingTracker:
         sunken: bool = True,
     ) -> None:
         self.layout = layout
-        self.sunken = sunken  # the pit floor lies pit_depth below the runways (false: flush)
+        self.sunken = sunken  # the robot walks on a pit floor pit_depth below the runways (false: at their level)
         self.speeds = speeds
         self.timeouts = timeouts
         self.dt = dt

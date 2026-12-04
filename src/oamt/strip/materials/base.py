@@ -12,6 +12,8 @@ import numpy as np
 import torch
 import warp as wp
 
+from oamt.sand.mpm import PARTICLES_PER_AXIS, SandCfg
+
 if TYPE_CHECKING:  # the env classes and Newton's builder load USD, which must wait for Kit
     from isaaclab.assets import Articulation
     from isaaclab.envs import ManagerBasedEnv
@@ -22,7 +24,10 @@ if TYPE_CHECKING:  # the env classes and Newton's builder load USD, which must w
     from oamt.strip.layout import StripLayout
 
 WorldHook = Callable[["ModelBuilder", int, np.ndarray, np.ndarray], None]
-"""Adds to one Newton world: (builder, world index, world position, world quaternion xyzw)."""
+"""Adds to one Newton world: (builder, world index, world position, world quaternion xyzw).
+
+The hooks place shapes by the world position only: the strip's worlds are not rotated.
+"""
 ROBOT_PRIMS = r"/World/envs/env_.*/Robot"
 GROUND_PRIMS = r"/World/envs/env_.*/Ground.*"  # every rigid box of the strip
 PIT_FLOOR = r"/GroundPitFloor/"  # Newton shape label of the pit floor
@@ -48,13 +53,13 @@ class MaterialCfg:
     """A ground in the strip pit; this base one leaves the pit empty."""
 
     flush: ClassVar[bool] = False  # lies on the pit flush with the runways
-    fills_pit: ClassVar[bool] = False  # needs a straight-walled pit
+    fills_pit: ClassVar[bool] = False  # up to the runways, so it needs a straight-walled pit
     newton_only: ClassVar[bool] = False
 
     @property
     def contact_margin(self) -> float:
         """[m] of the strip boxes and the robot: one particle spacing of the default sand, on every ground."""
-        return 0.01
+        return SandCfg.voxel_size / PARTICLES_PER_AXIS
 
     def configure(
         self, env_cfg: LocomotionVelocityRoughEnvCfg, layout: StripLayout, newton: bool
@@ -67,6 +72,13 @@ class MaterialCfg:
 
     def start(self, env: ManagerBasedEnv, layout: StripLayout, newton: bool) -> Material:
         return Material()
+
+
+@dataclass(frozen=True)
+class FlatCfg(MaterialCfg):
+    """No pit: the strip is flat."""
+
+    flush: ClassVar[bool] = True
 
 
 @contextlib.contextmanager

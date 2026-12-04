@@ -61,6 +61,8 @@ def prioritize_shapes(pattern: str) -> None:
     if solver is None:
         raise RuntimeError("The Newton solver does not exist yet.")
     shapes = [i for i, label in enumerate(model.shape_label) if re.search(pattern, label)]
+    if not shapes:
+        raise RuntimeError(f"Found no shapes matching {pattern!r}.")
     priority = solver.mjw_model.geom_priority.numpy()
     geom_to_shape = solver.mjc_geom_to_newton_shape.numpy()  # (world, geom) -> shape
     priority[np.isin(geom_to_shape, shapes).any(axis=0)] = 1

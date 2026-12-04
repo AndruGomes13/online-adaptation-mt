@@ -104,10 +104,14 @@ def bekker_sinkage(load: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
     return torch.where(_carried(hi, cfg) <= load, hi, (lo + hi) / 2)
 
 
+def print_radius(sink: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
+    """Radius [m] of the print of a foot sunk `sink`: the sunk cap's up to the foot radius, then the foot's."""
+    s = sink.clamp(0.0, cfg.foot_radius)
+    return torch.sqrt(2 * cfg.foot_radius * s - s**2)
+
+
 def _carried(z: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
-    r = cfg.foot_radius
-    area = math.pi * torch.where(z < r, 2 * r * z - z**2, torch.full_like(z, r**2))
-    return cfg.k * z**cfg.n * area
+    return cfg.k * z**cfg.n * math.pi * print_radius(z, cfg) ** 2
 
 
 class SoilField(Material):
@@ -158,9 +162,9 @@ class SoilField(Material):
         load = forces.mean(dim=1).clamp(min=0.0)
         sink = bekker_sinkage(load, cfg)  # (envs, feet)
         feet = self.robot.data.body_pos_w.torch[:, self.feet] - self.env.scene.env_origins[:, None]
-        r = cfg.foot_radius
-        # print radius plus a cell, as the surface is interpolated between nodes
-        radius = torch.sqrt((2 * r * sink - sink**2).clamp(min=0.0)) + cfg.res
+        radius = (
+            print_radius(sink, cfg) + cfg.res
+        )  # plus a cell: the surface is interpolated between nodes
         dx = self.x - feet[..., 0, None, None]
         dy = self.y - feet[..., 1, None, None]
         inside = (dx**2 + dy**2 < radius[..., None, None] ** 2) & (load[..., None, None] > 0.0)
@@ -170,7 +174,9 @@ class SoilField(Material):
             self.height = carved
             self._write()
         if cfg.drag > 0.0:
-            depth = (r - feet[..., 2]).clamp(0.0, cfg.max_sink) * over_pit(self.layout, feet)
+            depth = (cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink) * over_pit(
+                self.layout, feet
+            )
             vel = self.robot.data.body_lin_vel_w.torch[:, self.feet]
             push(self.robot, -cfg.drag * depth[..., None] * vel, self.feet)
 

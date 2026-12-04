@@ -1,8 +1,4 @@
-"""Gravel: loose stones filling the pit, an Isaac Lab rigid-object collection.
-
-Meant for ovphysx: on Newton (MuJoCo Warp) it ran 13x slower, needed the CG solver and dropped contacts past its
-buffers, after which the stones exploded.
-"""
+"""Gravel: loose stones filling the pit, an Isaac Lab rigid-object collection; ovphysx in practice (see PR #11)."""
 
 from __future__ import annotations
 
@@ -42,28 +38,31 @@ class GravelCfg(MaterialCfg):
         self, env_cfg: LocomotionVelocityRoughEnvCfg, layout: StripLayout, newton: bool
     ) -> None:
         stones = self.stones(layout, newton)
-        # Isaac Lab matches every prim path against every clone template with re.compile; past the 512
-        # patterns `re` caches, the scene build grows as stones^2 (2.6k stones: >15 min instead of a minute)
+        # Isaac Lab's clone plan and prim queries compile up to four patterns per object; past the 512 that `re`
+        # caches, each is recompiled for every object and the build grows as stones^2 (2.6k stones: >15 min)
         re._MAXCACHE = max(re._MAXCACHE, 4 * len(stones))  # ty: ignore[missing-attribute]  # noqa: SLF001
         setattr(env_cfg.scene, "gravel", RigidObjectCollectionCfg(rigid_objects=stones))  # noqa: B010
 
     def stones(self, layout: StripLayout, newton: bool) -> dict[str, RigidObjectCfg]:
-        """Stones on a jittered grid, as many layers as fill the pit."""
+        """Stones of random size and yaw on a grid, as many layers as fill the pit.
+
+        A cell is wider than a stone's diagonal, so no stone overlaps a neighbour or a wall at any yaw.
+        """
         rng = np.random.default_rng(self.seed)
-        pitch = self.stone * 1.08
-        nx, ny = int(layout.pit_length / pitch), int(layout.pit_width / pitch)
+        cell, layer_height = self.stone * 0.95 * 1.5, self.stone * 1.08
+        nx, ny = int(layout.pit_length / cell), int(layout.pit_width / cell)
         layers = max(1, round(layout.pit_depth / self.stone))
         material = UsdPhysicsRigidBodyMaterialCfg(
             static_friction=self.friction, dynamic_friction=self.friction
         )
         stones = {}
         for layer, i, j in itertools.product(range(layers), range(nx), range(ny)):
-            edge = self.stone * rng.uniform(0.8, 0.95)  # below the pitch, so no two overlap
+            edge = self.stone * rng.uniform(0.8, 0.95)
             size = (edge, edge * rng.uniform(0.8, 1.0), edge * rng.uniform(0.7, 1.0))
             pos = (
                 (i + 0.5) * layout.pit_length / nx,
                 -layout.pit_width / 2 + (j + 0.5) * layout.pit_width / ny,
-                -layout.pit_depth + (layer + 0.5) * pitch,
+                -layout.pit_depth + (layer + 0.5) * layer_height,
             )
             yaw = rng.uniform(0.0, math.pi)
             spawn = sim_utils.CuboidCfg(

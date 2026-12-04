@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 
 from oamt.sand.mpm import kinematic_box_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.materials.base import MaterialCfg
+from oamt.strip.materials.base import FlatCfg, MaterialCfg
 from oamt.strip.materials.boards import BoardsCfg
 from oamt.strip.materials.foam import FoamCfg
 from oamt.strip.materials.gravel import GravelCfg
@@ -35,6 +35,8 @@ Ground = Literal[
 ]
 """The pit flush with the runways (`flat`), sunken and empty (`pit`), or holding a material."""
 MATERIALS: dict[str, MaterialCfg] = {
+    "flat": FlatCfg(),
+    "pit": MaterialCfg(),
     "sand": SAND,
     "firm_sand": FIRM_SAND,
     "gravel": GravelCfg(),
@@ -49,12 +51,17 @@ MATERIALS: dict[str, MaterialCfg] = {
 
 
 def material(ground: Ground) -> MaterialCfg:
-    """The material of `ground`; `flat` and `pit` get the empty one."""
-    return MATERIALS.get(ground, MaterialCfg())
+    return MATERIALS[ground]
 
 
 def sunken(ground: Ground) -> bool:
-    return ground != "flat" and not material(ground).flush
+    """Whether the pit floor lies `pit_depth` below the runways."""
+    return not material(ground).flush
+
+
+def walks_on_pit_floor(ground: Ground) -> bool:
+    """Whether the robot walks on the sunken pit floor, not on the runways' level (falls count from there)."""
+    return sunken(ground) and not material(ground).fills_pit
 
 
 def add_strip(

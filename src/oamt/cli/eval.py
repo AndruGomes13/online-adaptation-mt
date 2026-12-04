@@ -43,7 +43,7 @@ from oamt.strip.env import StripVelocityCommand, build_env_cfg  # noqa: E402
 from oamt.strip.layout import StripLayout  # noqa: E402
 from oamt.strip.materials.base import Material, newton_hook  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, CrossingTracker, aggregate  # noqa: E402
-from oamt.strip.scene import Ground, material, sunken  # noqa: E402
+from oamt.strip.scene import Ground, material, walks_on_pit_floor  # noqa: E402
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
 
 app = cyclopts.App(help=__doc__)
@@ -236,7 +236,7 @@ def strip(
     env_cfg.sim.device = device
     agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
-        with newton_hook(ground_material.world_hook(layout)):
+        with newton_hook(ground_material.world_hook(layout) if newton else None):
             env = RslRlVecEnvWrapper(
                 ManagerBasedRLEnv(cfg=env_cfg), clip_actions=agent_cfg.clip_actions
             )
@@ -254,7 +254,7 @@ def strip(
                 env,
                 policy,
                 layout,
-                sunken(ground),
+                walks_on_pit_floor(ground),
                 chunk_speeds + chunk_speeds[-1:] * pad,
                 chunk_timeouts + chunk_timeouts[-1:] * pad,
                 seed + b,
@@ -364,16 +364,7 @@ MATERIALS_COMMON = [
 def _condition(
     ground: Ground, depth: float, physics: str = "newton_mjwarp", ramp: float = 0.0
 ) -> list[str]:
-    return [
-        "--ground",
-        ground,
-        "--pit-depth",
-        str(depth),
-        "--physics",
-        physics,
-        "--ramp-length",
-        str(ramp),
-    ]
+    return ["--ground", ground, "--pit-depth", str(depth), "--physics", physics, "--ramp-length", str(ramp)]  # fmt: skip
 
 
 MATERIAL_SUITE = {
