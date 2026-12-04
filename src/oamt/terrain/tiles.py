@@ -132,10 +132,8 @@ class TileTerrainImporter(TerrainImporter):
 
     def stiffness_at(self, positions_w: torch.Tensor) -> torch.Tensor:
         """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...)."""
-        rows, cols = layout.tile_index(
-            positions_w, self.cfg.num_rows, self.cfg.num_cols, self.cfg.tile_size
-        )
-        return self.tile_stiffness[rows, cols]
+        size = self.cfg.tile_size
+        return layout.tile_value(self.tile_stiffness, positions_w, (size, size))
 
     def _compute_env_origins_curriculum(self, num_envs: int, origins: torch.Tensor) -> torch.Tensor:
         # the parent picks rows at random; spread envs evenly over the tiles instead

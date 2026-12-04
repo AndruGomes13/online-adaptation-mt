@@ -140,11 +140,7 @@ RMA_OBS_GROUPS = {
     "critic": ["policy", "env_factors"],
     "env_factors": ["env_factors"],
 }
-MIXED_RMA_OBS_GROUPS = {
-    "actor": ["policy"],
-    "critic": ["policy", "env_factors", "height_scan"],
-    "env_factors": ["env_factors"],
-}
+MIXED_RMA_OBS_GROUPS = {**RMA_OBS_GROUPS, "critic": [*RMA_OBS_GROUPS["critic"], "height_scan"]}
 RMA_ACTOR = RslRlRmaActorCfg(
     hidden_dims=[512, 256, 128],
     activation="elu",
@@ -193,6 +189,8 @@ class BenchMixedRmaPPORunnerCfg(BenchMixedPPORunnerCfg):
 
 @configclass
 class BenchMixedRmaAdaptRunnerCfg(BenchCompliantRmaAdaptRunnerCfg):
+    """Phase 2 on Mixed with the Compliant hyperparameters (1000 iterations)."""
+
     experiment_name = "anymal_d_bench_mixed_rma_adapt"
     obs_groups = {
         **MIXED_RMA_OBS_GROUPS,

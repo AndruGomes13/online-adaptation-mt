@@ -15,7 +15,7 @@ from isaaclab.terrains import (
 from isaaclab.terrains.trimesh.utils import make_plane
 from isaaclab.utils import configclass
 
-from oamt.terrain.layout import contact_levels, tile_index
+from oamt.terrain.layout import contact_levels, tile_value
 from oamt.terrain.tiles import spawn_tile, tile_prim_name
 
 COMPLIANT_TILE = "compliant_flat"
@@ -59,8 +59,6 @@ class MixedTerrainImporter(TerrainImporter):
         gen = cfg.terrain_generator
         if gen is None or not gen.curriculum:
             raise ValueError("MixedTerrainImporter needs a terrain generator with the curriculum.")
-        if gen.size[0] != gen.size[1]:
-            raise ValueError("MixedTerrainImporter needs square sub-terrains.")
         super().__init__(cfg)
         stiffness, damping = contact_levels(cfg.stiffness, cfg.damping)
         tiles = [
@@ -97,8 +95,7 @@ class MixedTerrainImporter(TerrainImporter):
         """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...)."""
         gen = self.cfg.terrain_generator
         assert gen is not None
-        rows, cols = tile_index(positions_w, gen.num_rows, gen.num_cols, gen.size[0])
-        return self.tile_stiffness[rows, cols]
+        return tile_value(self.tile_stiffness, positions_w, gen.size)
 
 
 @configclass
