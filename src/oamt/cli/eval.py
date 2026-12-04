@@ -39,9 +39,9 @@ from rsl_rl.models import MLPModel  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
+from oamt.materials.base import Material, newton_hook  # noqa: E402
 from oamt.strip.env import StripVelocityCommand, build_env_cfg  # noqa: E402
 from oamt.strip.layout import StripLayout  # noqa: E402
-from oamt.strip.materials.base import Material, newton_hook  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, CrossingTracker, aggregate  # noqa: E402
 from oamt.strip.scene import Ground, material, walks_on_pit_floor  # noqa: E402
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
@@ -236,11 +236,11 @@ def strip(
     env_cfg.sim.device = device
     agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
-        with newton_hook(ground_material.world_hook(layout) if newton else None):
+        with newton_hook(ground_material.world_hook(layout.pit) if newton else None):
             env = RslRlVecEnvWrapper(
                 ManagerBasedRLEnv(cfg=env_cfg), clip_actions=agent_cfg.clip_actions
             )
-        runtime = ground_material.start(cast(ManagerBasedRLEnv, env.unwrapped), layout, newton)
+        runtime = ground_material.start(cast(ManagerBasedRLEnv, env.unwrapped), layout.pit, newton)
         runner = create_rsl_rl_runner(env, agent_cfg)
         runner.load(str(checkpoint), map_location=device)
         policy = runner.get_inference_policy(device)
@@ -295,7 +295,7 @@ def _run_crossings(
     speeds: list[float],
     timeouts: list[float],
     seed: int,
-    material: Material,
+    runtime: Material,
 ) -> list[dict[str, object]]:
     """One crossing per env from a full reset of the robot and the material."""
     base = cast(ManagerBasedRLEnv, env.unwrapped)
@@ -312,13 +312,13 @@ def _run_crossings(
     )
     cast(StripVelocityCommand, base.command_manager.get_term("base_velocity")).set_speeds(speeds)
     base.reset(seed=seed)  # samples the commands with the new speeds
-    material.reset()
+    runtime.reset()
     obs = env.get_observations()
     steps = math.ceil(max(timeouts) / base.step_dt) + 1
     with torch.inference_mode():
         for step in range(1, steps + 1):
             obs, *_ = env.step(policy(obs))
-            material.update()
+            runtime.update()
             data = robot.data
             tracker.update(
                 step * base.step_dt,
@@ -327,7 +327,7 @@ def _run_crossings(
                 data.projected_gravity_b.torch,
                 data.body_pos_w.torch[:, feet] - origins[:, None],
                 (data.applied_torque.torch * data.joint_vel.torch).abs().sum(dim=1),
-                material.diverged(),
+                runtime.diverged(),
             )
             if tracker.done:
                 break

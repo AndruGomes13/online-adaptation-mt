@@ -1,4 +1,4 @@
-"""A seesaw: a plank as long as the pit on a fulcrum above the flush pit, its entry end down (Newton)."""
+"""A seesaw: a plank as long as the patch on a fulcrum above its flush floor, its -x end down (Newton)."""
 
 from __future__ import annotations
 
@@ -8,13 +8,12 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
-from oamt.strip.materials.base import HINGE, Hinges, Material, MaterialCfg, WorldHook, at
+from oamt.materials.base import HINGE, Hinges, Material, MaterialCfg, WorldHook, at
+from oamt.materials.patch import Patch
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv
     from newton import ModelBuilder
-
-    from oamt.strip.layout import StripLayout
 
 
 @dataclass(frozen=True)
@@ -24,21 +23,21 @@ class SeesawCfg(MaterialCfg):
 
     width: float = 1.0
     thickness: float = 0.05
-    pivot_height: float = 0.12  # [m] of the plank's underside at the hinge, above the runways
-    offset: float = 0.05  # [m] of the hinge past the middle, so the plank rests entry end down
+    pivot_height: float = 0.12  # [m] of the plank's underside at the hinge, above the surface
+    offset: float = 0.05  # [m] of the hinge past the middle (+x), so the plank rests -x end down
     damping: float = 20.0  # [N m s / rad]
     density: float = 600.0
 
-    def world_hook(self, layout: StripLayout) -> WorldHook:
+    def world_hook(self, patch: Patch) -> WorldHook:
         """The hinge lies in the plank's mid-plane: below it, the plank would topple away from the ground."""
-        half = (layout.pit_length / 2, self.width / 2, self.thickness / 2)
-        lim = math.asin(self.pivot_height / (half[0] + self.offset))  # the entry end on the runway
+        half = (patch.length / 2, self.width / 2, self.thickness / 2)
+        lim = math.asin(self.pivot_height / (half[0] + self.offset))  # the -x end on the surface
 
         def hook(builder: ModelBuilder, world: int, pos: np.ndarray, quat: np.ndarray) -> None:
             import newton  # noqa: PLC0415
 
-            x = pos[0] + half[0] + self.offset
-            pivot = at(x, pos[1], pos[2] + self.pivot_height + half[2])
+            x, y = pos[0] + patch.x + half[0] + self.offset, pos[1] + patch.y
+            pivot = at(x, y, pos[2] + self.pivot_height + half[2])
             body = builder.add_link(xform=pivot, label="seesaw")
             builder.add_shape_box(
                 body,
@@ -64,7 +63,7 @@ class SeesawCfg(MaterialCfg):
             builder.add_articulation([joint])
             builder.add_shape_box(  # the fulcrum, for show
                 -1,
-                xform=at(x, pos[1], pos[2] + self.pivot_height / 2),
+                xform=at(x, y, pos[2] + self.pivot_height / 2),
                 hx=0.04,
                 hy=half[1],
                 hz=self.pivot_height / 2,
@@ -74,5 +73,5 @@ class SeesawCfg(MaterialCfg):
 
         return hook
 
-    def start(self, env: ManagerBasedEnv, layout: StripLayout, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
         return Hinges(env)

@@ -1,4 +1,4 @@
-"""Sand: implicit-MPM sand filling the pit, two-way coupled to the robot (Newton; see `oamt.sand.mpm`)."""
+"""Sand: implicit-MPM sand filling the patch, two-way coupled to the robot (Newton; see `oamt.sand.mpm`)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import torch
+from isaaclab.assets import ArticulationCfg, RigidObjectCfg
 
+from oamt.materials.base import Material, MaterialCfg
+from oamt.materials.patch import Patch
 from oamt.sand.mpm import (
     PARTICLES_PER_AXIS,
     SAND_NAME,
@@ -15,14 +18,11 @@ from oamt.sand.mpm import (
     reset_sand_solver,
     sand_diverged,
 )
-from oamt.strip.materials.base import GROUND_PRIMS, ROBOT_PRIMS, Material, MaterialCfg
 
 if TYPE_CHECKING:
-    from isaaclab.envs import ManagerBasedEnv
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
+    from isaaclab.scene import InteractiveSceneCfg
     from isaaclab_newton.assets.mpm_object.mpm_object_data import MPMObjectData
-    from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
-
-    from oamt.strip.layout import StripLayout
 
 
 @dataclass(frozen=True)
@@ -35,21 +35,29 @@ class MPMSandCfg(MaterialCfg):
     friction: float = SandCfg.friction  # internal friction coefficient
     density: float = SandCfg.density  # [kg/m^3]
 
-    def block(self, layout: StripLayout) -> SandCfg:
-        return SandCfg(*layout.sand_region(), self.voxel_size, self.friction, self.density)
+    def block(self, patch: Patch) -> SandCfg:
+        """The patch's box; `add` drops the particles below a sloped floor."""
+        return SandCfg(*patch.bounds, self.voxel_size, self.friction, self.density)
 
     @property
     def contact_margin(self) -> float:
         return self.voxel_size / PARTICLES_PER_AXIS
 
-    def configure(
-        self, env_cfg: LocomotionVelocityRoughEnvCfg, layout: StripLayout, newton: bool
-    ) -> None:
-        bodies = [ROBOT_PRIMS, GROUND_PRIMS]
-        add_sand(env_cfg.scene, env_cfg.sim, self.block(layout), bodies, layout.above_floor)
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        bodies = rigid_bodies(env_cfg.scene)
+        add_sand(env_cfg.scene, env_cfg.sim, self.block(patch), bodies, patch.above_floor)
 
-    def start(self, env: ManagerBasedEnv, layout: StripLayout, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
         return Sand(env)
+
+
+def rigid_bodies(scene: InteractiveSceneCfg) -> list[str]:
+    """Prim path regexes of the articulations and rigid objects in `scene`, which the sand must all couple to."""
+    return [
+        cfg.prim_path.replace("{ENV_REGEX_NS}", "/World/envs/env_.*")
+        for cfg in vars(scene).values()
+        if isinstance(cfg, ArticulationCfg | RigidObjectCfg)
+    ]
 
 
 SAND = MPMSandCfg()

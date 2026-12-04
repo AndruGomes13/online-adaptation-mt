@@ -1,4 +1,4 @@
-"""Ice: the flush pit floor with a low friction that wins over the feet's."""
+"""Ice: a slab filling the patch, with a low friction that wins over the feet's."""
 
 from __future__ import annotations
 
@@ -11,36 +11,35 @@ from isaaclab.sim.spawners.materials import (
 )
 from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg
 
-from oamt.strip.materials.base import PIT_FLOOR, Material, MaterialCfg, set_pit_floor
+from oamt.materials.base import Material, MaterialCfg, add_slab
+from oamt.materials.patch import Patch
 
 if TYPE_CHECKING:
-    from isaaclab.envs import ManagerBasedEnv
-    from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
 
-    from oamt.strip.layout import StripLayout
+PRIM = "IceSlab"
+LABEL = rf"/{PRIM}/"  # Newton shape labels of the slab
 
 
 @dataclass(frozen=True)
 class IceCfg(MaterialCfg):
-    flush: ClassVar[bool] = True
+    fills_pit: ClassVar[bool] = True
 
     friction: float = 0.1
     color: tuple[float, float, float] = (0.78, 0.9, 0.98)
 
-    def configure(
-        self, env_cfg: LocomotionVelocityRoughEnvCfg, layout: StripLayout, newton: bool
-    ) -> None:
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
         material: list[RigidBodyMaterialFragment] = [
             UsdPhysicsRigidBodyMaterialCfg(
                 static_friction=self.friction, dynamic_friction=self.friction
             ),
             PhysxMaterialCfg(friction_combine_mode="min"),
         ]
-        set_pit_floor(env_cfg, material, self.color)
+        add_slab(env_cfg, PRIM, patch, self.contact_margin, material, self.color)
 
-    def start(self, env: ManagerBasedEnv, layout: StripLayout, newton: bool) -> Material:
-        if newton:  # MuJoCo takes the larger friction unless the floor has priority
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
+        if newton:  # MuJoCo takes the larger friction unless the slab has priority
             from oamt.terrain.mujoco_contacts import prioritize_shapes  # noqa: PLC0415
 
-            prioritize_shapes(PIT_FLOOR)
+            prioritize_shapes(LABEL)
         return Material()

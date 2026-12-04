@@ -1,4 +1,4 @@
-"""What every strip material provides, and the helpers the materials share."""
+"""What every material provides, and the helpers the materials share."""
 
 from __future__ import annotations
 
@@ -12,26 +12,21 @@ import numpy as np
 import torch
 import warp as wp
 
-from oamt.sand.mpm import PARTICLES_PER_AXIS, SandCfg
+from oamt.materials.patch import Patch
+from oamt.sand.mpm import PARTICLES_PER_AXIS, SandCfg, kinematic_box_cfg
 
 if TYPE_CHECKING:  # the env classes and Newton's builder load USD, which must wait for Kit
     from isaaclab.assets import Articulation
-    from isaaclab.envs import ManagerBasedEnv
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
     from isaaclab.sim.spawners.materials import RigidBodyMaterialFragment
-    from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
     from newton import ModelBuilder
-
-    from oamt.strip.layout import StripLayout
 
 WorldHook = Callable[["ModelBuilder", int, np.ndarray, np.ndarray], None]
 """Adds to one Newton world: (builder, world index, world position, world quaternion xyzw).
 
-The hooks place shapes by the world position only: the strip's worlds are not rotated.
+The hooks place shapes by the world position only: the worlds must not be rotated.
 """
-ROBOT_PRIMS = r"/World/envs/env_.*/Robot"
-GROUND_PRIMS = r"/World/envs/env_.*/Ground.*"  # every rigid box of the strip
-PIT_FLOOR = r"/GroundPitFloor/"  # Newton shape label of the pit floor
-HINGE = "strip_hinge"  # label suffix of the joints `Hinges` puts back
+HINGE = "material_hinge"  # label suffix of the joints `Hinges` puts back
 
 
 class Material:
@@ -50,33 +45,37 @@ class Material:
 
 @dataclass(frozen=True)
 class MaterialCfg:
-    """A ground in the strip pit; this base one leaves the pit empty."""
+    """A ground filling a `Patch`; this base one adds nothing, leaving the patch a hole down to its floor.
 
-    flush: ClassVar[bool] = False  # lies on the pit flush with the runways
-    fills_pit: ClassVar[bool] = False  # up to the runways, so it needs a straight-walled pit
+    To put a material into an env: `add` it to the env config, build the env inside `newton_hook(world_hook(...))`
+    on Newton, then `start` it and call the returned `Material`'s `reset` and `update` from the rollout loop.
+    """
+
+    flush: ClassVar[bool] = False  # lies on a floor at the surface: the patch must not be sunken
+    fills_pit: ClassVar[bool] = (
+        False  # fills the patch up to the surface: its sides must be straight walls
+    )
     newton_only: ClassVar[bool] = False
 
     @property
     def contact_margin(self) -> float:
-        """[m] of the strip boxes and the robot: one particle spacing of the default sand, on every ground."""
+        """[m] of the colliders around the material and of the robot: one particle spacing of the default sand."""
         return SandCfg.voxel_size / PARTICLES_PER_AXIS
 
-    def configure(
-        self, env_cfg: LocomotionVelocityRoughEnvCfg, layout: StripLayout, newton: bool
-    ) -> None:
-        """Change the env config, once the strip is in the scene."""
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        """Add the material to the env config; call it after every rigid body of the scene is in."""
 
-    def world_hook(self, layout: StripLayout) -> WorldHook | None:
+    def world_hook(self, patch: Patch) -> WorldHook | None:
         """Adds the material to every Newton world while the env is built (see `newton_hook`)."""
         return None
 
-    def start(self, env: ManagerBasedEnv, layout: StripLayout, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
         return Material()
 
 
 @dataclass(frozen=True)
 class FlatCfg(MaterialCfg):
-    """No pit: the strip is flat."""
+    """Rigid ground at the surface."""
 
     flush: ClassVar[bool] = True
 
@@ -97,12 +96,6 @@ def at(x: float, y: float, z: float) -> wp.transform:
     return wp.transform((x, y, z), wp.quat(0.0, 0.0, 0.0, 1.0))
 
 
-def over_pit(layout: StripLayout, pos: torch.Tensor) -> torch.Tensor:
-    """Whether the points `pos` (env frame, [..., 3]) lie above the pit."""
-    x, y = pos[..., 0], pos[..., 1]
-    return (x > 0.0) & (x < layout.pit_length) & (y.abs() < layout.pit_width / 2)
-
-
 def push(robot: Articulation, force: torch.Tensor, body_ids: list[int] | None = None) -> None:
     """Hold `force` [N, world frame] on the CoMs of `body_ids` (all bodies by default) until set again."""
     robot.permanent_wrench_composer.set_forces_and_torques_index(
@@ -110,14 +103,22 @@ def push(robot: Articulation, force: torch.Tensor, body_ids: list[int] | None = 
     )
 
 
-def set_pit_floor(
-    env_cfg: LocomotionVelocityRoughEnvCfg,
+def add_slab(
+    env_cfg: ManagerBasedEnvCfg,
+    prim: str,
+    patch: Patch,
+    margin: float,
     material: list[RigidBodyMaterialFragment],
     color: tuple[float, float, float],
 ) -> None:
-    spawn = getattr(env_cfg.scene, "ground_pit_floor").spawn  # noqa: B009  # added by `add_strip`
-    spawn.physics_material = material
-    spawn.visual_material = sim_utils.PreviewSurfaceCfg(diffuse_color=color)
+    """A static box filling `patch` up to the surface, as `env_cfg.scene.<prim>`; its Newton labels match `/<prim>/`."""
+    lower, upper = patch.bounds
+    size = (upper[0] - lower[0], upper[1] - lower[1], upper[2] - lower[2])
+    center = ((lower[0] + upper[0]) / 2, (lower[1] + upper[1]) / 2, (lower[2] + upper[2]) / 2)
+    box = kinematic_box_cfg(f"{{ENV_REGEX_NS}}/{prim}", size, center, margin)
+    box.spawn.physics_material = material
+    box.spawn.visual_material = sim_utils.PreviewSurfaceCfg(diffuse_color=color)
+    setattr(env_cfg.scene, prim, box)
 
 
 class Hinges(Material):

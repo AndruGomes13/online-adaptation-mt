@@ -18,8 +18,10 @@ def soft_tiles_like_physx(terrain_prim: str) -> None:
     soft_shapes_like_physx(rf"^{re.escape(terrain_prim)}/soft_")
 
 
-def soft_shapes_like_physx(pattern: str) -> None:
+def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
     """Call once the env exists; the shapes whose label matches `pattern` (`re.search`) are the soft ones.
+
+    With no match it does nothing (a rigid-only ground), or raises if the soft shapes are `required`.
 
     PhysX compliant contact is a spring of the tile material's stiffness [N/m] and damping [N s/m]. MuJoCo's
     force-space mode scales the gains by the bodies' inverse weight, which gets the resting sinkage right; it only
@@ -37,8 +39,12 @@ def soft_shapes_like_physx(pattern: str) -> None:
     robots = [i for i, label in enumerate(labels) if "/Robot/" in label]
     if not robots:
         raise RuntimeError("Found no robot shapes.")
-    if not soft:  # a rigid-only ground
-        return
+    if not soft:
+        if required:
+            raise RuntimeError(f"Found no shapes matching {pattern!r}.")
+        return  # a rigid-only ground
+    if NewtonManager._solver is None:  # noqa: SLF001  # before the model is changed: a retry would rescale kd twice
+        raise RuntimeError("The Newton solver does not exist yet.")
     mode = model.mujoco.solref_mode.numpy()
     mode[soft + robots] = SOLREF_MODE_FORCE_SPACE
     model.mujoco.solref_mode.assign(mode)

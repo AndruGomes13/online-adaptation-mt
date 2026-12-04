@@ -4,17 +4,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from oamt.materials.base import FlatCfg, MaterialCfg
+from oamt.materials.boards import BoardsCfg
+from oamt.materials.foam import FoamCfg
+from oamt.materials.gravel import GravelCfg
+from oamt.materials.ice import IceCfg
+from oamt.materials.sand import FIRM_SAND, SAND
+from oamt.materials.seesaw import SeesawCfg
+from oamt.materials.soil import MUD, SNOW
+from oamt.materials.water import WaterCfg
 from oamt.sand.mpm import kinematic_box_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.materials.base import FlatCfg, MaterialCfg
-from oamt.strip.materials.boards import BoardsCfg
-from oamt.strip.materials.foam import FoamCfg
-from oamt.strip.materials.gravel import GravelCfg
-from oamt.strip.materials.ice import IceCfg
-from oamt.strip.materials.sand import FIRM_SAND, SAND
-from oamt.strip.materials.seesaw import SeesawCfg
-from oamt.strip.materials.soil import MUD, SNOW
-from oamt.strip.materials.water import WaterCfg
 
 if TYPE_CHECKING:
     from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
@@ -67,7 +67,7 @@ def walks_on_pit_floor(ground: Ground) -> bool:
 def add_strip(
     env_cfg: LocomotionVelocityRoughEnvCfg, layout: StripLayout, ground: Ground, newton: bool
 ) -> None:
-    """Add the rigid boxes as `env_cfg.scene.ground_<name>`, then the `ground`'s material."""
+    """Add the rigid boxes as `env_cfg.scene.ground_<name>`, then the `ground`'s material in the pit."""
     pit = material(ground)
     if pit.fills_pit and (layout.ramp_length or layout.side_ramp_length):
         raise ValueError(f"{ground} fills a straight-walled pit: set the ramp lengths to 0")
@@ -84,4 +84,4 @@ def add_strip(
                 rot=box.quat_xyzw,
             ),
         )
-    pit.configure(env_cfg, layout, newton)
+    pit.add(env_cfg, layout.pit, newton)

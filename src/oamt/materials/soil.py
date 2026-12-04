@@ -1,8 +1,9 @@
-"""Snow and mud: a Newton height field filling the pit, carved after every env step under each loaded foot.
+"""Snow and mud: a Newton height field filling the patch, carved after every env step under each loaded foot.
 
 A print deepens to the sinkage at which a Bekker pressure p = k z^n carries the foot's load, and never rises again.
 Mud also drags on the feet sunk into it. Newton's collision pipeline (the strip preset's) reads the elevations
-every step and keeps one field per env; MuJoCo Warp's own collision would share one field across worlds.
+every step and keeps one field per env; MuJoCo Warp's own collision shares one field across worlds, so with it
+the soil runs on one env only.
 """
 
 from __future__ import annotations
@@ -16,17 +17,16 @@ import torch
 import warp as wp
 from isaaclab.sensors import ContactSensorCfg
 
-from oamt.strip.materials.base import Material, MaterialCfg, WorldHook, at, over_pit, push
+from oamt.materials.base import Material, MaterialCfg, WorldHook, at, push
+from oamt.materials.patch import Patch
 
 if TYPE_CHECKING:
-    from isaaclab.envs import ManagerBasedEnv
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
     from isaaclab.sensors import ContactSensor
-    from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
     from newton import ModelBuilder
 
-    from oamt.strip.layout import StripLayout
-
-LABEL = "strip_soil"
+LABEL = "material_soil"  # label of the height fields
+SENSOR = "soil_feet"  # the scene's contact sensor on the feet
 
 
 @dataclass(frozen=True)
@@ -45,35 +45,35 @@ class SoilCfg(MaterialCfg):
     foot_bodies: str = ".*FOOT"
     foot_radius: float = 0.03  # [m] spherical feet
 
-    def grid(self, layout: StripLayout) -> tuple[int, int]:
-        return round(layout.pit_width / self.res) + 1, round(layout.pit_length / self.res) + 1
+    def grid(self, patch: Patch) -> tuple[int, int]:
+        return round(patch.width / self.res) + 1, round(patch.length / self.res) + 1
 
-    def configure(
-        self, env_cfg: LocomotionVelocityRoughEnvCfg, layout: StripLayout, newton: bool
-    ) -> None:
-        env_cfg.scene.contact_forces = ContactSensorCfg(
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        sensor = ContactSensorCfg(
             prim_path=f"{{ENV_REGEX_NS}}/Robot/{self.foot_bodies}",
             history_length=env_cfg.decimation,  # the load is averaged over the env step
         )
+        setattr(env_cfg.scene, SENSOR, sensor)
 
-    def world_hook(self, layout: StripLayout) -> WorldHook:
-        """The height field, its base on the pit floor; `SoilField` writes the surface."""
+    def world_hook(self, patch: Patch) -> WorldHook:
+        """The height field, its base on the patch's floor; `SoilField` writes the surface."""
 
         def hook(builder: ModelBuilder, world: int, pos: np.ndarray, quat: np.ndarray) -> None:
             import newton  # noqa: PLC0415
 
-            nrow, ncol = self.grid(layout)
+            nrow, ncol = self.grid(patch)
+            cx, cy = patch.center
             field = newton.Heightfield(
                 data=np.zeros((nrow, ncol), np.float32),
                 nrow=nrow,
                 ncol=ncol,
-                hx=layout.pit_length / 2,
-                hy=layout.pit_width / 2,
+                hx=patch.length / 2,
+                hy=patch.width / 2,
                 min_z=0.0,
-                max_z=layout.pit_depth + self.headroom,
+                max_z=patch.depth + self.headroom,
             )
             builder.add_shape_heightfield(
-                xform=at(pos[0] + layout.pit_length / 2, pos[1], pos[2] - layout.pit_depth),
+                xform=at(pos[0] + cx, pos[1] + cy, pos[2] - patch.depth),
                 heightfield=field,
                 cfg=newton.ModelBuilder.ShapeConfig(mu=self.friction),
                 color=self.color,
@@ -82,8 +82,8 @@ class SoilCfg(MaterialCfg):
 
         return hook
 
-    def start(self, env: ManagerBasedEnv, layout: StripLayout, newton: bool) -> Material:
-        return SoilField(env, layout, self)
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
+        return SoilField(env, patch, self)
 
 
 SNOW = SoilCfg()
@@ -117,7 +117,7 @@ def _carried(z: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
 class SoilField(Material):
     """The soil surface of every env, carved under the feet and written into the height fields."""
 
-    def __init__(self, env: ManagerBasedEnv, layout: StripLayout, cfg: SoilCfg) -> None:
+    def __init__(self, env: ManagerBasedEnv, patch: Patch, cfg: SoilCfg) -> None:
         from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
 
         model = NewtonManager.get_model()
@@ -126,28 +126,35 @@ class SoilField(Material):
         shapes = [i for i, label in enumerate(model.shape_label) if label.endswith(LABEL)]
         if len(shapes) != env.num_envs:
             raise RuntimeError(f"found {len(shapes)} soil height fields for {env.num_envs} envs")
-        self.cfg, self.layout, self.env = cfg, layout, env
-        self.top = layout.pit_depth + cfg.headroom
+        solver = NewtonManager._solver  # noqa: SLF001
+        if getattr(solver, "use_mujoco_contacts", False) and env.num_envs > 1:
+            raise RuntimeError(
+                "MuJoCo Warp's own collision shares env 0's soil with every env: use Newton's collision "
+                "pipeline (use_mujoco_contacts=False) or one env"
+            )
+        self.cfg, self.patch, self.env = cfg, patch, env
+        self.top = patch.depth + cfg.headroom
         self.elevations = wp.to_torch(model.heightfield_elevations)
-        mjw = getattr(NewtonManager._solver, "mjw_model", None)  # noqa: SLF001
+        mjw = getattr(solver, "mjw_model", None)
         self.mj_elevations = None if mjw is None else wp.to_torch(mjw.hfield_data)
-        nrow, ncol = cfg.grid(layout)
+        nrow, ncol = cfg.grid(patch)
         index = model.shape_heightfield_index.numpy()[shapes]
         offsets = torch.as_tensor(model.heightfield_data.numpy()["data_offset"][index])
         self.index = (offsets[:, None] + torch.arange(nrow * ncol)).to(env.device)  # (envs, cells)
         self.robot = env.scene["robot"]
         self.feet, names = self.robot.find_bodies(cfg.foot_bodies)
-        self.sensor = cast("ContactSensor", env.scene["contact_forces"])
+        self.sensor = cast("ContactSensor", env.scene[SENSOR])
         self.sensor_feet, _ = self.sensor.find_bodies(names, preserve_order=True)
-        ys = torch.linspace(-layout.pit_width / 2, layout.pit_width / 2, nrow, device=env.device)
-        xs = torch.linspace(0.0, layout.pit_length, ncol, device=env.device)
+        (x0, y0, _), (x1, y1, _) = patch.bounds
+        ys = torch.linspace(y0, y1, nrow, device=env.device)
+        xs = torch.linspace(x0, x1, ncol, device=env.device)
         self.y, self.x = torch.meshgrid(ys, xs, indexing="ij")
-        self.height = torch.full((env.num_envs, nrow, ncol), layout.pit_depth, device=env.device)
+        self.height = torch.full((env.num_envs, nrow, ncol), patch.depth, device=env.device)
         self.reset()
 
     def reset(self) -> None:
         # a new tensor: once `update` ran under inference mode, `height` cannot be written in place
-        self.height = torch.full_like(self.height, self.layout.pit_depth)
+        self.height = torch.full_like(self.height, self.patch.depth)
         self._write()
         if self.cfg.drag > 0.0:
             push(
@@ -167,16 +174,17 @@ class SoilField(Material):
         )  # plus a cell: the surface is interpolated between nodes
         dx = self.x - feet[..., 0, None, None]
         dy = self.y - feet[..., 1, None, None]
-        inside = (dx**2 + dy**2 < radius[..., None, None] ** 2) & (load[..., None, None] > 0.0)
-        floor = self.layout.pit_depth - sink[..., None, None]
+        # a foot on the ground around the patch carves nothing, even where its print would reach in
+        loaded = (load > 0.0) & self.patch.contains(feet)
+        inside = (dx**2 + dy**2 < radius[..., None, None] ** 2) & loaded[..., None, None]
+        floor = self.patch.depth - sink[..., None, None]
         carved = torch.minimum(self.height, torch.where(inside, floor, torch.inf).amin(dim=1))
         if not torch.equal(carved, self.height):
             self.height = carved
             self._write()
         if cfg.drag > 0.0:
-            depth = (cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink) * over_pit(
-                self.layout, feet
-            )
+            depth = (cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink)
+            depth = depth * self.patch.contains(feet)
             vel = self.robot.data.body_lin_vel_w.torch[:, self.feet]
             push(self.robot, -cfg.drag * depth[..., None] * vel, self.feet)
 

@@ -1,4 +1,4 @@
-"""Gravel: loose stones filling the pit, an Isaac Lab rigid-object collection; ovphysx in practice (see PR #11)."""
+"""Gravel: loose stones filling the patch, an Isaac Lab rigid-object collection; ovphysx in practice (see PR #11)."""
 
 from __future__ import annotations
 
@@ -15,14 +15,12 @@ from isaaclab.assets import RigidObjectCfg, RigidObjectCollectionCfg
 from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
-from oamt.strip.materials.base import Material, MaterialCfg
+from oamt.materials.base import Material, MaterialCfg
+from oamt.materials.patch import Patch
 
 if TYPE_CHECKING:
     from isaaclab.assets import RigidObjectCollection
-    from isaaclab.envs import ManagerBasedEnv
-    from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
-
-    from oamt.strip.layout import StripLayout
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
 
 
 @dataclass(frozen=True)
@@ -34,24 +32,30 @@ class GravelCfg(MaterialCfg):
     friction: float = 0.8
     seed: int = 0
 
-    def configure(
-        self, env_cfg: LocomotionVelocityRoughEnvCfg, layout: StripLayout, newton: bool
-    ) -> None:
-        stones = self.stones(layout, newton)
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        stones = self.stones(patch, newton)
         # Isaac Lab's clone plan and prim queries compile up to four patterns per object; past the 512 that `re`
         # caches, each is recompiled for every object and the build grows as stones^2 (2.6k stones: >15 min)
         re._MAXCACHE = max(re._MAXCACHE, 4 * len(stones))  # ty: ignore[missing-attribute]  # noqa: SLF001
         setattr(env_cfg.scene, "gravel", RigidObjectCollectionCfg(rigid_objects=stones))  # noqa: B010
 
-    def stones(self, layout: StripLayout, newton: bool) -> dict[str, RigidObjectCfg]:
-        """Stones of random size and yaw on a grid, as many layers as fill the pit.
+    def stones(self, patch: Patch, newton: bool) -> dict[str, RigidObjectCfg]:
+        """Stones of random size and yaw on a grid, in as many layers as fit in the patch's depth.
 
-        A cell is wider than a stone's diagonal, so no stone overlaps a neighbour or a wall at any yaw.
+        A cell is wider than a stone's diagonal and a layer at least a stone high, so no stone overlaps a
+        neighbour or a wall at any yaw, and the top layer ends at most at the surface.
         """
         rng = np.random.default_rng(self.seed)
-        cell, layer_height = self.stone * 0.95 * 1.5, self.stone * 1.08
-        nx, ny = int(layout.pit_length / cell), int(layout.pit_width / cell)
-        layers = max(1, round(layout.pit_depth / self.stone))
+        largest = 0.95 * self.stone  # the longest edge a stone draws
+        cell = largest * 1.5
+        nx, ny = int(patch.length / cell), int(patch.width / cell)
+        layers = int(patch.depth / largest)
+        if layers == 0:
+            raise ValueError(
+                f"the patch is {patch.depth} m deep, shallower than a {largest:.3f} m stone"
+            )
+        layer_height = patch.depth / layers
+        (x0, y0, _), _ = patch.bounds
         material = UsdPhysicsRigidBodyMaterialCfg(
             static_friction=self.friction, dynamic_friction=self.friction
         )
@@ -60,9 +64,9 @@ class GravelCfg(MaterialCfg):
             edge = self.stone * rng.uniform(0.8, 0.95)
             size = (edge, edge * rng.uniform(0.8, 1.0), edge * rng.uniform(0.7, 1.0))
             pos = (
-                (i + 0.5) * layout.pit_length / nx,
-                -layout.pit_width / 2 + (j + 0.5) * layout.pit_width / ny,
-                -layout.pit_depth + (layer + 0.5) * layer_height,
+                x0 + (i + 0.5) * patch.length / nx,
+                y0 + (j + 0.5) * patch.width / ny,
+                -patch.depth + (layer + 0.5) * layer_height,
             )
             yaw = rng.uniform(0.0, math.pi)
             spawn = sim_utils.CuboidCfg(
@@ -88,7 +92,7 @@ class GravelCfg(MaterialCfg):
             )
         return stones
 
-    def start(self, env: ManagerBasedEnv, layout: StripLayout, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
         return Gravel(env)
 
 

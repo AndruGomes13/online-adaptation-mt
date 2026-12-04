@@ -1,6 +1,7 @@
 """Strip geometry (boxes tile the strip, ramps meet the floor), the sand lattice mask and the divergence check."""
 
 import math
+from pathlib import Path
 from typing import get_args
 
 import numpy as np
@@ -8,11 +9,14 @@ import pytest
 import torch
 from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
+import oamt.materials
+from oamt.materials.boards import BoardsCfg
+from oamt.materials.gravel import GravelCfg
+from oamt.materials.patch import Patch
+from oamt.materials.sand import MPMSandCfg
+from oamt.materials.soil import SoilCfg, bekker_sinkage, print_radius
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.materials.boards import BoardsCfg
-from oamt.strip.materials.sand import MPMSandCfg
-from oamt.strip.materials.soil import SoilCfg, bekker_sinkage, print_radius
 from oamt.strip.metrics import CrossingTracker
 from oamt.strip.scene import MATERIALS, Ground, walks_on_pit_floor
 
@@ -98,11 +102,11 @@ def test_invalid_layouts_are_rejected(kwargs: dict[str, float]) -> None:
 
 
 def test_sand_spawner_drops_particles_below_the_ramps() -> None:
-    sand = MPMSandCfg(voxel_size=0.05).block(LAYOUT)
-    grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.above_floor)
+    sand = MPMSandCfg(voxel_size=0.05).block(LAYOUT.pit)
+    grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.pit.above_floor)
     assert isinstance(points, MPMPointsCfg)
     positions = np.asarray(points.positions)
-    assert LAYOUT.above_floor(positions).all()
+    assert LAYOUT.pit.above_floor(positions).all()
     # kept fraction of the block = mean sand depth / pit depth
     x, y = np.meshgrid(np.linspace(0.0, 2.0, 401), np.linspace(-0.6, 0.6, 241))
     fraction = -LAYOUT.floor_z(x, y).mean() / LAYOUT.pit_depth
@@ -159,7 +163,7 @@ def test_snow_sinkage_carries_the_load_up_to_the_cap() -> None:
 def test_boards_that_would_swing_through_the_pit_floor_are_rejected() -> None:
     shallow = StripLayout(pit_length=2.0, pit_width=1.0, pit_depth=0.05, ramp_length=0.0)
     with pytest.raises(ValueError, match="swing"):
-        BoardsCfg().world_hook(shallow)
+        BoardsCfg().world_hook(shallow.pit)
 
 
 def test_snow_print_is_the_foot_wide_once_sunk_past_its_radius() -> None:
@@ -176,5 +180,37 @@ def test_every_ground_has_a_material() -> None:
 
 def test_falls_count_from_the_runways_on_materials_that_fill_the_pit() -> None:
     assert walks_on_pit_floor("pit") and walks_on_pit_floor("water")
-    for ground in ("flat", "foam", "gravel", "balance_boards", "snow", "mud"):
+    for ground in ("flat", "foam", "ice", "gravel", "balance_boards", "snow", "mud"):
         assert not walks_on_pit_floor(ground)
+
+
+def test_patch_bounds_and_contains_follow_its_offset() -> None:
+    patch = Patch(length=1.0, width=0.4, depth=0.1, x=2.0, y=-1.0)
+    np.testing.assert_allclose(patch.bounds, ((2.0, -1.2, -0.1), (3.0, -0.8, 0.0)))
+    assert patch.center == pytest.approx((2.5, -1.0))
+    pos = torch.tensor([[2.5, -1.0, 0.0], [1.9, -1.0, 0.0], [2.5, -0.7, 0.0], [2.99, -1.19, 0.3]])
+    assert patch.contains(pos).tolist() == [True, False, False, True]
+    flat = patch.above_floor(np.array([[2.5, -1.0, -0.05], [2.5, -1.0, -0.15]]))
+    assert flat.tolist() == [True, False]
+
+
+@pytest.mark.parametrize("depth", [0.05, 0.085, 0.10, 0.13, 0.25])
+def test_gravel_fills_the_patch_without_sticking_out(depth: float) -> None:
+    patch = Patch(length=1.0, width=0.6, depth=depth, x=0.5, y=0.2)
+    stones = GravelCfg().stones(patch, newton=True).values()
+    assert stones
+    for stone in stones:
+        x, y, z = stone.init_state.pos
+        height = stone.spawn.size[2]
+        assert -depth - 1e-9 <= z - height / 2 and z + height / 2 <= 1e-9
+        assert patch.contains(torch.tensor([x, y, 0.0])).item()
+
+
+def test_gravel_needs_a_patch_deeper_than_a_stone() -> None:
+    with pytest.raises(ValueError, match="shallower"):
+        GravelCfg(stone=0.05).stones(Patch(1.0, 1.0, 0.04), newton=True)
+
+
+def test_materials_do_not_depend_on_the_strip() -> None:
+    for module in Path(oamt.materials.__file__).parent.glob("*.py"):
+        assert "oamt.strip" not in module.read_text(), module.name

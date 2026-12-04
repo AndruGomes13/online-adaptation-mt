@@ -15,6 +15,8 @@ from typing import Literal
 
 import numpy as np
 
+from oamt.materials.patch import Patch
+
 Vec3 = tuple[float, float, float]
 Axis = Literal["x", "y"]
 
@@ -121,14 +123,10 @@ class StripLayout:
         )
         return -self.pit_depth * fraction
 
-    def sand_region(self) -> tuple[Vec3, Vec3]:
-        """Bounding box of the sand; the part under the ramps is cut away by `above_floor`."""
-        half = self.pit_width / 2
-        return (0.0, -half, -self.pit_depth), (self.pit_length, half, 0.0)
-
-    def above_floor(self, points: np.ndarray) -> np.ndarray:
-        """Mask of `points` (N, 3) that lie above the pit floor, i.e. where sand goes."""
-        return points[:, 2] > self.floor_z(points[:, 0], points[:, 1])
+    @property
+    def pit(self) -> Patch:
+        """The pit as the patch its material fills, ramps included."""
+        return Patch(self.pit_length, self.pit_width, self.pit_depth, floor_z=self.floor_z)
 
     def boxes(self, sunken: bool) -> list[Box]:
         """Rigid runways, side walls and pit floor; flush with the runways unless `sunken`, which adds the ramps."""
