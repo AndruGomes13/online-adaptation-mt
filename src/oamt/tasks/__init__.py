@@ -45,7 +45,7 @@ gym.register(
     disable_env_checker=True,
     kwargs={
         "default_agent": "rsl_rl",
-        "env_cfg_entry_point": f"{_RWM}:BenchMixedPretrainEnvCfg",
+        "env_cfg_entry_point": f"{_BENCH}:BenchMixedEnvCfg",
         "rsl_rl_cfg_entry_point": f"{_RWM}:BenchMixedPretrainRunnerCfg",
     },
 )

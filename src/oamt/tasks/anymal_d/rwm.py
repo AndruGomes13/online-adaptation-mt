@@ -94,13 +94,13 @@ IMAGINATION = RslRlMbrlImaginationCfg(
     state_normalizer=RslRlNormalizerCfg(mean=STATE_MEAN, std=STATE_STD),
     action_normalizer=RslRlNormalizerCfg(mean=[0.0] * 12, std=[1.0] * 12),
 )
-FINETUNE_IMAGINATION = replace(
-    IMAGINATION,
+FINETUNE = dict(
     num_envs=8192,
     num_steps_per_env=24,
     max_episode_length=256,
     command_resample_interval_range=[100, 120],
 )
+FINETUNE_IMAGINATION = replace(IMAGINATION, **FINETUNE)
 ALGORITHM = RslRlMbrlPpoAlgorithmCfg(
     value_loss_coef=1.0,
     use_clipped_value_loss=True,
@@ -157,7 +157,6 @@ class AnymalDFlatPPOFinetuneRunnerCfg(AnymalDFlatPPOPretrainRunnerCfg):
     imagination = FINETUNE_IMAGINATION
 
 
-BenchMixedPretrainEnvCfg = BenchMixedEnvCfg
 # The Mixed runners use the flat normalizers too, until Mixed values are measured.
 MIXED_IMAGINATION = IMAGINATION
 
@@ -191,11 +190,4 @@ class BenchMixedFinetuneRunnerCfg(BenchMixedPretrainRunnerCfg):
     run_name = "finetune"
     load_system_dynamics = True
     system_dynamics_warmup_iterations = 500
-    imagination = replace(
-        MIXED_IMAGINATION,
-        num_envs=8192,
-        num_steps_per_env=24,
-        max_episode_length=256,
-        command_resample_interval_range=[100, 120],
-        uncertainty_penalty_weight=-1.0,
-    )
+    imagination = replace(MIXED_IMAGINATION, **FINETUNE, uncertainty_penalty_weight=-1.0)

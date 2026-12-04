@@ -7,28 +7,26 @@ from tensordict import TensorDict
 
 from oamt.rwm.envs.manager_based_mbrl_env import ManagerBasedMBRLEnv
 
-# The keys of `imagination_reward_per_step`: the reward terms imagination can compute.
-IMAGINATION_REWARD_TERMS = frozenset(
-    {
-        "track_lin_vel_xy_exp",
-        "track_ang_vel_z_exp",
-        "lin_vel_z_l2",
-        "ang_vel_xy_l2",
-        "dof_torques_l2",
-        "dof_acc_l2",
-        "action_rate_l2",
-        "feet_air_time",
-        "undesired_contacts",
-        "stand_still",
-        "flat_orientation_l2",
-        "dof_pos_limits",
-    }
+# The reward terms imagination can compute, in the order `imagination_step` computes them.
+IMAGINATION_REWARD_TERMS = (
+    "track_lin_vel_xy_exp",
+    "track_ang_vel_z_exp",
+    "lin_vel_z_l2",
+    "ang_vel_xy_l2",
+    "dof_torques_l2",
+    "dof_acc_l2",
+    "action_rate_l2",
+    "feet_air_time",
+    "undesired_contacts",
+    "stand_still",
+    "flat_orientation_l2",
+    "dof_pos_limits",
 )
 
 
 class ANYmalDManagerBasedMBRLEnv(ManagerBasedMBRLEnv):
     def _init_additional_attributes(self):
-        if missing := set(self.reward_term_names) - IMAGINATION_REWARD_TERMS:
+        if missing := set(self.reward_term_names) - set(IMAGINATION_REWARD_TERMS):
             raise ValueError(f"no imagination reward for the terms {sorted(missing)}")
         self.default_joint_pos = self.scene["robot"].data.default_joint_pos.torch[0]
         self.default_joint_vel = self.scene["robot"].data.default_joint_vel.torch[0]
@@ -187,20 +185,26 @@ class ANYmalDManagerBasedMBRLEnv(ManagerBasedMBRLEnv):
         )
         flat_orientation_l2 = torch.sum(torch.square(projected_gravity[:, :2]), dim=1)
         dof_pos_limits = torch.zeros(self.num_imagination_envs, device=self.device)
-        self.imagination_reward_per_step = {
-            "track_lin_vel_xy_exp": track_lin_vel_xy_exp,
-            "track_ang_vel_z_exp": track_ang_vel_z_exp,
-            "lin_vel_z_l2": lin_vel_z_l2,
-            "ang_vel_xy_l2": ang_vel_xy_l2,
-            "dof_torques_l2": dof_torques_l2,
-            "dof_acc_l2": dof_acc_l2,
-            "action_rate_l2": action_rate_l2,
-            "feet_air_time": feet_air_time,
-            "undesired_contacts": undesired_contacts,
-            "stand_still": stand_still,
-            "flat_orientation_l2": flat_orientation_l2,
-            "dof_pos_limits": dof_pos_limits,
-        }
+        self.imagination_reward_per_step = dict(
+            zip(
+                IMAGINATION_REWARD_TERMS,
+                (
+                    track_lin_vel_xy_exp,
+                    track_ang_vel_z_exp,
+                    lin_vel_z_l2,
+                    ang_vel_xy_l2,
+                    dof_torques_l2,
+                    dof_acc_l2,
+                    action_rate_l2,
+                    feet_air_time,
+                    undesired_contacts,
+                    stand_still,
+                    flat_orientation_l2,
+                    dof_pos_limits,
+                ),
+                strict=True,
+            )
+        )
         last_obs = torch.cat(
             [
                 base_lin_vel,

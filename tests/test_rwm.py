@@ -6,7 +6,6 @@ from tensordict import TensorDict
 
 from oamt.rwm.algorithms.mbpo_ppo import _CombinedStorage
 from oamt.rwm.cfg import RslRlMbrlPpoAlgorithmCfg
-from oamt.rwm.envs.anymal_d_manager_based_mbrl_env import IMAGINATION_REWARD_TERMS
 from oamt.rwm.storage import ReplayBuffer
 from oamt.tasks.anymal_d.bench import BenchMixedPPORunnerCfg
 from oamt.tasks.anymal_d.rwm import (
@@ -99,12 +98,6 @@ def test_replay_windows_stay_in_order_once_the_ring_has_wrapped() -> None:
         assert steps_in_window.min() >= steps - size  # only the newest `size` steps are in the ring
 
 
-def test_imagination_covers_mixed_rewards() -> None:
-    cfg = BenchMixedFinetuneEnvCfg()
-    terms = {name for name, term in vars(cfg.rewards).items() if term is not None}
-    assert terms <= IMAGINATION_REWARD_TERMS, terms - IMAGINATION_REWARD_TERMS
-
-
 def test_mixed_rwm_matches_the_benchmark_policy() -> None:
     pre, bench = BenchMixedPretrainRunnerCfg(), BenchMixedPPORunnerCfg()
     assert pre.actor.hidden_dims == bench.actor.hidden_dims == [512, 256, 128]
@@ -125,7 +118,6 @@ def test_mixed_rwm_matches_the_benchmark_policy() -> None:
 def test_mixed_finetune_covers_every_column() -> None:
     cfg = BenchMixedFinetuneEnvCfg()
     gen = cfg.scene.terrain.terrain_generator
-    assert (
-        cfg.scene.num_envs == gen.num_cols
-    )  # Isaac Lab: column = floor(i / (num_envs / num_cols))
+    # Isaac Lab: column = floor(i / (num_envs / num_cols))
+    assert cfg.scene.num_envs == gen.num_cols
     assert cfg.curriculum.terrain_levels is not None
