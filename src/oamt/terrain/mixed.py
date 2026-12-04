@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import torch
 import trimesh
 from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 from isaaclab.terrains import (
@@ -14,7 +15,7 @@ from isaaclab.terrains import (
 from isaaclab.terrains.trimesh.utils import make_plane
 from isaaclab.utils import configclass
 
-from oamt.terrain.layout import contact_levels
+from oamt.terrain.layout import contact_levels, tile_value
 from oamt.terrain.tiles import spawn_tile, tile_prim_name
 
 COMPLIANT_TILE = "compliant_flat"
@@ -52,6 +53,7 @@ class MixedTerrainImporter(TerrainImporter):
 
     cfg: MixedTerrainImporterCfg
     compliant_tiles: list[tuple[int, int, float]]  # (row, column, stiffness)
+    tile_stiffness: torch.Tensor  # (num_rows, num_cols) [N/m], 0 on the other tiles
 
     def __init__(self, cfg: MixedTerrainImporterCfg) -> None:
         gen = cfg.terrain_generator
@@ -85,6 +87,15 @@ class MixedTerrainImporter(TerrainImporter):
                 damping[level],
             )
             self.terrain_prim_paths.append(prim_path)
+        self.tile_stiffness = torch.zeros(gen.num_rows, gen.num_cols, device=self.device)
+        for i, j, k in self.compliant_tiles:
+            self.tile_stiffness[i, j] = k
+
+    def stiffness_at(self, positions_w: torch.Tensor) -> torch.Tensor:
+        """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...)."""
+        gen = self.cfg.terrain_generator
+        assert gen is not None
+        return tile_value(self.tile_stiffness, positions_w, gen.size)
 
 
 @configclass
