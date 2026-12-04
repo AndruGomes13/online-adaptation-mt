@@ -37,7 +37,8 @@ class SeesawCfg(MaterialCfg):
             import newton  # noqa: PLC0415
 
             x, y = pos[0] + patch.x + half[0] + self.offset, pos[1] + patch.y
-            pivot = at(x, y, pos[2] + self.pivot_height + half[2])
+            z = pos[2] + patch.z
+            pivot = at(x, y, z + self.pivot_height + half[2])
             body = builder.add_link(xform=pivot, label="seesaw")
             builder.add_shape_box(
                 body,
@@ -63,7 +64,7 @@ class SeesawCfg(MaterialCfg):
             builder.add_articulation([joint])
             builder.add_shape_box(  # the fulcrum, for show
                 -1,
-                xform=at(x, y, pos[2] + self.pivot_height / 2),
+                xform=at(x, y, z + self.pivot_height / 2),
                 hx=0.04,
                 hy=half[1],
                 hz=self.pivot_height / 2,

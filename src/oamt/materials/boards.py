@@ -46,7 +46,7 @@ class BoardsCfg(MaterialCfg):
             shape = newton.ModelBuilder.ShapeConfig(density=self.density, mu=1.0)
             for i in range(self.count):
                 x = pos[0] + patch.x + self.gap + length / 2 + i * (length + self.gap)
-                center = at(x, pos[1] + patch.y, pos[2] - half[2])
+                center = at(x, pos[1] + patch.y, pos[2] + patch.z - half[2])
                 body = builder.add_link(xform=center, label=f"board_{i}")
                 builder.add_shape_box(
                     body, hx=half[0], hy=half[1], hz=half[2], cfg=shape, color=(0.86, 0.66, 0.42)

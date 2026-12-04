@@ -38,7 +38,7 @@ class WaterCfg(MaterialCfg):
             depth, (cx, cy) = patch.depth + self.level, patch.center
             builder.add_shape_box(
                 -1,
-                xform=at(pos[0] + cx, pos[1] + cy, pos[2] + self.level - depth / 2),
+                xform=at(pos[0] + cx, pos[1] + cy, pos[2] + patch.z + self.level - depth / 2),
                 hx=patch.length / 2,
                 hy=patch.width / 2,
                 hz=depth / 2,
@@ -66,7 +66,8 @@ class Water(Material):
         cfg, r = self.cfg, self.radius
         pos = self.robot.data.body_com_pos_w.torch - self.env.scene.env_origins[:, None]
         vel = self.robot.data.body_com_lin_vel_w.torch
-        share = ((cfg.level - (pos[..., 2] - r)) / (2.0 * r)).clamp(0.0, 1.0)
+        surface = self.patch.z + cfg.level
+        share = ((surface - (pos[..., 2] - r)) / (2.0 * r)).clamp(0.0, 1.0)
         share = share * self.patch.contains(pos)
         force = -0.5 * cfg.density * cfg.drag_coef * (math.pi * r**2 * share)[..., None]
         force = force * vel.norm(dim=-1, keepdim=True) * vel

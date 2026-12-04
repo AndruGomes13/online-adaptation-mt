@@ -219,3 +219,25 @@ def test_gravel_needs_a_patch_deeper_than_a_stone() -> None:
 def test_materials_do_not_depend_on_the_strip() -> None:
     for module in Path(oamt.materials.__file__).parent.glob("*.py"):
         assert "oamt.strip" not in module.read_text(), module.name
+
+
+def test_a_raised_patch_moves_every_material_with_its_surface() -> None:
+    import newton  # noqa: PLC0415
+
+    patch = Patch(length=1.0, width=0.6, depth=0.3, x=0.5, y=0.2, z=0.3)
+    np.testing.assert_allclose(patch.bounds, ((0.5, -0.1, 0.0), (1.5, 0.5, 0.3)))
+    assert patch.above_floor(np.array([[1.0, 0.2, 0.01], [1.0, 0.2, -0.01]])).tolist() == [
+        True,
+        False,
+    ]
+    for stone in GravelCfg().stones(patch, newton=True).values():
+        assert isinstance(stone.spawn, CuboidCfg)
+        assert stone.init_state.pos[2] - stone.spawn.size[2] / 2 == pytest.approx(0.001)
+    origin, identity = np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0])
+    boards = newton.ModelBuilder()
+    BoardsCfg().world_hook(patch)(boards, 0, origin, identity)
+    top = BoardsCfg.thickness / 2
+    np.testing.assert_allclose([np.asarray(q)[2] for q in boards.body_q], patch.z - top, atol=1e-6)
+    soil = newton.ModelBuilder()
+    SoilCfg().world_hook(patch)(soil, 0, origin, identity)
+    assert np.asarray(soil.shape_transform[0])[2] == pytest.approx(patch.z - patch.depth)

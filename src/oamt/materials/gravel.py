@@ -70,7 +70,7 @@ class GravelCfg(MaterialCfg):
             pos = (
                 x0 + (i + 0.5) * patch.length / nx,
                 y0 + (j + 0.5) * patch.width / ny,
-                -patch.depth + size[2] / 2 + 0.001,  # 1 mm above the floor
+                patch.z - patch.depth + size[2] / 2 + 0.001,  # 1 mm above the floor
             )
             yaw = rng.uniform(0.0, math.pi)
             spawn = sim_utils.CuboidCfg(

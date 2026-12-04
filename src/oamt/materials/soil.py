@@ -73,7 +73,7 @@ class SoilCfg(MaterialCfg):
                 max_z=patch.depth + self.headroom,
             )
             builder.add_shape_heightfield(
-                xform=at(pos[0] + cx, pos[1] + cy, pos[2] - patch.depth),
+                xform=at(pos[0] + cx, pos[1] + cy, pos[2] + patch.z - patch.depth),
                 heightfield=field,
                 cfg=newton.ModelBuilder.ShapeConfig(mu=self.friction),
                 color=self.color,
@@ -183,7 +183,7 @@ class SoilField(Material):
             self.height = carved
             self._write()
         if cfg.drag > 0.0:
-            depth = (cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink)
+            depth = (self.patch.z + cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink)
             depth = depth * self.patch.contains(feet)
             vel = self.robot.data.body_lin_vel_w.torch[:, self.feet]
             push(self.robot, -cfg.drag * depth[..., None] * vel, self.feet)
