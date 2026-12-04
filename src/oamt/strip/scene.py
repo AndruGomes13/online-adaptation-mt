@@ -63,7 +63,8 @@ def pit_z(ground: Ground, layout: StripLayout) -> float | None:
     """The height the robot walks on over the pit, for the fall check; None: the dug floor, ramps included."""
     if ground == "flat" or (layout.elevated and ground == "pit"):
         return 0.0
-    if ground == "pit" or ground_cfg(ground).stands_on_floor:
+    # dug-in sand keeps the pit floor of SUITE_VERSION 2, though the robot walks on the sand
+    if ground in ("pit", "sand", "firm_sand") or ground_cfg(ground).stands_on_floor:
         return 0.0 if layout.elevated else None
     return layout.pit_depth if layout.elevated else 0.0
 

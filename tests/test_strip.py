@@ -185,7 +185,8 @@ def test_every_ground_has_a_material() -> None:
 
 def test_falls_count_from_what_the_robot_walks_on() -> None:
     dug, raised = StripLayout(pit_depth=0.2), StripLayout(pit_depth=0.2, elevated=True)
-    assert pit_z("pit", dug) is None and pit_z("water", dug) is None  # the dug floor
+    for ground in ("pit", "water", "sand", "firm_sand"):
+        assert pit_z(ground, dug) is None  # the dug floor
     for ground in ("flat", "foam", "ice", "gravel", "balance_boards", "snow", "mud", "seesaw"):
         assert pit_z(ground, dug) == 0.0
         assert pit_z(ground, raised) == (0.0 if ground == "flat" else 0.2)
