@@ -29,10 +29,12 @@ def test_mixed_rma_scans_see_compliant_tops() -> None:
         env = cast(ManagerBasedRLEnv, gym.make(TASK, cfg=env_cfg).unwrapped)
         terrain = cast(MixedTerrainImporter, env.scene.terrain)
         assert terrain.terrain_origins is not None
-        tiles = torch.tensor([(r, c) for r, c, _ in terrain.compliant_tiles], device=env.device)
-        rows, cols = tiles[torch.arange(env.num_envs, device=env.device) % len(tiles)].T
+        tiles = torch.tensor(terrain.compliant_tiles, device=env.device)
+        assigned = tiles[torch.arange(env.num_envs, device=env.device) % len(tiles)]
+        rows, cols = assigned[:, :2].long().T
         terrain.terrain_levels[:], terrain.terrain_types[:] = rows, cols
         terrain.env_origins[:] = terrain.terrain_origins[rows, cols]
+        assert torch.equal(terrain.stiffness_at(terrain.env_origins), assigned[:, 2])
         env.reset()
         actions = torch.zeros(env.num_envs, env.action_manager.total_action_dim, device=env.device)
         for _ in range(10):
