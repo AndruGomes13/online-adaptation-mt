@@ -417,7 +417,9 @@ def tile_protocol_cfg(env_cfg, terrain_seed: int, seed: int, device: str) -> Non
     env_cfg.episode_length_s = TILE_DURATION_S + 1.0
     # the generator keeps its curriculum layout; only the level moves stop
     env_cfg.curriculum.terrain_levels = None
-    env_cfg.observations.policy.enable_corruption = False
+    for group in vars(env_cfg.observations).values():
+        if group is not None:
+            group.enable_corruption = False
     material = env_cfg.scene.terrain.physics_material  # shared with the compliant tiles
     material.static_friction = material.dynamic_friction = TILE_FRICTION
     material.friction_combine_mode = "max"

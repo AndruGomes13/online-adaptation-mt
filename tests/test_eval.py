@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from oamt.cli.eval import group_stats, parse_policy
+from oamt.cli.eval import group_stats, parse_policy, tile_protocol_cfg
+from oamt.tasks.anymal_d.rma import BenchMixedRmaAdaptEnvCfg
 
 
 def test_group_stats_count_falls_and_average_upright_errors() -> None:
@@ -31,3 +32,10 @@ def test_parse_policy() -> None:
     for bad in ("m.pt", "a=m.pt", "a=sac:m.pt"):
         with pytest.raises(ValueError):
             parse_policy(bad)
+
+
+def test_tile_protocol_turns_off_noise_on_every_group() -> None:
+    cfg = BenchMixedRmaAdaptEnvCfg()
+    tile_protocol_cfg(cfg, 0, 42, "cpu")
+    noisy = [n for n, g in vars(cfg.observations).items() if getattr(g, "enable_corruption", False)]
+    assert noisy == []
