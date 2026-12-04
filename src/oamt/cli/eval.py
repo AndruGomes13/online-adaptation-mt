@@ -615,7 +615,7 @@ def parse_policy(spec: str) -> tuple[str, str, Path]:
     """`label=kind:path` -> (label, kind, path)."""
     label, sep, rest = spec.partition("=")
     kind, colon, path = rest.partition(":")
-    if not (sep and colon) or kind not in POLICY_KINDS:
+    if not (sep and colon and label and path) or kind not in POLICY_KINDS:
         raise ValueError(
             f"expected label=kind:path with kind in {sorted(POLICY_KINDS)}, got {spec!r}"
         )
@@ -639,6 +639,9 @@ def mixed(
     fall rate and lin tracking error (over robots that did not fall) per group and policy.
     """
     specs = [parse_policy(p) for p in policies]
+    labels = [label for label, _, _ in specs]
+    if not labels or len(set(labels)) != len(labels):
+        raise ValueError(f"expected at least one policy and unique labels, got {labels}")
     env_cfg, env_agent_cfg = resolve_task_config(
         env_task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}"]
     )

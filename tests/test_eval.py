@@ -29,7 +29,7 @@ def test_group_stats_count_falls_and_average_upright_errors() -> None:
 def test_parse_policy() -> None:
     assert parse_policy("rwm=ppo:/l/m.pt") == ("rwm", "ppo", Path("/l/m.pt"))
     assert parse_policy("a=rma-oracle:m.pt")[1] == "rma-oracle"
-    for bad in ("m.pt", "a=m.pt", "a=sac:m.pt"):
+    for bad in ("m.pt", "a=m.pt", "a=sac:m.pt", "=ppo:m.pt", "a=ppo:"):
         with pytest.raises(ValueError):
             parse_policy(bad)
 
