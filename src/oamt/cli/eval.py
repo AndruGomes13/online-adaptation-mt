@@ -406,7 +406,7 @@ TILE_DURATION_S = 5.0
 TILE_FRICTION = 0.6
 
 
-# untyped like resolve_task_config's cfg: Isaac Lab's cfg annotations reject the None and union writes below
+# untyped: Isaac Lab's cfg annotations reject the None/union writes below
 def tile_protocol_cfg(env_cfg, terrain_seed: int, seed: int, device: str) -> None:  # noqa: ANN001
     """One robot per (tile, command) of the Mixed terrain, everything random off, fixed terrain seed."""
     gen = env_cfg.scene.terrain.terrain_generator
@@ -642,16 +642,13 @@ def mixed(
     labels = [label for label, _, _ in specs]
     if not labels or len(set(labels)) != len(labels):
         raise ValueError(f"expected at least one policy and unique labels, got {labels}")
-    env_cfg, env_agent_cfg = resolve_task_config(
+    env_cfg, _ = resolve_task_config(
         env_task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}"]
     )
     tile_protocol_cfg(env_cfg, terrain_seed, seed, device)
     results: dict[str, dict[str, object]] = {}
     with launch_simulation(env_cfg, {"device": device}):
-        env = RslRlVecEnvWrapper(
-            cast(ManagerBasedRLEnv, gym.make(env_task, cfg=env_cfg)),
-            clip_actions=env_agent_cfg.clip_actions,
-        )
+        env = RslRlVecEnvWrapper(cast(ManagerBasedRLEnv, gym.make(env_task, cfg=env_cfg)))
         for label, kind, path in specs:
             _, agent_cfg = resolve_task_config(
                 POLICY_KINDS[kind], "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}"]
@@ -661,6 +658,9 @@ def mixed(
                 handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version()),
             )
             agent_cfg.device = device
+            env.clip_actions = (
+                agent_cfg.clip_actions
+            )  # each policy's own; the wrapper clips in step
             runner = create_rsl_rl_runner(env, agent_cfg)
             # phase 2 needs student and teacher; the others only the actor (RWM saves its dynamics too)
             runner.load(
@@ -693,13 +693,14 @@ def mixed(
         for label, r in results.items()
     }
     groups = sorted(next(iter(stats.values())), key=lambda g: (g == "all", g))
+    w = max(16, *(len(label) + 1 for label in stats))
     lines = [
         f"{physics}; fell / lin err m/s (over robots that did not fall)",
-        f"{'group':>24}" + "".join(f"{label:>16}" for label in stats),
+        f"{'group':>24}" + "".join(f"{label:>{w}}" for label in stats),
     ]
     for g in groups:
         lines.append(
-            f"{g:>24}" + "".join(f"{s[g][0]:>8.2f}{s[g][1]:>8.3f}" for s in stats.values())
+            f"{g:>24}" + "".join(f"{s[g][0]:>{w - 8}.2f}{s[g][1]:>8.3f}" for s in stats.values())
         )
     print("\n".join(lines))  # noqa: T201  # CLI report
 
