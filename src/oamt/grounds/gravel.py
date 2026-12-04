@@ -1,4 +1,4 @@
-"""Gravel: loose stones scattered on the hard floor of a shallow patch, an Isaac Lab rigid-object collection.
+"""Gravel: loose stones scattered on a hard floor in a walled bed, an Isaac Lab rigid-object collection.
 
 The floor carries the robot; the stones roll and slide under the feet. ovphysx in practice (see PR #11).
 """
@@ -9,7 +9,7 @@ import itertools
 import math
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, cast
 
 import isaaclab.sim as sim_utils
 import numpy as np
@@ -18,8 +18,8 @@ from isaaclab.assets import RigidObjectCfg, RigidObjectCollectionCfg
 from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
-from oamt.materials.base import Material, MaterialCfg
-from oamt.materials.patch import Patch
+from oamt.grounds.base import GroundCfg, Runtime, add_container, require_box
+from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
     from isaaclab.assets import RigidObjectCollection
@@ -27,9 +27,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class GravelCfg(MaterialCfg):
-    fills_pit: ClassVar[bool] = True
-
+class GravelCfg(GroundCfg):
     stone: float = 0.05  # [m] nominal edge
     cover: float = 0.5  # share of the grid cells that hold a stone
     density: float = 2500.0
@@ -37,6 +35,8 @@ class GravelCfg(MaterialCfg):
     seed: int = 0
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        require_box(self, patch)
+        add_container(env_cfg, "GravelBed", patch, self.contact_margin)
         stones = self.stones(patch, newton)
         # Isaac Lab's clone plan and prim queries compile up to four patterns per object; past the 512 that `re`
         # caches, each is recompiled for every object and the build grows as stones^2 (2.6k stones: >15 min)
@@ -96,11 +96,11 @@ class GravelCfg(MaterialCfg):
             )
         return stones
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
         return Gravel(env)
 
 
-class Gravel(Material):
+class Gravel(Runtime):
     def __init__(self, env: ManagerBasedEnv) -> None:
         self.env = env
 

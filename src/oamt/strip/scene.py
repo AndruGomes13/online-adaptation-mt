@@ -1,18 +1,18 @@
-"""Add the strip (runways, pit, side walls and the pit's material) to an env config."""
+"""Add the strip (runways, pit, side walls and the pit's ground) to an env config."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from oamt.materials.base import FlatCfg, MaterialCfg
-from oamt.materials.boards import BoardsCfg
-from oamt.materials.foam import FoamCfg
-from oamt.materials.gravel import GravelCfg
-from oamt.materials.ice import IceCfg
-from oamt.materials.sand import FIRM_SAND, SAND
-from oamt.materials.seesaw import SeesawCfg
-from oamt.materials.soil import MUD, SNOW
-from oamt.materials.water import WaterCfg
+from oamt.grounds.base import GroundCfg
+from oamt.grounds.boards import BoardsCfg
+from oamt.grounds.foam import FoamCfg
+from oamt.grounds.gravel import GravelCfg
+from oamt.grounds.ice import IceCfg
+from oamt.grounds.sand import FIRM_SAND, SAND
+from oamt.grounds.seesaw import SeesawCfg
+from oamt.grounds.soil import MUD, SNOW
+from oamt.grounds.water import WaterCfg
 from oamt.sand.mpm import kinematic_box_cfg
 from oamt.strip.layout import StripLayout
 
@@ -33,10 +33,10 @@ Ground = Literal[
     "ice",
     "water",
 ]
-"""The pit flush with the runways (`flat`), sunken and empty (`pit`), or holding a material."""
-MATERIALS: dict[str, MaterialCfg] = {
-    "flat": FlatCfg(),
-    "pit": MaterialCfg(),
+"""No pit (`flat`), an empty pit (`pit`), or a pit holding a ground."""
+GROUNDS: dict[str, GroundCfg] = {
+    "flat": GroundCfg(),
+    "pit": GroundCfg(),
     "sand": SAND,
     "firm_sand": FIRM_SAND,
     "gravel": GravelCfg(),
@@ -50,28 +50,30 @@ MATERIALS: dict[str, MaterialCfg] = {
 }
 
 
-def material(ground: Ground) -> MaterialCfg:
-    return MATERIALS[ground]
+def ground_cfg(ground: Ground) -> GroundCfg:
+    return GROUNDS[ground]
 
 
-def sunken(ground: Ground) -> bool:
-    """Whether the pit floor lies `pit_depth` below the runways."""
-    return not material(ground).flush
+def dug(ground: Ground, layout: StripLayout) -> bool:
+    """Whether the strip digs the pit, rather than leaving the runways' level ground under it."""
+    return ground != "flat" and not layout.elevated
 
 
-def walks_on_pit_floor(ground: Ground) -> bool:
-    """Whether the robot walks on the sunken pit floor, not on the runways' level (falls count from there)."""
-    return sunken(ground) and not material(ground).fills_pit
+def pit_z(ground: Ground, layout: StripLayout) -> float | None:
+    """The height the robot walks on over the pit, for the fall check; None: the dug floor, ramps included."""
+    if ground == "flat" or (layout.elevated and ground == "pit"):
+        return 0.0
+    if ground == "pit" or ground_cfg(ground).stands_on_floor:
+        return 0.0 if layout.elevated else None
+    return layout.pit_depth if layout.elevated else 0.0
 
 
 def add_strip(
     env_cfg: LocomotionVelocityRoughEnvCfg, layout: StripLayout, ground: Ground, newton: bool
 ) -> None:
-    """Add the rigid boxes as `env_cfg.scene.ground_<name>`, then the `ground`'s material in the pit."""
-    pit = material(ground)
-    if pit.fills_pit and (layout.ramp_length or layout.side_ramp_length):
-        raise ValueError(f"{ground} fills a straight-walled pit: set the ramp lengths to 0")
-    for box in layout.boxes(sunken(ground)):
+    """Add the rigid boxes as `env_cfg.scene.ground_<name>`, then the `ground` in the pit."""
+    cfg = ground_cfg(ground)
+    for box in layout.boxes(dug(ground, layout)):
         prim = "Ground" + box.name.title().replace("_", "")
         setattr(
             env_cfg.scene,
@@ -80,8 +82,8 @@ def add_strip(
                 f"{{ENV_REGEX_NS}}/{prim}",
                 box.size,
                 box.center,
-                pit.contact_margin,
+                cfg.contact_margin,
                 rot=box.quat_xyzw,
             ),
         )
-    pit.add(env_cfg, layout.pit, newton)
+    cfg.add(env_cfg, layout.pit, newton)

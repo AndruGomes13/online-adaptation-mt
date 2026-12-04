@@ -39,11 +39,11 @@ from rsl_rl.models import MLPModel  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
-from oamt.materials.base import Material, newton_hook  # noqa: E402
+from oamt.grounds.base import Runtime, newton_hook  # noqa: E402
 from oamt.strip.env import StripVelocityCommand, build_env_cfg  # noqa: E402
 from oamt.strip.layout import StripLayout  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, CrossingTracker, aggregate  # noqa: E402
-from oamt.strip.scene import Ground, material, walks_on_pit_floor  # noqa: E402
+from oamt.strip.scene import Ground, ground_cfg, pit_z  # noqa: E402
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
 
 app = cyclopts.App(help=__doc__)
@@ -192,6 +192,7 @@ def strip(
     side_ramp_length: float = 0.0,
     spawn_gap: float = 1.5,
     finish_margin: float = 0.5,
+    elevated: bool = False,
     speeds: Annotated[tuple[float, ...], cyclopts.Parameter(consume_multiple=True)] = (
         0.25,
         0.5,
@@ -209,6 +210,8 @@ def strip(
     Crossings run in batches of up to `num_envs` parallel envs. With sand, envs share one MPM grid, so a blow-up
     in one grows the grid until the GPU runs out of memory: run sand crossings with `--num-envs 1`. The env is
     `task`'s, including its physics preset (the benchmark tasks use the rough preset's MuJoCo-Warp settings).
+    With `elevated`, the ground stands `pit_depth` high on the runways instead of filling a dug pit; snow, mud and
+    sand then slope up over `ramp_length`.
     """
     layout = StripLayout(
         pit_length=pit_length,
@@ -218,6 +221,7 @@ def strip(
         side_ramp_length=side_ramp_length,
         spawn_gap=spawn_gap,
         finish_margin=finish_margin,
+        elevated=elevated,
     )
     crossing_speeds = [speed for speed in speeds for _ in range(repeats)]
     timeouts = [
@@ -225,8 +229,8 @@ def strip(
     ]
     batch = min(num_envs, len(crossing_speeds))
 
-    newton, ground_material = physics.startswith("newton"), material(ground)
-    if ground_material.newton_only and not newton:
+    newton, pit_ground = physics.startswith("newton"), ground_cfg(ground)
+    if pit_ground.newton_only and not newton:
         raise ValueError(f"the {ground} ground is built by Newton; use a Newton physics preset")
     env_cfg, agent_cfg = build_env_cfg(task, layout, ground, batch, max_time + 5.0, physics)
     agent_cfg = cast(
@@ -236,11 +240,11 @@ def strip(
     env_cfg.sim.device = device
     agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
-        with newton_hook(ground_material.world_hook(layout.pit) if newton else None):
+        with newton_hook(pit_ground.world_hook(layout.pit) if newton else None):
             env = RslRlVecEnvWrapper(
                 ManagerBasedRLEnv(cfg=env_cfg), clip_actions=agent_cfg.clip_actions
             )
-        runtime = ground_material.start(cast(ManagerBasedRLEnv, env.unwrapped), layout.pit, newton)
+        runtime = pit_ground.start(cast(ManagerBasedRLEnv, env.unwrapped), layout.pit, newton)
         runner = create_rsl_rl_runner(env, agent_cfg)
         runner.load(str(checkpoint), map_location=device)
         policy = runner.get_inference_policy(device)
@@ -254,7 +258,7 @@ def strip(
                 env,
                 policy,
                 layout,
-                walks_on_pit_floor(ground),
+                pit_z(ground, layout),
                 chunk_speeds + chunk_speeds[-1:] * pad,
                 chunk_timeouts + chunk_timeouts[-1:] * pad,
                 seed + b,
@@ -275,7 +279,7 @@ def strip(
         "physics": physics,
         "ground": ground,
         "layout": asdict(layout),
-        "material": asdict(ground_material),
+        "ground_cfg": asdict(pit_ground),
         "seed": seed,
         "created": datetime.now().isoformat(timespec="seconds"),
         "aggregate": rows,
@@ -291,11 +295,11 @@ def _run_crossings(
     env: RslRlVecEnvWrapper,
     policy: Callable[[TensorDict], torch.Tensor],
     layout: StripLayout,
-    sunken: bool,
+    walk_z: float | None,
     speeds: list[float],
     timeouts: list[float],
     seed: int,
-    runtime: Material,
+    runtime: Runtime,
 ) -> list[dict[str, object]]:
     """One crossing per env from a full reset of the robot and the material."""
     base = cast(ManagerBasedRLEnv, env.unwrapped)
@@ -308,7 +312,7 @@ def _run_crossings(
         torch.tensor(timeouts, device=base.device),
         base.step_dt,
         mass=float(robot.data.body_mass.torch[0].sum()),
-        sunken=sunken,
+        pit_z=walk_z,
     )
     cast(StripVelocityCommand, base.command_manager.get_term("base_velocity")).set_speeds(speeds)
     base.reset(seed=seed)  # samples the commands with the new speeds

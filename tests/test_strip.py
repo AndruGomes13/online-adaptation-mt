@@ -1,7 +1,8 @@
-"""Strip geometry (boxes tile the strip, ramps meet the floor), the sand lattice mask and the divergence check."""
+"""Strip geometry, the grounds' patches, the sand lattice mask and the divergence check."""
 
 import math
 from pathlib import Path
+from types import SimpleNamespace
 from typing import get_args
 
 import numpy as np
@@ -10,16 +11,19 @@ import torch
 from isaaclab.sim import CuboidCfg
 from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
-import oamt.materials
-from oamt.materials.boards import BoardsCfg
-from oamt.materials.gravel import GravelCfg
-from oamt.materials.patch import Patch
-from oamt.materials.sand import MPMSandCfg
-from oamt.materials.soil import SoilCfg, bekker_sinkage, print_radius
+import oamt.grounds
+from oamt.grounds.base import add_container
+from oamt.grounds.boards import BoardsCfg
+from oamt.grounds.foam import FoamCfg
+from oamt.grounds.gravel import GravelCfg
+from oamt.grounds.patch import Patch
+from oamt.grounds.sand import MPMSandCfg
+from oamt.grounds.soil import SoilCfg, bekker_sinkage, print_radius
+from oamt.grounds.water import WaterCfg
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
 from oamt.strip.metrics import CrossingTracker
-from oamt.strip.scene import MATERIALS, Ground, walks_on_pit_floor
+from oamt.strip.scene import GROUNDS, Ground, pit_z
 
 LAYOUT = StripLayout(
     pit_length=2.0, pit_width=1.2, pit_depth=0.1, ramp_length=0.3, side_ramp_length=0.2
@@ -104,10 +108,10 @@ def test_invalid_layouts_are_rejected(kwargs: dict[str, float]) -> None:
 
 def test_sand_spawner_drops_particles_below_the_ramps() -> None:
     sand = MPMSandCfg(voxel_size=0.05).block(LAYOUT.pit)
-    grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.pit.above_floor)
+    grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.pit.inside)
     assert isinstance(points, MPMPointsCfg)
     positions = np.asarray(points.positions)
-    assert LAYOUT.pit.above_floor(positions).all()
+    assert LAYOUT.pit.inside(positions).all()
     # kept fraction of the block = mean sand depth / pit depth
     x, y = np.meshgrid(np.linspace(0.0, 2.0, 401), np.linspace(-0.6, 0.6, 241))
     fraction = -LAYOUT.floor_z(x, y).mean() / LAYOUT.pit_depth
@@ -142,10 +146,10 @@ def test_fall_height_is_measured_from_the_pit_floor() -> None:
         foot_pos=torch.zeros(2, 4, 3),
         power=torch.zeros(2),
     )
-    tracker = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=True)
+    tracker = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, pit_z=None)
     tracker.update(0.02, standing_on_floor, **kwargs)
     assert tracker.outcome.tolist() == [0, 0]  # upright on the pit floor is not a fall
-    flush = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=False)
+    flush = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, pit_z=0.0)
     flush.update(0.02, standing_on_floor, **kwargs)
     assert flush.outcome.tolist() == [2, 0]  # on a flush pit that height is a fall
 
@@ -176,13 +180,16 @@ def test_snow_print_is_the_foot_wide_once_sunk_past_its_radius() -> None:
 
 
 def test_every_ground_has_a_material() -> None:
-    assert set(get_args(Ground)) == set(MATERIALS)
+    assert set(get_args(Ground)) == set(GROUNDS)
 
 
-def test_falls_count_from_the_runways_on_materials_that_fill_the_pit() -> None:
-    assert walks_on_pit_floor("pit") and walks_on_pit_floor("water")
-    for ground in ("flat", "foam", "ice", "gravel", "balance_boards", "snow", "mud"):
-        assert not walks_on_pit_floor(ground)
+def test_falls_count_from_what_the_robot_walks_on() -> None:
+    dug, raised = StripLayout(pit_depth=0.2), StripLayout(pit_depth=0.2, elevated=True)
+    assert pit_z("pit", dug) is None and pit_z("water", dug) is None  # the dug floor
+    for ground in ("flat", "foam", "ice", "gravel", "balance_boards", "snow", "mud", "seesaw"):
+        assert pit_z(ground, dug) == 0.0
+        assert pit_z(ground, raised) == (0.0 if ground == "flat" else 0.2)
+    assert pit_z("water", raised) == 0.0  # the pool's floor is the runway
 
 
 def test_patch_bounds_and_contains_follow_its_offset() -> None:
@@ -191,7 +198,7 @@ def test_patch_bounds_and_contains_follow_its_offset() -> None:
     assert patch.center == pytest.approx((2.5, -1.0))
     pos = torch.tensor([[2.5, -1.0, 0.0], [1.9, -1.0, 0.0], [2.5, -0.7, 0.0], [2.99, -1.19, 0.3]])
     assert patch.contains(pos).tolist() == [True, False, False, True]
-    flat = patch.above_floor(np.array([[2.5, -1.0, -0.05], [2.5, -1.0, -0.15]]))
+    flat = patch.inside(np.array([[2.5, -1.0, -0.05], [2.5, -1.0, -0.15]]))
     assert flat.tolist() == [True, False]
 
 
@@ -216,8 +223,8 @@ def test_gravel_needs_a_patch_deeper_than_a_stone() -> None:
         GravelCfg(stone=0.05).stones(Patch(1.0, 1.0, 0.04), newton=True)
 
 
-def test_materials_do_not_depend_on_the_strip() -> None:
-    for module in Path(oamt.materials.__file__).parent.glob("*.py"):
+def test_grounds_do_not_depend_on_the_strip() -> None:
+    for module in Path(oamt.grounds.__file__).parent.glob("*.py"):
         assert "oamt.strip" not in module.read_text(), module.name
 
 
@@ -226,7 +233,7 @@ def test_a_raised_patch_moves_every_material_with_its_surface() -> None:
 
     patch = Patch(length=1.0, width=0.6, depth=0.3, x=0.5, y=0.2, z=0.3)
     np.testing.assert_allclose(patch.bounds, ((0.5, -0.1, 0.0), (1.5, 0.5, 0.3)))
-    assert patch.above_floor(np.array([[1.0, 0.2, 0.01], [1.0, 0.2, -0.01]])).tolist() == [
+    assert patch.inside(np.array([[1.0, 0.2, 0.01], [1.0, 0.2, -0.01]])).tolist() == [
         True,
         False,
     ]
@@ -241,3 +248,52 @@ def test_a_raised_patch_moves_every_material_with_its_surface() -> None:
     soil = newton.ModelBuilder()
     SoilCfg().world_hook(patch)(soil, 0, origin, identity)
     assert np.asarray(soil.shape_transform[0])[2] == pytest.approx(patch.z - patch.depth)
+
+
+def test_an_elevated_pit_stands_on_the_runways_with_sloped_edges() -> None:
+    patch = StripLayout(pit_depth=0.2, ramp_length=0.3, elevated=True).pit
+    assert (patch.z, patch.edge, patch.floor_z) == (0.2, 0.3, None)
+    x = torch.tensor([0.0, 0.15, 0.3, 1.0, 1.85])
+    torch.testing.assert_close(
+        patch.surface_z(x, torch.zeros(5)), torch.tensor([0.0, 0.1, 0.2, 0.2, 0.1])
+    )
+    assert StripLayout(ramp_length=0.0).pit.floor_z is None  # straight walls: a flat-floored box
+
+
+def test_grounds_refuse_profiles_they_cannot_follow() -> None:
+    env_cfg = SimpleNamespace(scene=SimpleNamespace(), decimation=4)
+    ramps, pile = LAYOUT.pit, Patch(1.0, 1.0, 0.1, z=0.1, edge=0.2)
+    for ground in (FoamCfg(), GravelCfg(), BoardsCfg(), SoilCfg()):
+        with pytest.raises(ValueError, match="flat floor"):
+            ground.add(env_cfg, ramps, newton=True)
+    for ground in (FoamCfg(), GravelCfg(), WaterCfg()):
+        with pytest.raises(ValueError, match="edges"):
+            ground.add(env_cfg, pile, newton=True)
+    SoilCfg().add(env_cfg, pile, newton=True)
+    WaterCfg().add(env_cfg, ramps, newton=True)
+
+
+def test_a_container_lies_outside_its_patch() -> None:
+    scene = SimpleNamespace()
+    patch = Patch(1.0, 0.6, 0.2, x=0.5, y=0.1, z=0.3)
+    add_container(SimpleNamespace(scene=scene), "Bed", patch, 0.01)
+    (x0, y0, z0), (x1, y1, z1) = patch.bounds
+    parts = vars(scene)
+    assert sorted(parts) == [
+        "Bed_floor",
+        "Bed_wall_x0",
+        "Bed_wall_x1",
+        "Bed_wall_y0",
+        "Bed_wall_y1",
+    ]
+    for box in parts.values():
+        c, s = np.asarray(box.init_state.pos), np.asarray(box.spawn.size) / 2
+        overlap = np.minimum(c + s, (x1, y1, z1)) - np.maximum(c - s, (x0, y0, z0))
+        assert (overlap <= 1e-9).any()  # apart along some axis: no part reaches into the patch
+        assert c[2] + s[2] <= z1 + 1e-9  # no part rises above the surface
+
+
+def test_a_pile_gets_a_floor_but_no_walls() -> None:
+    scene = SimpleNamespace()
+    add_container(SimpleNamespace(scene=scene), "Pile", Patch(1.0, 1.0, 0.1, z=0.1, edge=0.3), 0.01)
+    assert list(vars(scene)) == ["Pile_floor"]

@@ -16,7 +16,7 @@ from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoug
 from isaaclab_tasks.utils import resolve_task_config
 
 from oamt.strip.layout import StripLayout
-from oamt.strip.scene import Ground, add_strip, material
+from oamt.strip.scene import Ground, add_strip, ground_cfg
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedEnv
@@ -70,7 +70,7 @@ def build_env_cfg(
     robot.spawn.make_uninstanceable = True  # so the collision margin reaches every collider
     robot.spawn.collision_props = [
         sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-        NewtonCollisionCfg(contact_margin=material(ground).contact_margin, contact_gap=0.0),
+        NewtonCollisionCfg(contact_margin=ground_cfg(ground).contact_margin, contact_gap=0.0),
     ]
 
     command = env_cfg.commands.base_velocity

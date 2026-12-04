@@ -8,17 +8,25 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
-from oamt.materials.base import HINGE, Hinges, Material, MaterialCfg, WorldHook, at
-from oamt.materials.patch import Patch
+from oamt.grounds.base import (
+    HINGE,
+    GroundCfg,
+    Hinges,
+    Runtime,
+    WorldHook,
+    add_container,
+    at,
+    require_box,
+)
+from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
-    from isaaclab.envs import ManagerBasedEnv
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
     from newton import ModelBuilder
 
 
 @dataclass(frozen=True)
-class BoardsCfg(MaterialCfg):
-    fills_pit: ClassVar[bool] = True
+class BoardsCfg(GroundCfg):
     newton_only: ClassVar[bool] = True
 
     count: int = 4
@@ -28,6 +36,10 @@ class BoardsCfg(MaterialCfg):
     damping: float = 3.0  # [N m s / rad]
     thickness: float = 0.04
     density: float = 600.0
+
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        require_box(self, patch)
+        add_container(env_cfg, "BoardsBed", patch, self.contact_margin)
 
     def world_hook(self, patch: Patch) -> WorldHook:
         """The boards, level and flush with the surface at rest."""
@@ -67,5 +79,5 @@ class BoardsCfg(MaterialCfg):
 
         return hook
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
         return Hinges(env)

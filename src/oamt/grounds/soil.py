@@ -17,8 +17,8 @@ import torch
 import warp as wp
 from isaaclab.sensors import ContactSensorCfg
 
-from oamt.materials.base import Material, MaterialCfg, WorldHook, at, push
-from oamt.materials.patch import Patch
+from oamt.grounds.base import GroundCfg, Runtime, WorldHook, at, push, require_box
+from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
@@ -30,8 +30,9 @@ SENSOR = "soil_feet"  # the scene's contact sensor on the feet
 
 
 @dataclass(frozen=True)
-class SoilCfg(MaterialCfg):
-    fills_pit: ClassVar[bool] = True
+class SoilCfg(GroundCfg):
+    """With a sloped `patch.edge` it can lie on the ground as a pile: a height field has no sides to step into."""
+
     newton_only: ClassVar[bool] = True
 
     k: float = 3.0e5  # [Pa / m^n]
@@ -49,6 +50,7 @@ class SoilCfg(MaterialCfg):
         return round(patch.width / self.res) + 1, round(patch.length / self.res) + 1
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        require_box(self, patch, sloped_edge=True)
         sensor = ContactSensorCfg(
             prim_path=f"{{ENV_REGEX_NS}}/Robot/{self.foot_bodies}",
             history_length=env_cfg.decimation,  # the load is averaged over the env step
@@ -82,7 +84,7 @@ class SoilCfg(MaterialCfg):
 
         return hook
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
         return SoilField(env, patch, self)
 
 
@@ -114,7 +116,7 @@ def _carried(z: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
     return cfg.k * z**cfg.n * math.pi * print_radius(z, cfg) ** 2
 
 
-class SoilField(Material):
+class SoilField(Runtime):
     """The soil surface of every env, carved under the feet and written into the height fields."""
 
     def __init__(self, env: ManagerBasedEnv, patch: Patch, cfg: SoilCfg) -> None:
@@ -149,12 +151,16 @@ class SoilField(Material):
         ys = torch.linspace(y0, y1, nrow, device=env.device)
         xs = torch.linspace(x0, x1, ncol, device=env.device)
         self.y, self.x = torch.meshgrid(ys, xs, indexing="ij")
-        self.height = torch.full((env.num_envs, nrow, ncol), patch.depth, device=env.device)
+        self.base = patch.z - patch.depth  # the height field's base, env frame
+        self.rest = (
+            patch.surface_z(self.x, self.y) - self.base
+        )  # the undisturbed surface over the base
+        self.height = self.rest.expand(env.num_envs, nrow, ncol)
         self.reset()
 
     def reset(self) -> None:
         # a new tensor: once `update` ran under inference mode, `height` cannot be written in place
-        self.height = torch.full_like(self.height, self.patch.depth)
+        self.height = self.rest.expand_as(self.height).clone()
         self._write()
         if self.cfg.drag > 0.0:
             push(
@@ -177,13 +183,17 @@ class SoilField(Material):
         # a foot on the ground around the patch carves nothing, even where its print would reach in
         loaded = (load > 0.0) & self.patch.contains(feet)
         inside = (dx**2 + dy**2 < radius[..., None, None] ** 2) & loaded[..., None, None]
-        floor = self.patch.depth - sink[..., None, None]
-        carved = torch.minimum(self.height, torch.where(inside, floor, torch.inf).amin(dim=1))
+        surface = self.patch.surface_z(feet[..., 0], feet[..., 1])  # undisturbed, under each foot
+        floor = (surface - self.base - sink)[..., None, None]
+        target = (
+            torch.where(inside, floor, torch.inf).amin(dim=1).clamp(min=0.0)
+        )  # not below the base
+        carved = torch.minimum(self.height, target)
         if not torch.equal(carved, self.height):
             self.height = carved
             self._write()
         if cfg.drag > 0.0:
-            depth = (self.patch.z + cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink)
+            depth = (surface + cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink)
             depth = depth * self.patch.contains(feet)
             vel = self.robot.data.body_lin_vel_w.torch[:, self.feet]
             push(self.robot, -cfg.drag * depth[..., None] * vel, self.feet)

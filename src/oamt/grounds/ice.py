@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING
 
 from isaaclab.sim.spawners.materials import (
     RigidBodyMaterialFragment,
@@ -11,8 +11,8 @@ from isaaclab.sim.spawners.materials import (
 )
 from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg
 
-from oamt.materials.base import Material, MaterialCfg, add_slab
-from oamt.materials.patch import Patch
+from oamt.grounds.base import GroundCfg, Runtime, add_slab, require_box
+from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
@@ -22,13 +22,12 @@ LABEL = rf"/{PRIM}/"  # Newton shape labels of the slab
 
 
 @dataclass(frozen=True)
-class IceCfg(MaterialCfg):
-    fills_pit: ClassVar[bool] = True
-
+class IceCfg(GroundCfg):
     friction: float = 0.1
     color: tuple[float, float, float] = (0.78, 0.9, 0.98)
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        require_box(self, patch)
         material: list[RigidBodyMaterialFragment] = [
             UsdPhysicsRigidBodyMaterialCfg(
                 static_friction=self.friction, dynamic_friction=self.friction
@@ -37,9 +36,9 @@ class IceCfg(MaterialCfg):
         ]
         add_slab(env_cfg, PRIM, patch, self.contact_margin, material, self.color)
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
         if newton:  # MuJoCo takes the larger friction unless the slab has priority
             from oamt.terrain.mujoco_contacts import prioritize_shapes  # noqa: PLC0415
 
             prioritize_shapes(LABEL)
-        return Material()
+        return Runtime()

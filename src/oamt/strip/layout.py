@@ -1,8 +1,8 @@
 """Strip-crossing geometry in the env frame: x forward, runway surface at z = 0, pit from x = 0 to `pit_length`.
 
-approach runway | pit (sunken, or filled flush), side walls beyond pit_width | exit runway
+approach runway | pit (dug in, or a ground standing on the runways), side walls beyond pit_width | exit runway
 
-The floor of a sunken pit lies `pit_depth` below the runways; sand fills it flush with them. Over `ramp_length` at
+The floor of a dug pit lies `pit_depth` below the runways; a ground fills it up to them. Over `ramp_length` at
 each end and `side_ramp_length` at each side the floor slopes between the runway level and the pit floor.
 Upstream: robotic_world_model `eval_newton/src/eval_newton/strip/layout.py` (newton-eval, #23).
 """
@@ -15,7 +15,7 @@ from typing import Literal
 
 import numpy as np
 
-from oamt.materials.patch import Patch
+from oamt.grounds.patch import Patch
 
 Vec3 = tuple[float, float, float]
 Axis = Literal["x", "y"]
@@ -76,6 +76,9 @@ class StripLayout:
     finish_margin: float = 0.5  # crossed once the base is this far past the end of the pit
     wall_width: float = 0.4
     base_thickness: float = 0.10
+    elevated: bool = (
+        False  # the pit's ground stands on flat runways, sloping up over ramp_length, not dug in
+    )
 
     def __post_init__(self) -> None:
         for name in (
@@ -125,8 +128,22 @@ class StripLayout:
 
     @property
     def pit(self) -> Patch:
-        """The pit as the patch its material fills, ramps included."""
-        return Patch(self.pit_length, self.pit_width, self.pit_depth, floor_z=self.floor_z)
+        """The patch the pit's ground fills: dug in with the ramps as its floor, or standing on the runways.
+
+        Standing, its surface slopes up over `ramp_length` from the sides, for the grounds that can follow it.
+        """
+        if self.elevated:
+            return Patch(
+                self.pit_length,
+                self.pit_width,
+                self.pit_depth,
+                z=self.pit_depth,
+                edge=self.ramp_length,
+            )
+        ramps = self.ramp_length > 0.0 or self.side_ramp_length > 0.0
+        return Patch(
+            self.pit_length, self.pit_width, self.pit_depth, floor_z=self.floor_z if ramps else None
+        )
 
     def boxes(self, sunken: bool) -> list[Box]:
         """Rigid runways, side walls and pit floor; flush with the runways unless `sunken`, which adds the ramps."""

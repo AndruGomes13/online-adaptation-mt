@@ -1,4 +1,4 @@
-"""A seesaw: a plank as long as the patch on a fulcrum above its flush floor, its -x end down (Newton)."""
+"""A seesaw: a rigid slab filling the patch, a plank as long as it on a fulcrum on top, its -x end down (Newton)."""
 
 from __future__ import annotations
 
@@ -8,17 +8,25 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
-from oamt.materials.base import HINGE, Hinges, Material, MaterialCfg, WorldHook, at
-from oamt.materials.patch import Patch
+from oamt.grounds.base import (
+    HINGE,
+    GroundCfg,
+    Hinges,
+    Runtime,
+    WorldHook,
+    add_slab,
+    at,
+    require_box,
+)
+from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
-    from isaaclab.envs import ManagerBasedEnv
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
     from newton import ModelBuilder
 
 
 @dataclass(frozen=True)
-class SeesawCfg(MaterialCfg):
-    flush: ClassVar[bool] = True
+class SeesawCfg(GroundCfg):
     newton_only: ClassVar[bool] = True
 
     width: float = 1.0
@@ -27,6 +35,10 @@ class SeesawCfg(MaterialCfg):
     offset: float = 0.05  # [m] of the hinge past the middle (+x), so the plank rests -x end down
     damping: float = 20.0  # [N m s / rad]
     density: float = 600.0
+
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        require_box(self, patch)
+        add_slab(env_cfg, "SeesawBase", patch, self.contact_margin)
 
     def world_hook(self, patch: Patch) -> WorldHook:
         """The hinge lies in the plank's mid-plane: below it, the plank would topple away from the ground."""
@@ -74,5 +86,5 @@ class SeesawCfg(MaterialCfg):
 
         return hook
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
         return Hinges(env)

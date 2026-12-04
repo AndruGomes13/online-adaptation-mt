@@ -1,4 +1,8 @@
-"""What every material provides, and the helpers the materials share."""
+"""What every ground provides, and the helpers the grounds share.
+
+A ground fills a `Patch` and builds whatever it needs inside or around it (a floor, walls, a slab), so the user
+only places the patch: dug into the ground with its surface flush, or standing on top of it.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +15,7 @@ import numpy as np
 import torch
 import warp as wp
 
-from oamt.materials.patch import Patch
+from oamt.grounds.patch import Patch
 from oamt.sand.mpm import PARTICLES_PER_AXIS, SandCfg, kinematic_box_cfg
 
 if TYPE_CHECKING:  # the env classes and Newton's builder load USD, which must wait for Kit
@@ -28,7 +32,7 @@ The hooks place shapes by the world position only: the worlds must not be rotate
 HINGE = "material_hinge"  # label suffix of the joints `Hinges` puts back
 
 
-class Material:
+class Runtime:
     """A material in a built env: put back at the start of each batch, updated after every env step."""
 
     def reset(self) -> None:
@@ -43,39 +47,41 @@ class Material:
 
 
 @dataclass(frozen=True)
-class MaterialCfg:
-    """A ground filling a `Patch`; this base one adds nothing, leaving the patch a hole down to its floor.
+class GroundCfg:
+    """A ground filling a `Patch`; this base one adds nothing.
 
-    To put a material into an env: `add` it to the env config, build the env inside `newton_hook(world_hook(...))`
-    on Newton, then `start` it and call the returned `Material`'s `reset` and `update` from the rollout loop.
+    To put a ground into an env: `add` it to the env config, build the env inside `newton_hook(world_hook(...))`
+    on Newton, then `start` it and call the returned `Runtime`'s `reset` and `update` from the rollout loop.
     """
 
-    flush: ClassVar[bool] = False  # lies on a floor at the surface: the patch must not be sunken
-    # fills the patch up to the surface: its sides must be straight walls
-    fills_pit: ClassVar[bool] = False
     newton_only: ClassVar[bool] = False
+    stands_on_floor: ClassVar[bool] = False  # the robot walks on the patch's floor, not its surface
 
     @property
     def contact_margin(self) -> float:
-        """[m] of the colliders around the material and of the robot: one particle spacing of the default sand."""
+        """[m] of the colliders the ground adds and of the robot: one particle spacing of the default sand."""
         return SandCfg.voxel_size / PARTICLES_PER_AXIS
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
-        """Add the material to the env config; call it after every rigid body of the scene is in."""
+        """Add the ground to the env config; call it after every other rigid body of the scene is in."""
 
     def world_hook(self, patch: Patch) -> WorldHook | None:
-        """Adds the material to every Newton world while the env is built (see `newton_hook`)."""
+        """Adds the ground to every Newton world while the env is built (see `newton_hook`)."""
         return None
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
-        return Material()
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
+        return Runtime()
 
 
-@dataclass(frozen=True)
-class FlatCfg(MaterialCfg):
-    """Rigid ground at the surface."""
-
-    flush: ClassVar[bool] = True
+def require_box(
+    ground: GroundCfg, patch: Patch, sloped_floor: bool = False, sloped_edge: bool = False
+) -> None:
+    """Refuse a patch whose floor or surface profile `ground` cannot follow."""
+    name = type(ground).__name__
+    if patch.floor_z is not None and not sloped_floor:
+        raise ValueError(f"{name} needs a flat floor: the patch has a floor profile (ramps)")
+    if patch.edge > 0.0 and not sloped_edge:
+        raise ValueError(f"{name} cannot slope its surface at the edges (patch.edge)")
 
 
 @contextlib.contextmanager
@@ -101,16 +107,15 @@ def push(robot: Articulation, force: torch.Tensor, body_ids: list[int] | None = 
     )
 
 
-def add_slab(
+def _box(
     env_cfg: ManagerBasedEnvCfg,
     prim: str,
-    patch: Patch,
+    lower: tuple[float, float, float],
+    upper: tuple[float, float, float],
     margin: float,
-    material: list[RigidBodyMaterialFragment],
-    color: tuple[float, float, float],
+    material: list[RigidBodyMaterialFragment] | None = None,
+    color: tuple[float, float, float] = (0.45, 0.45, 0.45),
 ) -> None:
-    """A static box filling `patch` up to the surface, as `env_cfg.scene.<prim>`; its Newton labels match `/<prim>/`."""
-    lower, upper = patch.bounds
     size = (upper[0] - lower[0], upper[1] - lower[1], upper[2] - lower[2])
     center = ((lower[0] + upper[0]) / 2, (lower[1] + upper[1]) / 2, (lower[2] + upper[2]) / 2)
     box = kinematic_box_cfg(
@@ -119,7 +124,42 @@ def add_slab(
     setattr(env_cfg.scene, prim, box)
 
 
-class Hinges(Material):
+def add_slab(
+    env_cfg: ManagerBasedEnvCfg,
+    prim: str,
+    patch: Patch,
+    margin: float,
+    material: list[RigidBodyMaterialFragment] | None = None,
+    color: tuple[float, float, float] = (0.45, 0.45, 0.45),
+) -> None:
+    """A static box filling `patch`, as `env_cfg.scene.<prim>`; its Newton labels match `/<prim>/`."""
+    _box(env_cfg, prim, *patch.bounds, margin, material, color)
+
+
+def add_container(
+    env_cfg: ManagerBasedEnvCfg, prim: str, patch: Patch, margin: float, thickness: float = 0.1
+) -> None:
+    """A static floor under `patch` and walls around it up to its surface, as `env_cfg.scene.<prim>_*`.
+
+    All of it lies outside the patch, so where the patch is dug into solid ground it sits inside that ground.
+    A patch whose surface slopes down to its floor at the edges (`patch.edge`) gets the floor only.
+    """
+    (x0, y0, z0), (x1, y1, z1) = patch.bounds
+    t = thickness
+    parts = {
+        "floor": ((x0 - t, y0 - t, z0 - t), (x1 + t, y1 + t, z0)),
+        "wall_x0": ((x0 - t, y0 - t, z0), (x0, y1 + t, z1)),
+        "wall_x1": ((x1, y0 - t, z0), (x1 + t, y1 + t, z1)),
+        "wall_y0": ((x0, y0 - t, z0), (x1, y0, z1)),
+        "wall_y1": ((x0, y1, z0), (x1, y1 + t, z1)),
+    }
+    if patch.edge > 0.0:
+        parts = {"floor": parts["floor"]}
+    for name, (lower, upper) in parts.items():
+        _box(env_cfg, f"{prim}_{name}", lower, upper, margin)
+
+
+class Hinges(Runtime):
     """Puts the hinged boards and seesaws of every env back at their start angle, at rest."""
 
     def __init__(self, env: ManagerBasedEnv) -> None:

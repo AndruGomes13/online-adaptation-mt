@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, ClassVar, cast
 import torch
 from isaaclab.assets import ArticulationCfg, RigidObjectCfg
 
-from oamt.materials.base import Material, MaterialCfg
-from oamt.materials.patch import Patch
+from oamt.grounds.base import GroundCfg, Runtime, add_container, require_box
+from oamt.grounds.patch import Patch
 from oamt.sand.mpm import (
     PARTICLES_PER_AXIS,
     SAND_NAME,
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class MPMSandCfg(MaterialCfg):
+class MPMSandCfg(GroundCfg):
     """Envs share one MPM grid, so a blow-up in one grows the grid until the GPU runs out: run one env."""
 
     newton_only: ClassVar[bool] = True
@@ -36,7 +36,7 @@ class MPMSandCfg(MaterialCfg):
     density: float = SandCfg.density  # [kg/m^3]
 
     def block(self, patch: Patch) -> SandCfg:
-        """The patch's box; `add` drops the particles below a sloped floor."""
+        """The patch's box; `add` keeps the particles between its floor and surface profiles."""
         return SandCfg(*patch.bounds, self.voxel_size, self.friction, self.density)
 
     @property
@@ -44,10 +44,12 @@ class MPMSandCfg(MaterialCfg):
         return self.voxel_size / PARTICLES_PER_AXIS
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+        require_box(self, patch, sloped_floor=True, sloped_edge=True)
+        add_container(env_cfg, "SandBox", patch, self.contact_margin)
         bodies = rigid_bodies(env_cfg.scene)
-        add_sand(env_cfg.scene, env_cfg.sim, self.block(patch), bodies, patch.above_floor)
+        add_sand(env_cfg.scene, env_cfg.sim, self.block(patch), bodies, patch.inside)
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Material:
+    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
         return Sand(env)
 
 
@@ -64,7 +66,7 @@ SAND = MPMSandCfg()
 FIRM_SAND = MPMSandCfg(friction=0.9)
 
 
-class Sand(Material):
+class Sand(Runtime):
     def __init__(self, env: ManagerBasedEnv) -> None:
         self.particles = cast("MPMObjectData", env.scene.deformable_objects[SAND_NAME].data)
 
