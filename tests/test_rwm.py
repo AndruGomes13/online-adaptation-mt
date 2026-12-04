@@ -116,6 +116,7 @@ def test_mixed_rwm_matches_the_benchmark_policy() -> None:
     )
     fine = BenchMixedFinetuneRunnerCfg()
     assert fine.imagination.uncertainty_penalty_weight == -1.0
+    assert fine.imagination.state_normalizer == pre.imagination.state_normalizer
     assert (fine.max_iterations, fine.system_dynamics_warmup_iterations) == (1500, 500)
     assert isinstance(pre.algorithm, RslRlMbrlPpoAlgorithmCfg)
     assert pre.algorithm.system_dynamics_mini_batch_size == 1000

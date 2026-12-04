@@ -85,7 +85,6 @@ SYSTEM_DYNAMICS = RslRlSystemDynamicsCfg(
     },
     freeze_auxiliary=False,
 )
-# The Mixed runners use the flat normalizers too, until Mixed values are measured.
 IMAGINATION = RslRlMbrlImaginationCfg(
     num_envs=0,
     num_steps_per_env=0,
@@ -159,6 +158,8 @@ class AnymalDFlatPPOFinetuneRunnerCfg(AnymalDFlatPPOPretrainRunnerCfg):
 
 
 BenchMixedPretrainEnvCfg = BenchMixedEnvCfg
+# The Mixed runners use the flat normalizers too, until Mixed values are measured.
+MIXED_IMAGINATION = IMAGINATION
 
 
 @configclass
@@ -180,7 +181,7 @@ class BenchMixedPretrainRunnerCfg(BenchMixedPPORunnerCfg, RslRlMbrlOnPolicyRunne
     experiment_name = "anymal_d_bench_mixed_rwm"
     run_name = "pretrain"
     system_dynamics = replace(SYSTEM_DYNAMICS, ensemble_size=5)
-    imagination = IMAGINATION
+    imagination = MIXED_IMAGINATION
     # ensemble 5 at the flat 5000 runs out of memory on a 32 GB GPU
     algorithm = replace(ALGORITHM, system_dynamics_mini_batch_size=1000)
 
@@ -190,4 +191,11 @@ class BenchMixedFinetuneRunnerCfg(BenchMixedPretrainRunnerCfg):
     run_name = "finetune"
     load_system_dynamics = True
     system_dynamics_warmup_iterations = 500
-    imagination = replace(FINETUNE_IMAGINATION, uncertainty_penalty_weight=-1.0)
+    imagination = replace(
+        MIXED_IMAGINATION,
+        num_envs=8192,
+        num_steps_per_env=24,
+        max_episode_length=256,
+        command_resample_interval_range=[100, 120],
+        uncertainty_penalty_weight=-1.0,
+    )
