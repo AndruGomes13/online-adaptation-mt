@@ -1,4 +1,4 @@
-"""RMA on the compliant ground: phase 1 (base policy + env-factor encoder), phase 2 (adaptation module).
+"""RMA on the compliant and Mixed grounds: phase 1 (base policy + env-factor encoder), phase 2 (adaptation module).
 
 Upstream: robotic_world_model `config/anymal_d_ground/` (newton-eval, #25).
 """
