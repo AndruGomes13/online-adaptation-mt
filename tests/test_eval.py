@@ -1,8 +1,10 @@
-"""Simulator-free checks of the Mixed per-tile protocol statistics."""
+"""Simulator-free checks of the Mixed per-tile protocol statistics and the benchmark policy specs."""
+
+from pathlib import Path
 
 import pytest
 
-from oamt.cli.eval import group_stats
+from oamt.cli.eval import group_stats, parse_policy
 
 
 def test_group_stats_count_falls_and_average_upright_errors() -> None:
@@ -21,3 +23,11 @@ def test_group_stats_count_falls_and_average_upright_errors() -> None:
     assert stats["compliant k=5e+03"] == pytest.approx((0.0, 0.4, 0.8))
     assert stats["compliant rigid"] == pytest.approx((0.0, 0.1, 0.2))
     assert stats["all"][0] == pytest.approx(0.25)
+
+
+def test_parse_policy() -> None:
+    assert parse_policy("rwm=ppo:/l/m.pt") == ("rwm", "ppo", Path("/l/m.pt"))
+    assert parse_policy("a=rma-oracle:m.pt")[1] == "rma-oracle"
+    for bad in ("m.pt", "a=m.pt", "a=sac:m.pt"):
+        with pytest.raises(ValueError):
+            parse_policy(bad)

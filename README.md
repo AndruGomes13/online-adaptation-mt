@@ -28,4 +28,11 @@ uv run oamt-calibrate fit assets/sand/newton_g1_mu0.6.json
 # Sim-to-sim: the same Mixed-terrain protocol under each backend, then the comparison
 uv run oamt-eval sim2sim <run>/model_1499.pt logs/sim2sim/mixed --physics ovphysx
 uv run oamt-eval sim2sim <run>/model_1499.pt logs/sim2sim/mixed --physics newton_mjwarp
+# Mixed-terrain benchmark: PPO, RMA (phase 1, phase 2), RWM-U (pretrain, finetune), then all on one per-tile protocol
+uv run oamt-train --task Oamt-Bench-Mixed-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-Rma-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-AnymalD-Pretrain physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-AnymalD-Finetune --checkpoint <pretrain>/model_1499.pt physics=ovphysx
+uv run oamt-eval mixed ppo=ppo:<ppo>/model_1499.pt rma=rma:<phase2>/model_1499.pt rma-oracle=rma-oracle:<phase1>/model_1499.pt rwm=ppo:<finetune>/model_1499.pt --out logs/bench/mixed
 ```

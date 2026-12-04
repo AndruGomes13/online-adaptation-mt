@@ -2,7 +2,8 @@
 
 `strip` walks a policy across a runway -> pit -> runway strip (rigid, empty or sand-filled pit) on Newton and
 reports crossing outcomes; `suite` runs the fixed strip conditions of the benchmark; `sim2sim` runs the same
-Mixed-terrain protocol under one physics backend and compares with the other's results.
+Mixed-terrain protocol under one physics backend and compares with the other's results; `mixed` runs the
+PPO/RMA/RWM benchmark policies through that protocol on one env.
 """
 
 import json
@@ -597,6 +598,104 @@ def _print_sim2sim(a: dict[str, object], b: dict[str, object]) -> None:
     for name in sorted(stats_a.keys() & stats_b.keys(), key=lambda g: (g == "all", g)):
         cells = [f"{x:5.2f}/{y:<5.2f}" for x, y in zip(stats_a[name], stats_b[name], strict=True)]
         lines.append(f"{name:>24} {n[name]:>4}   {cells[0]:>11}   {cells[1]:>11}   {cells[2]:>13}")
+    print("\n".join(lines))  # noqa: T201  # CLI report
+
+
+# policy kind -> task whose runner loads it; `ppo` also loads RWM checkpoints (actor only)
+POLICY_KINDS = {
+    "ppo": "Oamt-Bench-Mixed-AnymalD",
+    "rma": "Oamt-Bench-Mixed-Rma-Adapt-AnymalD",
+    "rma-oracle": "Oamt-Bench-Mixed-Rma-AnymalD",
+}
+
+
+def parse_policy(spec: str) -> tuple[str, str, Path]:
+    """`label=kind:path` -> (label, kind, path)."""
+    label, sep, rest = spec.partition("=")
+    kind, colon, path = rest.partition(":")
+    if not (sep and colon) or kind not in POLICY_KINDS:
+        raise ValueError(
+            f"expected label=kind:path with kind in {sorted(POLICY_KINDS)}, got {spec!r}"
+        )
+    return label, kind, Path(path)
+
+
+@app.command
+def mixed(
+    policies: list[str],
+    *,
+    out: Path,  # keyword: cyclopts would read a trailing positional path as one more policy
+    physics: Literal["ovphysx", "newton_mjwarp"] = "ovphysx",
+    env_task: str = "Oamt-Bench-Mixed-Rma-Adapt-AnymalD",
+    terrain_seed: int = 0,
+    seed: int = 42,
+    device: str = "cuda:0",
+) -> None:
+    """Run every policy (`label=kind:path`, kind in `POLICY_KINDS`) through the Mixed per-tile protocol on one env.
+
+    `env_task`'s env must hold every observation group the policies read. Writes `<out>/<physics>.json` and prints
+    fall rate and lin tracking error (over robots that did not fall) per group and policy.
+    """
+    specs = [parse_policy(p) for p in policies]
+    env_cfg, env_agent_cfg = resolve_task_config(
+        env_task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}"]
+    )
+    tile_protocol_cfg(env_cfg, terrain_seed, seed, device)
+    results: dict[str, dict[str, object]] = {}
+    with launch_simulation(env_cfg, {"device": device}):
+        env = RslRlVecEnvWrapper(
+            cast(ManagerBasedRLEnv, gym.make(env_task, cfg=env_cfg)),
+            clip_actions=env_agent_cfg.clip_actions,
+        )
+        for label, kind, path in specs:
+            _, agent_cfg = resolve_task_config(
+                POLICY_KINDS[kind], "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}"]
+            )
+            agent_cfg = cast(
+                RslRlOnPolicyRunnerCfg,
+                handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version()),
+            )
+            agent_cfg.device = device
+            runner = create_rsl_rl_runner(env, agent_cfg)
+            # phase 2 needs student and teacher; the others only the actor (RWM saves its dynamics too)
+            runner.load(
+                str(path), load_cfg=None if kind == "rma" else {"actor": True}, map_location=device
+            )
+            results[label] = {
+                "kind": kind,
+                "checkpoint": str(path.resolve()),
+                "records": tile_rollout(env, runner.get_inference_policy(device), seed),
+            }
+        env.close()
+
+    result = {
+        "physics": physics,
+        "protocol": {
+            "task": env_task,
+            "commands": TILE_COMMANDS,
+            "duration_s": TILE_DURATION_S,
+            "friction": TILE_FRICTION,
+            "terrain_seed": terrain_seed,
+            "seed": seed,
+        },
+        "policies": results,
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{physics}.json").write_text(json.dumps(result, indent=1))
+
+    stats = {
+        label: group_stats(cast(list[dict[str, object]], r["records"]))
+        for label, r in results.items()
+    }
+    groups = sorted(next(iter(stats.values())), key=lambda g: (g == "all", g))
+    lines = [
+        f"{physics}; fell / lin err m/s (over robots that did not fall)",
+        f"{'group':>24}" + "".join(f"{label:>16}" for label in stats),
+    ]
+    for g in groups:
+        lines.append(
+            f"{g:>24}" + "".join(f"{s[g][0]:>8.2f}{s[g][1]:>8.3f}" for s in stats.values())
+        )
     print("\n".join(lines))  # noqa: T201  # CLI report
 
 
