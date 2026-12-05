@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 
-from oamt.grounds.base import GroundCfg, Runtime, add_slab, on_newton
+from oamt.grounds.base import GroundCfg, Runtime, add_slab, on_newton, require_flat_floor
 from oamt.grounds.patch import Patch
 from oamt.terrain.tiles import tile_material
 
@@ -28,6 +28,7 @@ class FoamCfg(GroundCfg):
     color: tuple[float, float, float] = (0.97, 0.83, 0.55)
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
+        require_flat_floor(self, patch)  # the slab fills the patch
         friction = RigidBodyMaterialBaseCfg(
             static_friction=self.friction, dynamic_friction=self.friction
         )

@@ -13,6 +13,7 @@ import oamt.grounds
 from oamt.grounds.base import GroundCfg, add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
+from oamt.grounds.ice import IceCfg
 from oamt.grounds.patch import Patch
 from oamt.grounds.sand import SAND_PILE
 from oamt.grounds.soil import (
@@ -118,13 +119,12 @@ def test_an_elevated_pit_stands_on_the_runways_and_piles_slope_up_to_it() -> Non
     assert StripLayout(ramp_length=0.0).pit.floor_z is None  # straight walls: a flat-floored box
 
 
-def test_only_grounds_resting_on_the_floor_refuse_ramps() -> None:
+def test_only_water_takes_the_ramps_as_its_floor() -> None:
     env_cfg = SimpleNamespace(scene=SimpleNamespace())
-    for ground in (GravelCfg(), SoilCfg()):
+    for ground in (GravelCfg(), SoilCfg(), FoamCfg(), IceCfg()):
         with pytest.raises(ValueError, match="flat floor"):
             ground.add(env_cfg, LAYOUT.pit)
-    for ground in (FoamCfg(), WaterCfg()):
-        ground.add(env_cfg, LAYOUT.pit)
+    WaterCfg().add(env_cfg, LAYOUT.pit)
 
 
 def test_walls_stand_around_a_raised_patch_and_a_dug_one_has_the_ground() -> None:

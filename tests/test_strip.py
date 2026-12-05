@@ -256,6 +256,8 @@ def test_a_raised_ground_gets_walls_on_the_runways_and_a_pile_must_be_raised() -
     assert rigid("sand_pile", raised) == boxes  # its sides slope down to the runways
     with pytest.raises(ValueError, match="pile"):
         rigid("sand_pile", StripLayout(pit_depth=0.2))
+    with pytest.raises(ValueError, match="elevated"):
+        rigid("flat", raised)
 
 
 def test_every_ground_name_has_a_ground() -> None:
@@ -264,9 +266,9 @@ def test_every_ground_name_has_a_ground() -> None:
 
 def test_falls_count_from_what_the_robot_walks_on() -> None:
     dug, raised = StripLayout(pit_depth=0.2), StripLayout(pit_depth=0.2, elevated=True)
-    for ground in ("pit", "water", "sand", "firm_sand"):
+    for ground in ("pit", "water", "gravel", "sand", "firm_sand"):
         assert pit_z(ground, dug) is None  # the dug floor
-    for ground in ("flat", "foam", "ice", "gravel", "snow", "mud", "memory_foam"):
+    for ground in ("flat", "foam", "ice", "snow", "mud", "memory_foam"):
         assert pit_z(ground, dug) == 0.0
         assert pit_z(ground, raised) == (0.0 if ground == "flat" else 0.2)
-    assert pit_z("water", raised) == 0.0  # the pool's floor is the runway
+    assert pit_z("water", raised) == pit_z("gravel", raised) == 0.0  # their floor is the runway
