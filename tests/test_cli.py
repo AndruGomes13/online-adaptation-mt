@@ -1,5 +1,7 @@
 """The CLIs refuse config overrides that would set an undeclared field."""
 
+from dataclasses import MISSING
+
 import pytest
 from isaaclab.utils import configclass
 
@@ -32,6 +34,9 @@ def test_check_overrides_refuses_undeclared_fields_only() -> None:
             check_overrides(env, agent, [bad])
     env.strip = None  # ty: ignore[invalid-assignment]  # a later override replaced it
     check_overrides(env, agent, ["env.strip.pit_length=3.0", "env.strip=null"])
+    env.strip = MISSING  # ty: ignore[invalid-assignment]  # as a config leaves an unset field
+    with pytest.raises(ValueError, match="unset config"):
+        check_overrides(env, agent, ["env.strip.pit_length=3.0"])
 
 
 def test_a_misspelt_strip_override_is_refused() -> None:

@@ -13,7 +13,7 @@ from rsl_rl.utils import resolve_callable
 
 
 def check_overrides(env_cfg: object, agent_cfg: object, overrides: Sequence[str]) -> None:
-    """Refuse an `env.` or `agent.` override of a field its config does not declare.
+    """Refuse an `env.` or `agent.` override of a field its config does not declare, or of an unset config.
 
     Isaac Lab's resolver sets such a field anyway, so a misspelt or renamed key would change nothing.
     """
@@ -29,6 +29,8 @@ def check_overrides(env_cfg: object, agent_cfg: object, overrides: Sequence[str]
         # a later override may have replaced a parent: then nothing to check
         for name in parents:
             node = node.get(name) if isinstance(node, Mapping) else getattr(node, name, None)
+        if node is dataclasses.MISSING:
+            raise ValueError(f"override {override!r} sets a field of an unset config")
         if dataclasses.is_dataclass(node) and leaf not in {
             f.name for f in dataclasses.fields(node)
         }:
