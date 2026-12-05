@@ -36,7 +36,7 @@ from isaaclab_rl.rsl_rl import (  # noqa: E402
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
-from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
+from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner  # noqa: E402
 from oamt.course.env import PITS  # noqa: E402
 from oamt.strip.env import StripEnvCfg, strip_task  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
@@ -79,6 +79,7 @@ def run(
     env_cfg, agent_cfg = resolve_task_config(
         env_task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}", *overrides]
     )
+    check_overrides(env_cfg, agent_cfg, overrides)
     strip = cast(StripEnvCfg, env_cfg).strip
     crossing_speeds = [speed for speed in speeds for _ in range(repeats)]
     batch = min(num_envs, len(crossing_speeds))
