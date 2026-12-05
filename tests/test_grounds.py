@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+import warp as wp
 from isaaclab.sim import CuboidCfg
 
 import oamt.grounds
@@ -16,15 +17,7 @@ from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.ice import IceCfg
 from oamt.grounds.patch import Patch
 from oamt.grounds.sand import SAND_PILE
-from oamt.grounds.soil import (
-    MEMORY_FOAM,
-    MUD_PILE,
-    SNOW_PILE,
-    SoilCfg,
-    bekker_sinkage,
-    print_radius,
-    settle,
-)
+from oamt.grounds.soil import MEMORY_FOAM, MUD_PILE, SNOW, SNOW_PILE, SoilCfg, carve, rise
 from oamt.grounds.water import WaterCfg
 from oamt.strip.layout import StripLayout
 
@@ -33,23 +26,52 @@ LAYOUT = StripLayout(
 )
 
 
+BED = Patch(length=0.4, width=0.4, depth=0.1)  # the foot stands at its middle, (0.2, 0)
+
+
+def press(
+    cfg: SoilCfg, load: float, heights: np.ndarray | None = None, rise_by: float = 0.0
+) -> np.ndarray:
+    """Heights [m] over the base of a soil bed at rest (or at `heights`) after a step under one foot."""
+    nrow, ncol = cfg.grid(BED)
+    (x0, y0, _), (x1, y1, _) = BED.bounds
+    start = np.full(nrow * ncol, BED.depth) if heights is None else heights.flatten()
+    elevations = wp.array(start / BED.depth, dtype=float, device="cpu")
+    offsets = wp.zeros(1, dtype=wp.int32, device="cpu")
+    rest = wp.ones(nrow * ncol, dtype=float, device="cpu")
+    wp.launch(
+        rise,
+        dim=(1, nrow * ncol),
+        inputs=[elevations, offsets, rest, rise_by / BED.depth],
+        device="cpu",
+    )
+    grid = (x0, y0, (x1 - x0) / (ncol - 1), (y1 - y0) / (nrow - 1), nrow, ncol)
+    feet = wp.array([[wp.vec3(0.2, 0.0, 0.0)]], dtype=wp.vec3, device="cpu")
+    inputs = [
+        wp.array([[load]], dtype=float, device="cpu"),
+        wp.array([[BED.depth]], dtype=float, device="cpu"),
+    ]
+    params = [BED.depth, cfg.k, cfg.n, cfg.foot_radius, cfg.max_sink]
+    wp.launch(
+        carve, dim=(1, 1), inputs=[elevations, offsets, feet, *inputs, *grid, *params], device="cpu"
+    )
+    return elevations.numpy().reshape(nrow, ncol) * BED.depth
+
+
 def test_snow_sinkage_carries_the_load_up_to_the_cap() -> None:
     cfg = SoilCfg(k=3.0e5, n=1.0, max_sink=0.07, foot_radius=0.03)
     r = cfg.foot_radius
-    load = torch.tensor([0.0, 5.0, 50.0, 1.0e5])  # the 50 N sphere sinks past its radius
-    z = bekker_sinkage(load, cfg)
-    area = math.pi * torch.where(z < r, 2 * r * z - z**2, torch.full_like(z, r**2))
-    torch.testing.assert_close((cfg.k * z * area)[:3], load[:3], rtol=1e-4, atol=1e-3)
+    loads = [0.0, 5.0, 50.0, 1.0e5]  # the 50 N sphere sinks past its radius
+    z = np.array([BED.depth - press(cfg, load).min() for load in loads])
+    area = math.pi * np.where(z < r, 2 * r * z - z**2, r**2)
+    np.testing.assert_allclose((cfg.k * z * area)[:3], loads[:3], rtol=1e-4, atol=1e-3)
     assert z[2] > r
     assert z[3] == pytest.approx(cfg.max_sink)
 
 
 def test_snow_print_is_the_foot_wide_once_sunk_past_its_radius() -> None:
-    cfg = SoilCfg(foot_radius=0.03)
-    sink = torch.tensor([0.0, 0.01, 0.03, 0.05, 0.07])
-    radius = print_radius(sink, cfg)
-    assert (radius.diff() >= 0).all()
-    torch.testing.assert_close(radius[2:], torch.full((3,), 0.03))
+    prints = [(press(SNOW, load) < BED.depth).sum() for load in (1.0, 5.0, 50.0, 1.0e5)]
+    assert prints[0] < prints[1] < prints[2] == prints[3]
 
 
 def test_patch_bounds_and_contains_follow_its_offset() -> None:
@@ -154,25 +176,20 @@ def test_piles_stand_on_the_ground(pile: GroundCfg) -> None:
 
 
 def test_snow_keeps_its_prints_and_memory_foam_fills_them_back() -> None:
-    rest, carve = torch.full((3,), 0.1), torch.tensor([0.07, torch.inf, torch.inf])
-    printed = settle(rest, carve, rest, rise=0.0)
-    torch.testing.assert_close(printed, torch.tensor([0.07, 0.1, 0.1]))
-    lifted = torch.full((3,), torch.inf)
-    torch.testing.assert_close(settle(printed, lifted, rest, rise=0.0), printed)  # plastic
-    torch.testing.assert_close(
-        settle(printed, lifted, rest, rise=0.01), torch.tensor([0.08, 0.1, 0.1])
+    printed = press(SNOW, 50.0)
+    sunk = printed < BED.depth
+    np.testing.assert_allclose(press(SNOW, 0.0, printed), printed)  # plastic
+    np.testing.assert_allclose(
+        press(SNOW, 0.0, printed, rise_by=0.01)[sunk], printed[sunk] + 0.01, rtol=1e-6
     )
-    torch.testing.assert_close(
-        settle(printed, lifted, rest, rise=1.0), rest
+    np.testing.assert_allclose(
+        press(SNOW, 0.0, printed, rise_by=1.0), BED.depth
     )  # back at rest, not above
-    deeper = torch.tensor([0.05, torch.inf, torch.inf])
-    torch.testing.assert_close(
-        settle(printed, deeper, rest, rise=0.01)[0], torch.tensor(0.05)
-    )  # sinks at once
+    assert press(SNOW, 100.0, printed, rise_by=0.01).min() < printed.min()  # sinks at once
 
 
 def test_memory_foam_carries_a_standing_anymal_foot_below_its_cap() -> None:
-    z = bekker_sinkage(torch.tensor([150.0]), MEMORY_FOAM).item()
+    z = BED.depth - press(MEMORY_FOAM, 150.0).min()
     assert 0.02 < z < MEMORY_FOAM.max_sink
 
 
