@@ -131,7 +131,8 @@ class CrossingTracker:
             new = (self.outcome == Outcome.NONE) & happened
             self.outcome[new] = outcome
             self.outcome_time[new] = t[new]
-        self.max_x = torch.where(active & ~diverged, torch.maximum(self.max_x, x), self.max_x)
+        # in place, here and below: a tensor made in a rollout's inference mode cannot be reset outside it
+        self.max_x.copy_(torch.where(active & ~diverged, torch.maximum(self.max_x, x), self.max_x))
 
         active &= self.outcome == Outcome.NONE
         vx = lin_vel_b[:, 0]
@@ -145,9 +146,9 @@ class CrossingTracker:
         self.pit_vx += torch.where(on_pit, vx, 0.0)
         self.pit_energy += torch.where(on_pit, power * self.dt, 0.0)
         min_foot_z = torch.where(on_pit, foot_pos[..., 2].min(dim=1).values, math.inf)
-        self.pit_min_foot_z = torch.minimum(self.pit_min_foot_z, min_foot_z)
-        self.pit_x0 = torch.where(on_pit & self.pit_x0.isnan(), x, self.pit_x0)
-        self.pit_x1 = torch.where(on_pit, x, self.pit_x1)
+        self.pit_min_foot_z.copy_(torch.minimum(self.pit_min_foot_z, min_foot_z))
+        self.pit_x0.copy_(torch.where(on_pit & self.pit_x0.isnan(), x, self.pit_x0))
+        self.pit_x1.copy_(torch.where(on_pit, x, self.pit_x1))
 
     def _floor_z(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
         """`StripLayout.floor_z` in torch, zero outside the pit and on a flush pit."""

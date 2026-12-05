@@ -181,3 +181,15 @@ def test_finished_crossings_log_their_outcome_rates_and_metric_means() -> None:
         0.0,
     )
     assert entries["Crossing/pit_progress_m"] == pytest.approx((2.0 + 1.0) / 2)
+
+
+def test_a_crossing_tracked_in_inference_mode_restarts_outside_it() -> None:
+    tracker = _tracker(LAYOUT, sunken=True)
+    with torch.inference_mode():  # the rollout
+        tracker.update(
+            torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
+        )
+    tracker.start(
+        torch.tensor([0, 1]), torch.full((2,), 0.5), torch.full((2,), 30.0)
+    )  # the next batch's reset
+    assert tracker.records()[0]["outcome"] == "none"
