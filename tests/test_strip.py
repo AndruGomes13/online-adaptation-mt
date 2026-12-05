@@ -1,18 +1,18 @@
-"""Strip geometry (boxes tile the strip, ramps meet the floor), the sand lattice mask and the divergence check."""
+"""The strip: its geometry, sand lattice mask, divergence check, crossing tracker and grounds."""
 
-import dataclasses
 import math
-from typing import cast
+from typing import cast, get_args
 
 import numpy as np
 import pytest
 import torch
 from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
+from oamt.grounds.sand import MPMSandCfg
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
 from oamt.strip.metrics import CrossingTracker, episode_log
-from oamt.strip.scene import strip_sand_cfg
+from oamt.strip.scene import GROUNDS, Ground, pit_z
 
 LAYOUT = StripLayout(
     pit_length=2.0, pit_width=1.2, pit_depth=0.1, ramp_length=0.3, side_ramp_length=0.2
@@ -96,11 +96,11 @@ def test_invalid_layouts_are_rejected(kwargs: dict[str, float]) -> None:
 
 
 def test_sand_spawner_drops_particles_below_the_ramps() -> None:
-    sand = dataclasses.replace(strip_sand_cfg(LAYOUT), voxel_size=0.05)
-    grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.above_floor)
+    sand = MPMSandCfg(voxel_size=0.05).block(LAYOUT.pit)
+    grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.pit.inside)
     assert isinstance(points, MPMPointsCfg)
     positions = np.asarray(points.positions)
-    assert LAYOUT.above_floor(positions).all()
+    assert LAYOUT.pit.inside(positions).all()
     # kept fraction of the block = mean sand depth / pit depth
     x, y = np.meshgrid(np.linspace(0.0, 2.0, 401), np.linspace(-0.6, 0.6, 241))
     fraction = -LAYOUT.floor_z(x, y).mean() / LAYOUT.pit_depth
@@ -123,8 +123,8 @@ def test_sand_diverged_flags_fast_and_non_finite_particles_per_env() -> None:
     assert not sand_diverged(pos, vel)[0]
 
 
-def _tracker(layout: StripLayout, sunken: bool, n: int = 2) -> CrossingTracker:
-    tracker = CrossingTracker(layout, n, 0.02, 50.0, sunken=sunken)
+def _tracker(layout: StripLayout, pit_z: float | None, n: int = 2) -> CrossingTracker:
+    tracker = CrossingTracker(layout, n, 0.02, 50.0, pit_z=pit_z)
     tracker.start(torch.arange(n), torch.full((n,), 0.5), torch.full((n,), 30.0))
     return tracker
 
@@ -145,23 +145,23 @@ def test_fall_height_is_measured_from_the_pit_floor() -> None:
     # in the pit, on the runway
     standing_on_floor = _step(torch.tensor([[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]]))
     t = torch.full((2,), 0.02)
-    tracker = _tracker(deep, sunken=True)
+    tracker = _tracker(deep, pit_z=None)
     tracker.update(t, **standing_on_floor)
     assert tracker.outcome.tolist() == [0, 0]  # upright on the pit floor is not a fall
-    flush = _tracker(deep, sunken=False)
+    flush = _tracker(deep, pit_z=0.0)
     flush.update(t, **standing_on_floor)
     assert flush.outcome.tolist() == [2, 0]  # on a flush pit that height is a fall
 
 
 def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
-    tracker = _tracker(LAYOUT, sunken=True)
+    tracker = _tracker(LAYOUT, pit_z=None)
     with torch.inference_mode():  # a rollout; the restart below is a reset outside it
         tracker.update(
             torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
         )
     tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([2.0]))
     restarted, ongoing = tracker.records()
-    fresh = {**_tracker(LAYOUT, sunken=True, n=1).records()[0], "speed": 1.0}
+    fresh = {**_tracker(LAYOUT, pit_z=None, n=1).records()[0], "speed": 1.0}
     assert restarted == pytest.approx(fresh, nan_ok=True)  # every field back to its start
     assert ongoing["pit_progress_m"] == pytest.approx(1.0)  # untouched
     tracker.update(
@@ -172,7 +172,7 @@ def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
 
 
 def test_finished_crossings_log_their_outcome_rates_and_metric_means() -> None:
-    tracker = _tracker(LAYOUT, sunken=True)
+    tracker = _tracker(LAYOUT, pit_z=None)
     tracker.update(
         torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.1]]))
     )
@@ -209,3 +209,17 @@ def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> 
     assert to_dict(flat) == to_dict(
         load_cfg_from_registry("Oamt-Strip-AnymalD", "env_cfg_entry_point")
     )
+
+
+def test_every_ground_name_has_a_ground() -> None:
+    assert set(get_args(Ground)) == set(GROUNDS)
+
+
+def test_falls_count_from_what_the_robot_walks_on() -> None:
+    dug, raised = StripLayout(pit_depth=0.2), StripLayout(pit_depth=0.2, elevated=True)
+    for ground in ("pit", "water", "sand", "firm_sand"):
+        assert pit_z(ground, dug) is None  # the dug floor
+    for ground in ("flat", "foam", "ice", "gravel", "snow", "mud", "memory_foam"):
+        assert pit_z(ground, dug) == 0.0
+        assert pit_z(ground, raised) == (0.0 if ground == "flat" else 0.2)
+    assert pit_z("water", raised) == 0.0  # the pool's floor is the runway

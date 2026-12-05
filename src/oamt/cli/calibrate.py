@@ -54,7 +54,7 @@ def _scene_cfg(sand: SandCfg) -> InteractiveSceneCfg:
         "wall_y1": ((2 * hx, w, d + w), (0.0, hy + w / 2, z)),
     }
     assets: dict[str, RigidObjectCfg] = {
-        name: kinematic_box_cfg(f"{{ENV_REGEX_NS}}/Bed_{name}", size, center, sand)
+        name: kinematic_box_cfg(f"{{ENV_REGEX_NS}}/Bed_{name}", size, center, sand.particle_spacing)
         for name, (size, center) in boxes.items()
     }
     assets["foot"] = RigidObjectCfg(
