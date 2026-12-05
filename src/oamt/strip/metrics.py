@@ -124,7 +124,8 @@ class CrossingTracker:
             (Outcome.DIVERGED, diverged),
             (
                 Outcome.FELL,
-                (gravity_b[:, 2] > FALL_GRAVITY_Z) | (z - self._floor_z(x, y) < FALL_HEIGHT),
+                (gravity_b[:, 2] > FALL_GRAVITY_Z)
+                | (z - floor_z(layout, x, y, self.pit_z, self.pit_edge) < FALL_HEIGHT),
             ),
             (Outcome.VEERED, over_pit & (y.abs() > layout.pit_width / 2)),
             (Outcome.CROSSED, x > layout.finish_x),
@@ -153,23 +154,6 @@ class CrossingTracker:
         self.pit_min_foot_z.copy_(torch.minimum(self.pit_min_foot_z, min_foot_z))
         self.pit_x0.copy_(torch.where(on_pit & self.pit_x0.isnan(), x, self.pit_x0))
         self.pit_x1.copy_(torch.where(on_pit, x, self.pit_x1))
-
-    def _floor_z(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-        """What the robot walks on: `pit_z` or the dug floor inside the pit, zero elsewhere."""
-        layout = self.layout
-
-        def fraction(to_edge: torch.Tensor, ramp: float) -> torch.Tensor:
-            return torch.ones_like(to_edge) if ramp == 0.0 else (to_edge / ramp).clamp(0.0, 1.0)
-
-        to_end = torch.minimum(x, layout.pit_length - x)
-        to_side = layout.pit_width / 2 - y.abs()
-        if self.pit_z is not None:
-            z = self.pit_z * fraction(torch.minimum(to_end, to_side), self.pit_edge)
-        else:
-            z = -layout.pit_depth * torch.minimum(
-                fraction(to_end, layout.ramp_length), fraction(to_side, layout.side_ramp_length)
-            )
-        return torch.where((to_end >= 0.0) & (to_side >= 0.0), z, 0.0)
 
     def records(self, env_ids: torch.Tensor | None = None) -> list[dict[str, object]]:
         """One dict per env of `env_ids` (default all): speed, outcome, outcome time and metrics (NaN if undefined)."""
@@ -201,6 +185,32 @@ class CrossingTracker:
             }
             for i, (speed, outcome) in enumerate(zip(speeds, outcomes, strict=True))
         ]
+
+
+def floor_z(
+    layout: StripLayout,
+    x: torch.Tensor,
+    y: torch.Tensor,
+    pit_z: float | None = None,
+    pit_edge: float = 0.0,
+) -> torch.Tensor:
+    """What the robot walks on at (`x`, `y`) in the pit's frame; zero outside the pit.
+
+    Inside it: `pit_z`, sloped down over `pit_edge`, or with None the dug floor, ramps included.
+    """
+
+    def fraction(to_edge: torch.Tensor, ramp: float) -> torch.Tensor:
+        return torch.ones_like(to_edge) if ramp == 0.0 else (to_edge / ramp).clamp(0.0, 1.0)
+
+    to_end = torch.minimum(x, layout.pit_length - x)
+    to_side = layout.pit_width / 2 - y.abs()
+    if pit_z is not None:
+        z = pit_z * fraction(torch.minimum(to_end, to_side), pit_edge)
+    else:
+        z = -layout.pit_depth * torch.minimum(
+            fraction(to_end, layout.ramp_length), fraction(to_side, layout.side_ramp_length)
+        )
+    return torch.where((to_end >= 0.0) & (to_side >= 0.0), z, 0.0)
 
 
 def _nanmean(values: Iterable[float]) -> float:

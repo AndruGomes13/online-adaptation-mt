@@ -20,7 +20,7 @@ from isaaclab.utils import configclass
 from oamt.grounds.patch import Patch
 from oamt.strip.env import Walk
 from oamt.strip.layout import Box, StripLayout
-from oamt.strip.metrics import FALL_GRAVITY_Z, FALL_HEIGHT
+from oamt.strip.metrics import FALL_GRAVITY_Z, FALL_HEIGHT, floor_z
 from oamt.strip.scene import GROUNDS
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 
@@ -111,15 +111,14 @@ def past_course(env: ManagerBasedRLEnv) -> torch.Tensor:
 def fell(env: ManagerBasedRLEnv) -> torch.Tensor:
     """The strip's fall: tilted past 60 degrees, or the base low over what the robot walks on.
 
-    That is the ground's surface or, in a pit the robot wades through, the pit's floor (its deepest).
+    That is the ground's surface or, in a pit the robot wades through, the pit's floor, ramps included.
     """
     course, robot = cast(CourseEnvCfg, env.cfg).course, env.scene["robot"]
     pos = robot.data.root_pos_w.torch - env.scene.env_origins
     floor = torch.zeros_like(pos[:, 2])
     for i, ground in enumerate(course.grounds):
         if GROUNDS[ground].stands_on_floor:
-            patch = course.patch(i)
-            floor = torch.where(patch.contains(pos), patch.z - patch.depth, floor)
+            floor += floor_z(course.pit(i), pos[:, 0] - course.pit_x(i), pos[:, 1])
     tilted = robot.data.projected_gravity_b.torch[:, 2] > FALL_GRAVITY_Z
     return tilted | (pos[:, 2] - floor < FALL_HEIGHT)
 
