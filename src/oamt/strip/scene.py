@@ -65,6 +65,8 @@ def pit_z(ground: Ground, layout: StripLayout) -> float | None:
 
 def add_strip(env_cfg: ManagerBasedEnvCfg, layout: StripLayout, ground: Ground) -> None:
     """Add the rigid boxes as `env_cfg.scene.ground_<name>`, then the `ground` in the pit."""
+    if layout.elevated and ground in ("flat", "pit"):
+        raise ValueError(f"elevated stands a ground on the runways; {ground!r} is none")
     cfg = GROUNDS[ground]
     # else the runways' level ground lies under the pit
     dug = ground != "flat" and not layout.elevated
