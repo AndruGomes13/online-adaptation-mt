@@ -216,6 +216,27 @@ def test_dug_sand_adds_no_rigid_body_to_the_strip() -> None:  # the scene of SUI
     assert rigid == {f"ground_{box.name}" for box in layout.boxes(sunken=True)}
 
 
+def test_a_raised_ground_gets_walls_on_the_runways_and_a_pile_must_be_raised() -> None:
+    from isaaclab.assets import RigidObjectCfg  # noqa: PLC0415
+
+    from oamt.strip.env import StripEnvCfg  # noqa: PLC0415
+
+    def rigid(ground: Ground, layout: StripLayout) -> set[str]:
+        cfg = StripEnvCfg()
+        cfg.sim.physics = cfg.sim.physics.newton_mjwarp  # ty: ignore[missing-attribute]  # the preset resolved
+        add_strip(cfg, layout, ground)
+        return {name for name, c in vars(cfg.scene).items() if isinstance(c, RigidObjectCfg)}
+
+    raised = StripLayout(pit_depth=0.2, elevated=True)
+    boxes = {f"ground_{box.name}" for box in raised.boxes(sunken=False)}
+    for ground, prim in (("firm_sand", "pit_box"), ("snow", "pit_soil")):
+        walls = {f"{prim}_wall_{side}" for side in ("x0", "x1", "y0", "y1")}
+        assert rigid(ground, raised) == boxes | walls
+    assert rigid("sand_pile", raised) == boxes  # its sides slope down to the runways
+    with pytest.raises(ValueError, match="pile"):
+        rigid("sand_pile", StripLayout(pit_depth=0.2))
+
+
 def test_every_ground_name_has_a_ground() -> None:
     assert set(get_args(Ground)) == set(GROUNDS)
 
