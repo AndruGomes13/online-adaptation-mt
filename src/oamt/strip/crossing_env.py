@@ -4,16 +4,14 @@ from __future__ import annotations
 
 from typing import cast
 
-import isaaclab.sim as sim_utils
 import torch
 from isaaclab.envs import ManagerBasedRLEnv
-from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
 from oamt.grounds.base import immovable_apart, newton_hooks, on_newton
 from oamt.sand.mdp import sand_blew_up
 from oamt.strip.env import StripEnvCfg, StripVelocityCommand
 from oamt.strip.metrics import CrossingTracker, Outcome, episode_log
-from oamt.strip.scene import GROUNDS, add_strip, pit_z
+from oamt.strip.scene import add_strip, ground_cfg, pit_z
 
 
 class StripEnv(ManagerBasedRLEnv):
@@ -26,23 +24,10 @@ class StripEnv(ManagerBasedRLEnv):
     cfg: StripEnvCfg
 
     def __init__(self, cfg: StripEnvCfg, render_mode: str | None = None, **kwargs: object) -> None:
-        strip = cfg.strip
-        if strip.ground not in GROUNDS:
-            raise ValueError(f"unknown ground {strip.ground!r}; one of {', '.join(GROUNDS)}")
-        ground, layout = GROUNDS[strip.ground], strip.layout()
-        newton = on_newton(cfg)
-        if ground.newton_only and not newton:
-            raise ValueError(
-                f"the {strip.ground} ground is built by Newton; use a Newton physics preset"
-            )
-        cfg.scene.env_spacing = layout.total_length + 1.0
+        strip, newton = cfg.strip, on_newton(cfg)
+        ground, layout = ground_cfg(strip.ground, newton), strip.layout()
+        cfg.walk(layout.spawn_x, layout.total_length, ground.contact_margin)
         cfg.episode_length_s = strip.max_time + 5.0  # the crossing ends first (stuck at max_time)
-        robot = cfg.scene.robot
-        robot.init_state.pos = (layout.spawn_x, 0.0, robot.init_state.pos[2])
-        robot.spawn.collision_props = [
-            sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-            NewtonCollisionCfg(contact_margin=ground.contact_margin, contact_gap=0.0),
-        ]
         add_strip(cfg, layout, strip.ground)
         cfg.events.grounds.params = {"grounds": [(ground, layout.pit)]}
         self.tracker = CrossingTracker(
