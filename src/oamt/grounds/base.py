@@ -81,8 +81,8 @@ class GroundsTerm(ManagerTermBase):
 class GroundCfg:
     """A ground filling a `Patch`; this base one adds nothing.
 
-    To put a ground into an env: `add` it to the env config, build the env inside `newton_hooks(world_hook(...))`
-    (on Newton only), and run it with a `GroundsTerm` event.
+    To put a ground into an env: `add` it to the env config, build the env inside
+    `newton_hooks(world_hook(...), immovable_apart)` (on Newton only), and run it with a `GroundsTerm` event.
     """
 
     newton_only: ClassVar[bool] = False
@@ -119,11 +119,11 @@ def require_flat_floor(ground: GroundCfg, patch: Patch) -> None:
 @contextlib.contextmanager
 def newton_hooks(*hooks: WorldHook | None) -> Generator[None]:
     """Register `hooks` (None skipped) while the env is built: the Newton model is assembled then."""
+    from isaaclab_newton.cloner import newton_builder_world_hook  # noqa: PLC0415
+
     with contextlib.ExitStack() as stack:
         for hook in hooks:
             if hook is not None:
-                from isaaclab_newton.cloner import newton_builder_world_hook  # noqa: PLC0415
-
                 stack.enter_context(newton_builder_world_hook(hook))
         yield
 

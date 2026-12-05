@@ -10,7 +10,7 @@ import itertools
 import math
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 import isaaclab.sim as sim_utils
 import numpy as np
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class GravelCfg(GroundCfg):
+    stands_on_floor: ClassVar[bool] = True  # on stones at most one `stone` tall
     stone: float = 0.05  # [m] nominal edge
     cover: float = 0.5  # share of the grid cells that hold a stone
     density: float = 2500.0
