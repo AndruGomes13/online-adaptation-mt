@@ -22,6 +22,7 @@ from oamt.grounds.base import (
     GroundCfg,
     Runtime,
     WorldHook,
+    add_walls,
     at,
     push,
     require_flat_floor,
@@ -39,7 +40,7 @@ SENSOR = "soil_feet"  # the scene's contact sensor on the feet
 
 @dataclass(frozen=True)
 class SoilCfg(GroundCfg):
-    """With an `edge`, it can lie on the ground as a pile: a height field has no sides to step into."""
+    """With an `edge`, it lies on the ground as a pile; without, a patch standing on the ground gets walls."""
 
     newton_only: ClassVar[bool] = True
 
@@ -63,6 +64,8 @@ class SoilCfg(GroundCfg):
         require_flat_floor(self, patch)
         if self.edge > 0.0:
             require_standing(self, patch)
+        else:  # Newton pushes whatever reaches into a height field's side up onto its top
+            add_walls(env_cfg, f"{patch.name}_soil", patch, self.contact_margin)
         sensor = ContactSensorCfg(prim_path=f"{{ENV_REGEX_NS}}/Robot/{self.foot_bodies}")
         setattr(env_cfg.scene, SENSOR, sensor)
 
