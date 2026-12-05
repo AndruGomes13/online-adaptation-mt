@@ -46,7 +46,9 @@ class StripVelocityCommand(UniformVelocityCommand):
     def __init__(self, cfg: StripVelocityCommandCfg, env: ManagerBasedEnv) -> None:
         # cycled over the envs, from the first sampling on
         speeds, n = cfg.speeds, env.num_envs
-        self.speeds = torch.tensor([speeds[i % len(speeds)] for i in range(n)], device=env.device)
+        self.speeds = torch.tensor(
+            [speeds[i % len(speeds)] for i in range(n)], dtype=torch.float, device=env.device
+        )
         super().__init__(cfg, env)
 
     def set_speeds(self, speeds: Sequence[float]) -> None:
