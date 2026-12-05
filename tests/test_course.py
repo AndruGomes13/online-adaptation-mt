@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 import torch
 
-from oamt.course.env import PITS, CourseCfg, CourseEnvCfg, diverged, fell
+from oamt.course.env import CourseCfg, CourseEnvCfg, diverged, fell
+from oamt.strip.layout import PITS
 
 
 def _top(box):  # noqa: ANN001, ANN202
