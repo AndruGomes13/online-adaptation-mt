@@ -14,6 +14,7 @@ import torch
 from isaaclab.assets import RigidObjectCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sim import SimulationCfg
+from isaaclab.sim.spawners.materials import RigidBodyMaterialFragment
 from isaaclab.utils import replace
 from isaaclab_contrib.coupling import CouplerEntryCfg, CouplerProxyCfg, CouplerProxyMappingCfg
 from isaaclab_newton.assets import MPMObjectCfg
@@ -65,12 +66,16 @@ def kinematic_box_cfg(
     prim_path: str,
     size: Vec3,
     center: Vec3,
-    sand: SandCfg,
+    margin: float,
     rot: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0),
+    physics_material: list[RigidBodyMaterialFragment] | None = None,
+    color: tuple[float, float, float] = (0.45, 0.45, 0.45),
 ) -> RigidObjectCfg:
     """A static rigid box that collides with robots and with the sand; `rot` is an (x, y, z, w) quaternion.
 
-    Its contact margin of one particle spacing keeps the particles from leaking through.
+    Without a `physics_material` its friction is 1.0.
+
+    A contact `margin` of one particle spacing keeps sand particles from leaking through.
     """
     return RigidObjectCfg(
         prim_path=prim_path,
@@ -81,14 +86,11 @@ def kinematic_box_cfg(
             ),
             collision_props=[
                 sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-                NewtonCollisionCfg(contact_margin=sand.particle_spacing, contact_gap=0.0),
+                NewtonCollisionCfg(contact_margin=margin, contact_gap=0.0),
             ],
-            physics_material=sim_utils.NewtonMaterialPropertiesCfg(
-                static_friction=1.0, dynamic_friction=1.0
-            ),
-            visual_material=sim_utils.PreviewSurfaceCfg(
-                diffuse_color=(0.45, 0.45, 0.45), roughness=0.5
-            ),
+            physics_material=physics_material
+            or sim_utils.NewtonMaterialPropertiesCfg(static_friction=1.0, dynamic_friction=1.0),
+            visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=color, roughness=0.5),
         ),
         init_state=RigidObjectCfg.InitialStateCfg(pos=center, rot=rot),
     )

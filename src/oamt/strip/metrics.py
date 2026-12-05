@@ -53,10 +53,12 @@ class CrossingTracker:
         timeouts: torch.Tensor,
         dt: float,
         mass: float,
-        sunken: bool = True,
+        pit_z: float | None = None,
     ) -> None:
         self.layout = layout
-        self.sunken = sunken  # the pit floor lies pit_depth below the runways (false: flush)
+        self.pit_z = (
+            pit_z  # the height the robot walks on over the pit; None: the dug floor, ramps included
+        )
         self.speeds = speeds
         self.timeouts = timeouts
         self.dt = dt
@@ -130,10 +132,11 @@ class CrossingTracker:
         self.pit_x1 = torch.where(on_pit, x, self.pit_x1)
 
     def _floor_z(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-        """`StripLayout.floor_z` in torch, zero outside the pit and on a flush pit."""
+        """What the robot walks on: `pit_z` or `StripLayout.floor_z` in torch over the pit, zero elsewhere."""
         layout = self.layout
-        if not self.sunken:
-            return torch.zeros_like(x)
+        if self.pit_z is not None:
+            over_pit = (x >= 0.0) & (x <= layout.pit_length)
+            return torch.where(over_pit, self.pit_z, 0.0)
 
         def fraction(to_edge: torch.Tensor, ramp: float) -> torch.Tensor:
             return torch.ones_like(to_edge) if ramp == 0.0 else (to_edge / ramp).clamp(0.0, 1.0)

@@ -15,14 +15,11 @@ from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
 from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
 from isaaclab_tasks.utils import resolve_task_config
 
-from oamt.sand.mpm import SandCfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.scene import Ground, add_strip
+from oamt.strip.scene import Ground, add_strip, ground_cfg
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedEnv
-
-ROBOT_PRIMS = r"/World/envs/env_.*/Robot"
 
 
 class StripVelocityCommand(UniformVelocityCommand):
@@ -52,7 +49,6 @@ class StripVelocityCommandCfg(UniformVelocityCommandCfg):
 def build_env_cfg(
     task: str,
     layout: StripLayout,
-    sand: SandCfg,
     ground: Ground,
     num_envs: int,
     episode_length_s: float,
@@ -74,7 +70,7 @@ def build_env_cfg(
     robot.spawn.make_uninstanceable = True  # so the collision margin reaches every collider
     robot.spawn.collision_props = [
         sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-        NewtonCollisionCfg(contact_margin=sand.particle_spacing, contact_gap=0.0),
+        NewtonCollisionCfg(contact_margin=ground_cfg(ground).contact_margin, contact_gap=0.0),
     ]
 
     command = env_cfg.commands.base_velocity
@@ -103,5 +99,5 @@ def build_env_cfg(
     env_cfg.curriculum.terrain_levels = None
     env_cfg.episode_length_s = episode_length_s
 
-    add_strip(scene, env_cfg.sim, layout, sand, ground, [ROBOT_PRIMS])
+    add_strip(env_cfg, layout, ground, physics.startswith("newton"))
     return env_cfg, agent_cfg

@@ -1,8 +1,9 @@
 """Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, reward terms.
 
-`strip` walks a policy across a runway -> pit -> runway strip (rigid, empty or sand-filled pit) on Newton and
-reports crossing outcomes; `suite` runs the fixed strip conditions of the benchmark; `sim2sim` runs the same
-Mixed-terrain protocol under one physics backend and compares with the other's results.
+`strip` walks a policy across a runway -> pit -> runway strip (rigid, empty, or filled with sand or another
+material) and reports crossing outcomes; `suite` runs the fixed strip conditions of the benchmark, `materials` the
+fast material strip; `sim2sim` runs the same Mixed-terrain protocol under one physics backend and compares with the
+other's results.
 """
 
 import json
@@ -14,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal, cast
+from typing import Annotated, Literal, cast
 
 import cyclopts
 import torch
@@ -38,15 +39,12 @@ from rsl_rl.models import MLPModel  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
-from oamt.sand.mpm import SandCfg, reset_sand_solver, sand_diverged  # noqa: E402
+from oamt.grounds.base import Runtime, newton_hook  # noqa: E402
 from oamt.strip.env import StripVelocityCommand, build_env_cfg  # noqa: E402
 from oamt.strip.layout import StripLayout  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, CrossingTracker, aggregate  # noqa: E402
-from oamt.strip.scene import Ground, strip_sand_cfg  # noqa: E402
+from oamt.strip.scene import Ground, ground_cfg, pit_z  # noqa: E402
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
-
-if TYPE_CHECKING:  # only named in a cast; keeps the plain eval from loading Newton internals
-    from isaaclab_newton.assets.mpm_object.mpm_object_data import MPMObjectData
 
 app = cyclopts.App(help=__doc__)
 
@@ -194,9 +192,7 @@ def strip(
     side_ramp_length: float = 0.0,
     spawn_gap: float = 1.5,
     finish_margin: float = 0.5,
-    friction: float = SandCfg.friction,
-    density: float = SandCfg.density,
-    voxel_size: float = SandCfg.voxel_size,
+    elevated: bool = False,
     speeds: Annotated[tuple[float, ...], cyclopts.Parameter(consume_multiple=True)] = (
         0.25,
         0.5,
@@ -214,6 +210,8 @@ def strip(
     Crossings run in batches of up to `num_envs` parallel envs. With sand, envs share one MPM grid, so a blow-up
     in one grows the grid until the GPU runs out of memory: run sand crossings with `--num-envs 1`. The env is
     `task`'s, including its physics preset (the benchmark tasks use the rough preset's MuJoCo-Warp settings).
+    With `elevated`, the ground stands `pit_depth` high on the runways instead of filling a dug pit; use a pile
+    (`snow_pile`, `mud_pile`, `sand_pile`) for the grounds with no sides of their own.
     """
     layout = StripLayout(
         pit_length=pit_length,
@@ -223,15 +221,18 @@ def strip(
         side_ramp_length=side_ramp_length,
         spawn_gap=spawn_gap,
         finish_margin=finish_margin,
+        elevated=elevated,
     )
-    sand = strip_sand_cfg(layout, voxel_size=voxel_size, friction=friction, density=density)
     crossing_speeds = [speed for speed in speeds for _ in range(repeats)]
     timeouts = [
         min(3.0 * (layout.finish_x - layout.spawn_x) / speed, max_time) for speed in crossing_speeds
     ]
     batch = min(num_envs, len(crossing_speeds))
 
-    env_cfg, agent_cfg = build_env_cfg(task, layout, sand, ground, batch, max_time + 5.0, physics)
+    newton, pit_ground = physics.startswith("newton"), ground_cfg(ground)
+    if pit_ground.newton_only and not newton:
+        raise ValueError(f"the {ground} ground is built by Newton; use a Newton physics preset")
+    env_cfg, agent_cfg = build_env_cfg(task, layout, ground, batch, max_time + 5.0, physics)
     agent_cfg = cast(
         RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
     )
@@ -239,9 +240,11 @@ def strip(
     env_cfg.sim.device = device
     agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
-        env = RslRlVecEnvWrapper(
-            ManagerBasedRLEnv(cfg=env_cfg), clip_actions=agent_cfg.clip_actions
-        )
+        with newton_hook(pit_ground.world_hook(layout.pit) if newton else None):
+            env = RslRlVecEnvWrapper(
+                ManagerBasedRLEnv(cfg=env_cfg), clip_actions=agent_cfg.clip_actions
+            )
+        runtime = pit_ground.start(cast(ManagerBasedRLEnv, env.unwrapped), layout.pit, newton)
         runner = create_rsl_rl_runner(env, agent_cfg)
         runner.load(str(checkpoint), map_location=device)
         policy = runner.get_inference_policy(device)
@@ -255,10 +258,11 @@ def strip(
                 env,
                 policy,
                 layout,
-                ground != "flat",
+                pit_z(ground, layout),
                 chunk_speeds + chunk_speeds[-1:] * pad,
                 chunk_timeouts + chunk_timeouts[-1:] * pad,
                 seed + b,
+                runtime,
             )
             records += batch_records[: len(chunk_speeds)]
         env.close()
@@ -275,7 +279,7 @@ def strip(
         "physics": physics,
         "ground": ground,
         "layout": asdict(layout),
-        "sand": asdict(sand) if ground == "sand" else None,
+        "ground_cfg": asdict(pit_ground),
         "seed": seed,
         "created": datetime.now().isoformat(timespec="seconds"),
         "aggregate": rows,
@@ -291,16 +295,15 @@ def _run_crossings(
     env: RslRlVecEnvWrapper,
     policy: Callable[[TensorDict], torch.Tensor],
     layout: StripLayout,
-    sunken: bool,
+    walk_z: float | None,
     speeds: list[float],
     timeouts: list[float],
     seed: int,
+    runtime: Runtime,
 ) -> list[dict[str, object]]:
-    """One crossing per env from a full reset."""
+    """One crossing per env from a full reset of the robot and the material."""
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
-    sand = base.scene.deformable_objects.get("sand")
-    particles = cast("MPMObjectData", sand.data) if sand is not None else None
     feet, _ = robot.find_bodies(".*FOOT")
     origins = base.scene.env_origins
     tracker = CrossingTracker(
@@ -309,17 +312,17 @@ def _run_crossings(
         torch.tensor(timeouts, device=base.device),
         base.step_dt,
         mass=float(robot.data.body_mass.torch[0].sum()),
-        sunken=sunken,
+        pit_z=walk_z,
     )
     cast(StripVelocityCommand, base.command_manager.get_term("base_velocity")).set_speeds(speeds)
     base.reset(seed=seed)  # samples the commands with the new speeds
+    runtime.reset()
     obs = env.get_observations()
-    if sand is not None:
-        reset_sand_solver()
     steps = math.ceil(max(timeouts) / base.step_dt) + 1
     with torch.inference_mode():
         for step in range(1, steps + 1):
             obs, *_ = env.step(policy(obs))
+            runtime.update()
             data = robot.data
             tracker.update(
                 step * base.step_dt,
@@ -328,9 +331,7 @@ def _run_crossings(
                 data.projected_gravity_b.torch,
                 data.body_pos_w.torch[:, feet] - origins[:, None],
                 (data.applied_torque.torch * data.joint_vel.torch).abs().sum(dim=1),
-                None
-                if particles is None
-                else sand_diverged(particles.particle_pos_w.torch, particles.particle_vel_w.torch),
+                runtime.diverged(),
             )
             if tracker.done:
                 break
@@ -344,15 +345,42 @@ SUITE_VERSION = 2
 # conditions only together with SUITE_VERSION so results stay comparable across methods.
 SUITE_COMMON = [
     "--pit-length", "2.0", "--pit-width", "1.2", "--ramp-length", "0.3", "--side-ramp-length", "0.0",
-    "--density", "1600", "--voxel-size", "0.02", "--speeds", "0.25", "0.5", "0.75", "1.0",
+    "--speeds", "0.25", "0.5", "0.75", "1.0",
     "--spawn-gap", "1.5", "--finish-margin", "0.5", "--physics", "newton_mjwarp",
     "--repeats", "4", "--max-time", "30", "--seed", "42",
 ]  # fmt: skip
 SUITE = {
-    "flat": ["--ground", "flat", "--num-envs", "16", "--pit-depth", "0.10", "--friction", "0.6"],
+    "flat": ["--ground", "flat", "--num-envs", "16", "--pit-depth", "0.10"],
     # one sand condition keeps a run near an hour (a sand crossing takes up to ~5 min): deep, firm sand
-    "firm_20cm": ["--ground", "sand", "--num-envs", "1", "--pit-depth", "0.20", "--friction", "0.9"],
+    "firm_20cm": ["--ground", "firm_sand", "--num-envs", "1", "--pit-depth", "0.20"],
 }  # fmt: skip
+
+
+# The material strip: fast grounds (no MPM) in a 2 m x 2 m pit, straight-walled except for the water's ramps.
+MATERIALS_VERSION = 1
+MATERIALS_COMMON = [
+    "--pit-length", "2.0", "--pit-width", "2.0", "--side-ramp-length", "0.0",
+    "--speeds", "0.25", "0.5", "0.75", "1.0", "--spawn-gap", "1.5", "--finish-margin", "0.5",
+    "--repeats", "4", "--max-time", "30", "--seed", "42", "--num-envs", "16",
+]  # fmt: skip
+
+
+def _condition(
+    ground: Ground, depth: float, physics: str = "newton_mjwarp", ramp: float = 0.0
+) -> list[str]:
+    return ["--ground", ground, "--pit-depth", str(depth), "--physics", physics, "--ramp-length", str(ramp)]  # fmt: skip
+
+
+MATERIAL_SUITE = {
+    "flat": _condition("flat", 0.10),
+    "gravel": _condition("gravel", 0.05, physics="ovphysx"),  # a stone deep
+    "foam": _condition("foam", 0.10),
+    "memory_foam": _condition("memory_foam", 0.10),
+    "ice": _condition("ice", 0.10),
+    "water": _condition("water", 0.20, ramp=0.6),
+    "snow": _condition("snow", 0.25),
+    "mud": _condition("mud", 0.15),
+}
 
 
 @app.command
@@ -368,9 +396,30 @@ def suite(
     Each condition runs `strip` in its own process (one simulation per process); a condition whose result file
     exists is skipped, so a re-run resumes after a crash.
     """
-    out_dir = out_root / f"v{SUITE_VERSION}" / label
+    _run_suite(checkpoint, task, out_root / f"v{SUITE_VERSION}" / label, SUITE_COMMON, SUITE)
+
+
+@app.command
+def materials(
+    checkpoint: Path,
+    label: str,
+    *,
+    task: str = STRIP_TASK,
+    out_root: Path = Path("logs/material_suite"),
+) -> None:
+    """Run `checkpoint` across every material of the strip into `<out_root>/v<MATERIALS_VERSION>/<label>/`.
+
+    Like `suite`, one process per material, resumable.
+    """
+    out_dir = out_root / f"v{MATERIALS_VERSION}" / label
+    _run_suite(checkpoint, task, out_dir, MATERIALS_COMMON, MATERIAL_SUITE)
+
+
+def _run_suite(
+    checkpoint: Path, task: str, out_dir: Path, common: list[str], conditions: dict[str, list[str]]
+) -> None:
     summary = {}
-    for condition, args in SUITE.items():
+    for condition, args in conditions.items():
         out = out_dir / f"{condition}.json"
         if not out.exists():
             cmd = [
@@ -383,7 +432,7 @@ def suite(
                 "--task",
                 task,
             ]
-            subprocess.run([*cmd, *SUITE_COMMON, *args], check=True)
+            subprocess.run([*cmd, *common, *args], check=True)
         rows = json.loads(out.read_text())["aggregate"]
         summary[condition] = {
             k: sum(r[k] for r in rows) / len(rows) for k in ("crossed_rate", "fell_rate")
@@ -391,7 +440,7 @@ def suite(
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     for condition, rates in summary.items():
         line = (
-            f"{condition:>12}  crossed {rates['crossed_rate']:.2f}  fell {rates['fell_rate']:.2f}"
+            f"{condition:>14}  crossed {rates['crossed_rate']:.2f}  fell {rates['fell_rate']:.2f}"
         )
         print(line)  # noqa: T201  # CLI report
 
