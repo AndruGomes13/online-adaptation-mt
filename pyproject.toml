@@ -22,6 +22,7 @@ dependencies = [
 oamt-calibrate = "oamt.cli.calibrate:app"
 oamt-eval = "oamt.cli.eval:app"
 oamt-play = "oamt.cli.play:main"
+oamt-strip = "oamt.cli.strip:app"
 oamt-train = "oamt.cli.train:main"
 
 [dependency-groups]

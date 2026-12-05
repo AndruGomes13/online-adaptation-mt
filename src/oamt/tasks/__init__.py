@@ -59,3 +59,14 @@ for _module, _variant, _runner in [
             "rsl_rl_cfg_entry_point": f"{_module}:Bench{_runner}Cfg",
         },
     )
+
+gym.register(
+    id="Oamt-Strip-AnymalD",
+    entry_point="oamt.strip.crossing_env:StripEnv",
+    disable_env_checker=True,
+    kwargs={
+        "default_agent": "rsl_rl",
+        "env_cfg_entry_point": "oamt.strip.env:StripEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
+    },
+)

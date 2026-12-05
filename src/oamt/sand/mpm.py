@@ -23,13 +23,11 @@ from isaaclab_newton.physics import (
     NewtonCfg,
     NewtonCollisionPipelineCfg,
 )
-from isaaclab_newton.physics.mpm_manager import NewtonMPMManager
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 from isaaclab_newton.sim.spawners.mpm import MPMGridCfg, MPMParticleMaterialCfg, MPMPointsCfg
 
 # 3.0.0 has no public lattice API; this is the grid spawner's own
 from isaaclab_newton.sim.spawners.mpm.mpm import _generate_grid_particles  # noqa: PLC2701
-from newton import StateFlags
 
 PARTICLES_PER_AXIS = 2  # per voxel and axis (8 per voxel)
 MAX_SAND_SPEED = 50.0  # [m/s] a faster particle means the MPM simulation of its env has blown up
@@ -194,16 +192,6 @@ def sand_spawner_cfg(
         radius=float(radii[0]),
         material=grid.material,
     )
-
-
-def reset_sand_solver() -> None:
-    """Reset the MPM solver history after resetting the envs.
-
-    The asset reset restores the particles but not the solver history, and sand with stale history blows up a few
-    steps later. Only the particle history is reset: resetting all state would also send the coupled rigid bodies
-    (a robot's joints) back to the model defaults (#26).
-    """
-    NewtonMPMManager.reset_solver_state(flags=StateFlags.PARTICLE)
 
 
 def sand_diverged(particle_pos: torch.Tensor, particle_vel: torch.Tensor) -> torch.Tensor:
