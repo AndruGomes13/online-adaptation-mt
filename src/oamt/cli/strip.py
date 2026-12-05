@@ -1,7 +1,7 @@
 """Strip crossings of locomotion policies: outcomes and metrics per commanded speed.
 
-`run` walks a policy across a runway -> pit -> runway strip (rigid, empty or sand-filled pit) and reports crossing
-outcomes; `suite` runs the fixed strip conditions of the benchmark. The strip is the registered task
+`run` walks a policy across a runway -> pit -> runway strip (no pit, an empty one, or one holding a ground) and
+reports crossing outcomes; `suite` runs the fixed strip conditions of the benchmark, `materials` the material strip. The strip is the registered task
 `Oamt-Strip-AnymalD`, so it also runs under `oamt-eval` and `oamt-play`; this CLI only sets its conditions and
 tabulates the crossings.
 """
@@ -168,6 +168,36 @@ SUITE = {
 }  # fmt: skip
 
 
+# The material strip: fast grounds (no MPM) in a 2 m x 2 m pit, straight-walled except for the water's ramps.
+MATERIALS_VERSION = 1
+MATERIALS_COMMON = [
+    "--speeds", "0.25", "0.5", "0.75", "1.0", "--repeats", "4", "--seed", "42", "--num-envs", "16",
+    *(f"--overrides=env.strip.{field}={value}" for field, value in (
+        ("pit_length", 2.0), ("pit_width", 2.0), ("side_ramp_length", 0.0),
+        ("spawn_gap", 1.5), ("finish_margin", 0.5), ("max_time", 30.0),
+    )),
+]  # fmt: skip
+
+
+def _material(
+    ground: str, depth: float, physics: str = "newton_mjwarp", ramp: float = 0.0
+) -> list[str]:
+    strip = {"ground": ground, "pit_depth": depth, "ramp_length": ramp}
+    return ["--physics", physics, *(f"--overrides=env.strip.{k}={v}" for k, v in strip.items())]
+
+
+MATERIALS = {
+    "flat": _material("flat", 0.10),
+    "gravel": _material("gravel", 0.05, physics="ovphysx"),  # a stone deep
+    "foam": _material("foam", 0.10),
+    "memory_foam": _material("memory_foam", 0.10),
+    "ice": _material("ice", 0.10),
+    "water": _material("water", 0.20, ramp=0.6),
+    "snow": _material("snow", 0.25),
+    "mud": _material("mud", 0.15),
+}
+
+
 @app.command
 def suite(
     checkpoint: Path,
@@ -181,13 +211,34 @@ def suite(
     Each condition runs `run` in its own process (one simulation per process); a condition whose result file
     exists is skipped, so a re-run resumes after a crash.
     """
-    out_dir = out_root / f"v{SUITE_VERSION}" / label
+    _run_suite(checkpoint, task, out_root / f"v{SUITE_VERSION}" / label, SUITE_COMMON, SUITE)
+
+
+@app.command
+def materials(
+    checkpoint: Path,
+    label: str,
+    *,
+    task: str = STRIP_TASK,
+    out_root: Path = Path("logs/material_suite"),
+) -> None:
+    """Run `checkpoint` across every ground of the material strip into `<out_root>/v<MATERIALS_VERSION>/<label>/`.
+
+    Like `suite`: one process per ground, resumable.
+    """
+    out_dir = out_root / f"v{MATERIALS_VERSION}" / label
+    _run_suite(checkpoint, task, out_dir, MATERIALS_COMMON, MATERIALS)
+
+
+def _run_suite(
+    checkpoint: Path, task: str, out_dir: Path, common: list[str], conditions: dict[str, list[str]]
+) -> None:
     summary = {}
-    for condition, args in SUITE.items():
+    for condition, args in conditions.items():
         out = out_dir / f"{condition}.json"
         if not out.exists():
             cmd = [sys.executable, "-m", "oamt.cli.strip", "run", str(checkpoint), str(out)]
-            subprocess.run([*cmd, "--task", task, *SUITE_COMMON, *args], check=True)
+            subprocess.run([*cmd, "--task", task, *common, *args], check=True)
         rows = json.loads(out.read_text())["aggregate"]
         summary[condition] = {
             k: sum(r[k] for r in rows) / len(rows) for k in ("crossed_rate", "fell_rate")
@@ -195,7 +246,7 @@ def suite(
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     for condition, rates in summary.items():
         line = (
-            f"{condition:>12}  crossed {rates['crossed_rate']:.2f}  fell {rates['fell_rate']:.2f}"
+            f"{condition:>14}  crossed {rates['crossed_rate']:.2f}  fell {rates['fell_rate']:.2f}"
         )
         print(line)  # noqa: T201  # CLI report
 

@@ -17,6 +17,7 @@ from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
 from isaaclab_tasks.core.velocity.velocity_env_cfg import EventsCfg, RoughPhysicsCfg
 
+from oamt.grounds.base import GroundsTerm
 from oamt.sand.mdp import reset_sand_history
 from oamt.strip import mdp
 from oamt.strip.layout import StripLayout
@@ -70,6 +71,7 @@ class StripCfg:
     side_ramp_length: float = 0.0
     spawn_gap: float = 1.5
     finish_margin: float = 0.5
+    elevated: bool = False  # the ground stands on the runways instead of filling a dug pit
     speeds: list[float] = [0.5]  # [m/s] commanded per env, cycled over the envs
     max_time: float = 30.0  # [s] cap on a crossing's timeout
 
@@ -82,6 +84,7 @@ class StripCfg:
             side_ramp_length=self.side_ramp_length,
             spawn_gap=self.spawn_gap,
             finish_margin=self.finish_margin,
+            elevated=self.elevated,
         )
 
 
@@ -99,6 +102,14 @@ class StripTerminationsCfg:
 @configclass
 class StripEventsCfg(EventsCfg):
     reset_sand_history = EventTerm(func=reset_sand_history, mode="reset")
+    # every env step; `StripEnv` sets its params
+    grounds = EventTerm(
+        func=GroundsTerm,  # ty: ignore[invalid-argument-type]  # a class term, typed as a function
+        mode="interval",
+        interval_range_s=(0.0, 0.0),
+        is_global_time=True,
+        params={"grounds": [], "newton": False},
+    )
 
 
 @configclass
