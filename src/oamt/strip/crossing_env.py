@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast, get_args
+from typing import cast, get_args
 
 import isaaclab.sim as sim_utils
 import torch
 from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
-from oamt.sand.mpm import reset_sand_solver, sand_diverged
+from oamt.sand.mdp import sand_blew_up
 from oamt.strip.env import StripEnvCfg, StripVelocityCommand
 from oamt.strip.metrics import CrossingTracker, Outcome, episode_log
-from oamt.strip.scene import SANDS, Ground, add_strip, strip_sand_cfg
-
-if TYPE_CHECKING:
-    from isaaclab_newton.assets.mpm_object.mpm_object_data import MPMObjectData
+from oamt.strip.scene import Ground, add_strip, strip_sand_cfg
 
 ROBOT_PRIMS = r"/World/envs/env_.*/Robot"
 
@@ -35,9 +32,6 @@ class StripEnv(ManagerBasedRLEnv):
             raise ValueError(
                 f"unknown ground {strip.ground!r}; one of {', '.join(get_args(Ground))}"
             )
-        if strip.ground in SANDS and cfg.scene.num_envs > 1:
-            # the solver history resets for every env at once, under the others still in the sand
-            raise ValueError(f"the {strip.ground} ground runs one env, not {cfg.scene.num_envs}")
         layout = strip.layout()
         sand = strip_sand_cfg(layout, strip.ground)
         cfg.scene.env_spacing = layout.total_length + 1.0
@@ -58,14 +52,10 @@ class StripEnv(ManagerBasedRLEnv):
             sunken=strip.ground != "flat",
         )
         self._tracked_step = -1
-        self._sand = None
-        self._ready = False  # the base class may reset while it builds the env
-        super().__init__(cfg, render_mode, **kwargs)
+        super().__init__(cfg, render_mode, **kwargs)  # resets nothing
         robot = self.scene["robot"]
         self._feet, _ = robot.find_bodies(".*FOOT")
-        self._sand = self.scene.deformable_objects.get("sand")
         self.tracker.mass = float(robot.data.body_mass.torch[0].sum())
-        self._ready = True
         self._start(torch.arange(self.num_envs, device=self.device))
 
     @property
@@ -79,10 +69,6 @@ class StripEnv(ManagerBasedRLEnv):
         self._tracked_step = self.common_step_counter
         self.extras["crossings"] = []  # filled by this step's resets
         data, origins = self.scene["robot"].data, self.scene.env_origins
-        diverged = None
-        if self._sand is not None:
-            particles = cast("MPMObjectData", self._sand.data)
-            diverged = sand_diverged(particles.particle_pos_w.torch, particles.particle_vel_w.torch)
         self.tracker.update(
             self.episode_length_buf * self.step_dt,
             data.root_pos_w.torch - origins,
@@ -90,25 +76,20 @@ class StripEnv(ManagerBasedRLEnv):
             data.projected_gravity_b.torch,
             data.body_pos_w.torch[:, self._feet] - origins[:, None],
             (data.applied_torque.torch * data.joint_vel.torch).abs().sum(dim=1),
-            diverged,
+            sand_blew_up(self),
         )
 
     def _reset_idx(self, env_ids: torch.Tensor | slice) -> None:
         ids = torch.arange(self.num_envs, device=self.device)[env_ids]
-        finished = []
-        if self._ready:
-            done = ids[self.tracker.outcome[ids] != Outcome.NONE]
-            records = self.tracker.records(done)
-            finished = [{"env": i, **r} for i, r in zip(done.tolist(), records, strict=True)]
-        super()._reset_idx(env_ids)  # starts a fresh episode log
+        done = ids[self.tracker.outcome[ids] != Outcome.NONE]
+        finished = [
+            {"env": i, **r} for i, r in zip(done.tolist(), self.tracker.records(done), strict=True)
+        ]
+        super()._reset_idx(env_ids)  # starts a fresh episode log; the reset events reset the sand
         if finished:
             self.extras.setdefault("crossings", []).extend(finished)
             self.extras["log"].update(episode_log(finished))
-        if self._sand is not None:
-            # the asset reset restores the particles but not the solver history (see `reset_sand_solver`)
-            reset_sand_solver()
-        if self._ready:
-            self._start(ids)
+        self._start(ids)
 
     def _start(self, env_ids: torch.Tensor) -> None:
         layout, speeds = self.tracker.layout, self.command.speeds[env_ids]

@@ -11,11 +11,13 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
+from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
-from isaaclab_tasks.core.velocity.velocity_env_cfg import RoughPhysicsCfg
+from isaaclab_tasks.core.velocity.velocity_env_cfg import EventsCfg, RoughPhysicsCfg
 
+from oamt.sand.mdp import reset_sand_history
 from oamt.strip import mdp
 from oamt.strip.layout import StripLayout
 from oamt.strip.scene import Ground
@@ -56,7 +58,8 @@ class StripVelocityCommandCfg(UniformVelocityCommandCfg):
 class StripCfg:
     """The strip, its ground and the crossings; set these (or `env.strip.<field>=...` overrides) before building.
 
-    A sand ground runs one env: the envs share one MPM grid, whose history only resets for all of them at once.
+    A sand ground swaps `sim.physics` for the MPM coupler when the env is built (`add_sand`), so `physics=` does
+    not change it and a dumped config shows the rigid solver.
     """
 
     ground: Ground = "flat"
@@ -94,10 +97,16 @@ class StripTerminationsCfg:
 
 
 @configclass
+class StripEventsCfg(EventsCfg):
+    reset_sand_history = EventTerm(func=reset_sand_history, mode="reset")
+
+
+@configclass
 class StripEnvCfg(BenchFlatEnvCfg):
     """The flat benchmark task (the policy's observations and actuators) on the strip, on Newton by default."""
 
     strip: StripCfg = StripCfg()
+    events: StripEventsCfg = StripEventsCfg()
     terminations: StripTerminationsCfg = StripTerminationsCfg()
 
     def __post_init__(self) -> None:

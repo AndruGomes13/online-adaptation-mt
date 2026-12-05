@@ -11,7 +11,6 @@ import math
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, cast
@@ -26,6 +25,7 @@ wp.config.enable_backward = False
 import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
+from isaaclab.utils import to_dict  # noqa: E402
 from isaaclab_rl.rsl_rl import (  # noqa: E402
     RslRlOnPolicyRunnerCfg,
     RslRlVecEnvWrapper,
@@ -38,7 +38,6 @@ import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
 from oamt.strip.env import StripEnvCfg  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
-from oamt.strip.scene import SANDS, strip_sand_cfg  # noqa: E402
 
 if TYPE_CHECKING:  # only named in a cast; the env class loads with the task
     from oamt.strip.crossing_env import StripEnv
@@ -70,8 +69,7 @@ def run(
     """Walk `checkpoint` across the strip at each speed `repeats` times and write the outcomes to `output`.
 
     The strip and its ground are the task's config: set them with `--overrides env.strip.<field>=<value>` (repeat
-    the flag), e.g. `env.strip.ground=sand`. Crossings run in batches of up to `num_envs` parallel envs; a sand
-    ground runs one.
+    the flag), e.g. `env.strip.ground=sand`. Crossings run in batches of up to `num_envs` parallel envs.
     """
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
     env_cfg, agent_cfg = resolve_task_config(
@@ -79,7 +77,7 @@ def run(
     )
     strip = cast(StripEnvCfg, env_cfg).strip
     crossing_speeds = [speed for speed in speeds for _ in range(repeats)]
-    batch = 1 if strip.ground in SANDS else min(num_envs, len(crossing_speeds))
+    batch = min(num_envs, len(crossing_speeds))
     agent_cfg = cast(
         RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
     )
@@ -101,7 +99,6 @@ def run(
             # the last batch fills its spare envs with copies, then drops them
             pad = batch - len(chunk)
             records += _run_crossings(env, policy, chunk + chunk[-1:] * pad, seed + b)[: len(chunk)]
-        layout = cast("StripEnv", env.unwrapped).tracker.layout
         env.close()
 
     rows = aggregate(records)
@@ -110,15 +107,11 @@ def run(
     print("  ".join(f"{c:>{w}}" for c, w in zip(columns, widths, strict=True)))  # noqa: T201  # CLI report
     for row in rows:
         print("  ".join(f"{row[c]:>{w}.3f}" for c, w in zip(columns, widths, strict=True)))  # noqa: T201
-    ground = strip.ground
     result = {
         "checkpoint": str(checkpoint.resolve()),
         "task": task,
         "physics": physics,
-        "overrides": list(overrides),
-        "ground": ground,
-        "layout": asdict(layout),
-        "sand": asdict(strip_sand_cfg(layout, ground)) if ground in SANDS else None,
+        "strip": to_dict(strip),
         "seed": seed,
         "created": datetime.now().isoformat(timespec="seconds"),
         "aggregate": rows,
@@ -147,11 +140,10 @@ def _run_crossings(
         for _ in range(steps):
             obs, _, _, extras = env.step(policy(obs))
             for crossing in extras.get("crossings", []):
-                crossing = dict(crossing)
-                first.setdefault(cast(int, crossing.pop("env")), crossing)
+                first.setdefault(cast(int, crossing["env"]), crossing)
             if len(first) == len(speeds):
                 break
-    return [first[i] for i in range(len(speeds))]
+    return [{k: v for k, v in first[i].items() if k != "env"} for i in range(len(speeds))]
 
 
 # v2: the fall height is measured from the pit floor and the strip runs under the rough task's Newton preset

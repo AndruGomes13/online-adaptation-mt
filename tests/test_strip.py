@@ -154,9 +154,10 @@ def test_fall_height_is_measured_from_the_pit_floor() -> None:
 
 def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
     tracker = _tracker(LAYOUT, sunken=True)
-    tracker.update(
-        torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
-    )
+    with torch.inference_mode():  # a rollout; the restart below is a reset outside it
+        tracker.update(
+            torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
+        )
     tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([2.0]))
     restarted, ongoing = tracker.records()
     fresh = {**_tracker(LAYOUT, sunken=True, n=1).records()[0], "speed": 1.0}
@@ -180,28 +181,11 @@ def test_finished_crossings_log_their_outcome_rates_and_metric_means() -> None:
     assert entries["Crossing/pit_progress_m"] == pytest.approx((2.0 + 1.0) / 2)
 
 
-def test_a_crossing_tracked_in_inference_mode_restarts_outside_it() -> None:
-    tracker = _tracker(LAYOUT, sunken=True)
-    with torch.inference_mode():  # the rollout
-        tracker.update(
-            torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
-        )
-    # the next batch's reset
-    tracker.start(torch.tensor([0, 1]), torch.full((2,), 0.5), torch.full((2,), 30.0))
-    assert tracker.records()[0]["outcome"] == "none"
-
-
-@pytest.mark.parametrize(
-    ("ground", "num_envs", "match"),
-    [("sandd", 1, "unknown ground"), ("firm_sand", 2, "runs one env")],
-)
-def test_the_strip_env_refuses_a_bad_ground_before_building(
-    ground: str, num_envs: int, match: str
-) -> None:
+def test_the_strip_env_refuses_an_unknown_ground_before_building() -> None:
     from oamt.strip.crossing_env import StripEnv  # noqa: PLC0415  # loads the env classes
     from oamt.strip.env import StripEnvCfg  # noqa: PLC0415
 
     cfg = StripEnvCfg()
-    cfg.strip.ground, cfg.scene.num_envs = ground, num_envs  # ty: ignore[invalid-assignment]
-    with pytest.raises(ValueError, match=match):
+    cfg.strip.ground = "sandd"  # ty: ignore[invalid-assignment]
+    with pytest.raises(ValueError, match="unknown ground"):
         StripEnv(cfg)
