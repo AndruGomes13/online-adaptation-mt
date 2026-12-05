@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping, Sequence
-from typing import cast
 
 from isaaclab.utils import to_dict
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
@@ -23,15 +22,13 @@ def check_overrides(env_cfg: object, agent_cfg: object, overrides: Sequence[str]
         key = override.split("=", 1)[0]
         root, _, path = key.partition(".")
         node: object = roots.get(root)
-        if node is None or not path or key.endswith("+"):  # a preset, or a key Hydra may add
+        # a selector (`physics=`), or a key Hydra handles
+        if node is None or not path or key.endswith("+"):
             continue
         *parents, leaf = path.split(".")
+        # a later override may have replaced a parent: then nothing to check
         for name in parents:
-            node = (
-                cast("Mapping[str, object]", node)[name]
-                if isinstance(node, Mapping)
-                else getattr(node, name)
-            )
+            node = node.get(name) if isinstance(node, Mapping) else getattr(node, name, None)
         if dataclasses.is_dataclass(node) and leaf not in {
             f.name for f in dataclasses.fields(node)
         }:
