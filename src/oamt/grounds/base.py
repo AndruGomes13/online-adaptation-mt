@@ -136,6 +136,7 @@ def immovable_apart(builder: ModelBuilder, world: int, pos: np.ndarray, quat: np
     """
     from newton import BodyFlags  # noqa: PLC0415
 
+    assert world == builder.current_world, "a world hook runs inside its world"
     groups, shape = builder.shape_collision_group, builder.shape_count - 1
     while shape >= 0 and builder.shape_world[shape] == world:
         body = builder.shape_body[shape]
