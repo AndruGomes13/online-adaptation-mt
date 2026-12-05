@@ -1,14 +1,14 @@
 """The course: an approach runway, each ground in its own dug pit with solid ground between them, an exit runway.
 
 Each pit is a strip pit (`StripLayout` boxes, ramps where the ground wants them) shifted along x; its ground fills
-a `Patch` named after it. An episode ends when the robot walks past the course, falls, or runs out of time.
+a `Patch` named after it. An episode ends when the robot walks past the course, falls (as on the strip), its state
+blows up, or it runs out of time.
 `oamt.course.course_env.CourseEnv` builds it.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import math
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -20,6 +20,8 @@ from isaaclab.utils import configclass
 from oamt.grounds.patch import Patch
 from oamt.strip.env import WalkEnvCfg
 from oamt.strip.layout import Box, StripLayout
+from oamt.strip.metrics import FALL_GRAVITY_Z, FALL_HEIGHT
+from oamt.strip.scene import GROUNDS
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedRLEnv
@@ -48,7 +50,7 @@ class CourseCfg:
     exit_length: float = 1.5
     spawn_gap: float = 1.5  # spawn point (base) to the start of the first pit
     finish_margin: float = 0.5  # done once the base is this far past the end of the last pit
-    # [s] episode length; the default course is 19 m from the spawn: 76 s at 0.25 m/s
+    # [s] episode length; the default course is 19 m from the spawn, 38 s at 0.5 m/s
     max_time: float = 60.0
 
     @property
@@ -105,12 +107,32 @@ def past_course(env: ManagerBasedRLEnv) -> torch.Tensor:
     return x > course.length + course.finish_margin
 
 
+def fell(env: ManagerBasedRLEnv) -> torch.Tensor:
+    """The strip's fall: tilted past 60 degrees, or the base low over what the robot walks on.
+
+    That is the ground's surface or, in a pit the robot wades through, the pit's floor (its deepest).
+    """
+    course, robot = cast(CourseEnvCfg, env.cfg).course, env.scene["robot"]
+    pos = robot.data.root_pos_w.torch - env.scene.env_origins
+    floor = torch.zeros_like(pos[:, 2])
+    for i, ground in enumerate(course.grounds):
+        if GROUNDS[ground].stands_on_floor:
+            patch = course.patch(i)
+            floor = torch.where(patch.contains(pos), patch.z - patch.depth, floor)
+    tilted = robot.data.projected_gravity_b.torch[:, 2] > FALL_GRAVITY_Z
+    return tilted | (pos[:, 2] - floor < FALL_HEIGHT)
+
+
+def diverged(env: ManagerBasedRLEnv) -> torch.Tensor:
+    return ~env.scene["robot"].data.root_pos_w.torch.isfinite().all(dim=-1)
+
+
 @configclass
 class CourseTerminationsCfg:
     time_out = DoneTerm(func=mdp.time_out, time_out=True)
     done = DoneTerm(func=past_course, time_out=True)
-    fell = DoneTerm(func=mdp.bad_orientation, params={"limit_angle": math.radians(60.0)})
-    off_course = DoneTerm(func=mdp.root_height_below_minimum, params={"minimum_height": -0.5})
+    fell = DoneTerm(func=fell)
+    diverged = DoneTerm(func=diverged)
 
 
 @configclass

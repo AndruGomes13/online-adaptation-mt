@@ -25,6 +25,10 @@ class CourseEnv(ManagerBasedRLEnv):
             raise ValueError(f"no course pit for {missing}; one of {', '.join(PITS)}")
         if len(set(course.grounds)) < len(course.grounds):
             raise ValueError(f"each ground once: its prims are named after it ({course.grounds})")
+        if not (0.0 < course.spawn_gap <= course.approach_length and course.gap > 0.0):
+            raise ValueError("the spawn must be on the approach and the gaps between pits positive")
+        if not 0.0 <= course.finish_margin < course.exit_length:
+            raise ValueError("the finish must be on the exit")
         grounds = [ground_cfg(name, newton) for name in course.grounds]
         margin = max(ground.contact_margin for ground in grounds)
         cfg.walk(-course.spawn_gap, course.total_length, margin)
@@ -36,10 +40,8 @@ class CourseEnv(ManagerBasedRLEnv):
             )
             setattr(cfg.scene, prim.lower(), box_cfg)
         pairs = [(ground, course.patch(i)) for i, ground in enumerate(grounds)]
-        for (
-            ground,
-            patch,
-        ) in pairs:  # after the boxes: MPM sand couples to the rigid bodies before it
+        # after the boxes, as `GroundCfg.add` asks
+        for ground, patch in pairs:
             ground.add(cfg, patch)
         cfg.events.grounds.params = {"grounds": pairs}
         hooks = (
