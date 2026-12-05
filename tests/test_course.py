@@ -71,13 +71,13 @@ def test_every_course_pit_fits_its_ground(ground: str) -> None:
 
 
 class _Scene(dict[str, object]):
-    env_origins = torch.zeros(6, 3)
+    env_origins = torch.zeros(7, 3)
 
 
 def test_a_fall_is_a_tilt_or_a_low_base_over_what_the_robot_walks_on() -> None:
     course = CourseCfg(grounds=["foam", "water"])
     water = course.pit_x(1) + course.pit_length / 2
-    # on the approach, low there, in the water (floor 0.2 m down), low there, tilted, blown up
+    # on the approach, low there, in the water (floor 0.2 m down), low there, tilted, blown up, low on its ramp
     pos = torch.tensor(
         [
             [-1.0, 0, 0.5],
@@ -86,9 +86,10 @@ def test_a_fall_is_a_tilt_or_a_low_base_over_what_the_robot_walks_on() -> None:
             [water, 0, 0.0],
             [-1.0, 0, 0.5],
             [math.nan, 0, 0.5],
+            [course.pit_x(1) + 0.3, 0, 0.15],  # the ramp's floor 0.1 m down
         ]
     )
-    gravity = torch.tensor([[0.0, 0, -1]] * 6)
+    gravity = torch.tensor([[0.0, 0, -1]] * 7)
     gravity[4] = torch.tensor([0.0, -1, 0])
     data = SimpleNamespace(
         root_pos_w=SimpleNamespace(torch=pos), projected_gravity_b=SimpleNamespace(torch=gravity)
@@ -96,5 +97,5 @@ def test_a_fall_is_a_tilt_or_a_low_base_over_what_the_robot_walks_on() -> None:
     env = SimpleNamespace(
         cfg=SimpleNamespace(course=course), scene=_Scene(robot=SimpleNamespace(data=data))
     )
-    assert fell(env).tolist() == [False, True, False, True, True, False]
-    assert diverged(env).tolist() == [False] * 5 + [True]
+    assert fell(env).tolist() == [False, True, False, True, True, False, True]
+    assert diverged(env).tolist() == [False] * 5 + [True, False]
