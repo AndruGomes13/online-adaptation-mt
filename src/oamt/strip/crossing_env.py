@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from typing import cast, get_args
+from typing import cast
 
 import isaaclab.sim as sim_utils
 import torch
 from isaaclab.envs import ManagerBasedRLEnv
+from isaaclab_newton.physics import NewtonCfg
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
+from oamt.grounds.base import newton_hooks
 from oamt.sand.mdp import sand_blew_up
 from oamt.strip.env import StripEnvCfg, StripVelocityCommand
 from oamt.strip.metrics import CrossingTracker, Outcome, episode_log
-from oamt.strip.scene import Ground, add_strip, strip_sand_cfg
-
-ROBOT_PRIMS = r"/World/envs/env_.*/Robot"
+from oamt.strip.scene import GROUNDS, add_strip, pit_z
 
 
 class StripEnv(ManagerBasedRLEnv):
@@ -28,31 +28,35 @@ class StripEnv(ManagerBasedRLEnv):
 
     def __init__(self, cfg: StripEnvCfg, render_mode: str | None = None, **kwargs: object) -> None:
         strip = cfg.strip
-        if strip.ground not in get_args(Ground):
+        if strip.ground not in GROUNDS:
+            raise ValueError(f"unknown ground {strip.ground!r}; one of {', '.join(GROUNDS)}")
+        ground, layout = GROUNDS[strip.ground], strip.layout()
+        newton = isinstance(cfg.sim.physics, NewtonCfg)
+        if ground.newton_only and not newton:
             raise ValueError(
-                f"unknown ground {strip.ground!r}; one of {', '.join(get_args(Ground))}"
+                f"the {strip.ground} ground is built by Newton; use a Newton physics preset"
             )
-        layout = strip.layout()
-        sand = strip_sand_cfg(layout, strip.ground)
         cfg.scene.env_spacing = layout.total_length + 1.0
         cfg.episode_length_s = strip.max_time + 5.0  # the crossing ends first (stuck at max_time)
         robot = cfg.scene.robot
         robot.init_state.pos = (layout.spawn_x, 0.0, robot.init_state.pos[2])
         robot.spawn.collision_props = [
             sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-            NewtonCollisionCfg(contact_margin=sand.particle_spacing, contact_gap=0.0),
+            NewtonCollisionCfg(contact_margin=ground.contact_margin, contact_gap=0.0),
         ]
-        add_strip(cfg.scene, cfg.sim, layout, sand, strip.ground, [ROBOT_PRIMS])
+        add_strip(cfg, layout, strip.ground, newton)
+        cfg.events.grounds.params = {"grounds": [(ground, layout.pit)], "newton": newton}
         self.tracker = CrossingTracker(
             layout,
             cfg.scene.num_envs,
             cfg.sim.dt * cfg.decimation,
             mass=0.0,  # set once the robot exists
             device=cfg.sim.device,
-            sunken=strip.ground != "flat",
+            pit_z=pit_z(strip.ground, layout),
         )
         self._tracked_step = -1
-        super().__init__(cfg, render_mode, **kwargs)  # resets nothing
+        with newton_hooks(ground.world_hook(layout.pit) if newton else None):
+            super().__init__(cfg, render_mode, **kwargs)  # resets nothing
         robot = self.scene["robot"]
         self._feet, _ = robot.find_bodies(".*FOOT")
         self.tracker.mass = float(robot.data.body_mass.torch[0].sum())
