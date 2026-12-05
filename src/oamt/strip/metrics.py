@@ -1,6 +1,7 @@
-"""Outcome and metrics of one strip crossing per env (pure torch).
+"""Outcome and metrics of the current strip crossing of each env (pure torch).
 
-The first event decides the outcome and latches; metrics accumulate until then. Events, in priority order:
+`start` begins a crossing in some envs; the first event decides its outcome and latches; metrics accumulate until
+then. Events, in priority order:
 `diverged` (non-finite state or sand blew up), `fell` (tilt or base height), `veered` (off the pit sideways),
 `crossed` (base past the finish line), `stuck` (timeout).
 """
@@ -44,24 +45,24 @@ METRICS = (
 
 
 class CrossingTracker:
-    """Classifies and measures one crossing per env from per-step base, foot and joint state."""
+    """Classifies and measures the current crossing of each env from per-step base, foot and joint state."""
 
     def __init__(
         self,
         layout: StripLayout,
-        speeds: torch.Tensor,
-        timeouts: torch.Tensor,
+        num_envs: int,
         dt: float,
         mass: float,
+        device: torch.device | str = "cpu",
         sunken: bool = True,
     ) -> None:
         self.layout = layout
         self.sunken = sunken  # the pit floor lies pit_depth below the runways (false: flush)
-        self.speeds = speeds
-        self.timeouts = timeouts
         self.dt = dt
         self.mass = mass
-        n, device = len(speeds), speeds.device
+        n = num_envs
+        self.speeds = torch.zeros(n, device=device)
+        self.timeouts = torch.zeros(n, device=device)
         self.outcome = torch.zeros(n, dtype=torch.long, device=device)
         self.outcome_time = torch.full((n,), math.nan, device=device)
         self.max_x = torch.full((n,), -math.inf, device=device)
@@ -74,13 +75,31 @@ class CrossingTracker:
         self.pit_x0 = torch.full((n,), math.nan, device=device)
         self.pit_x1 = torch.full((n,), math.nan, device=device)
 
+    def start(self, env_ids: torch.Tensor, speeds: torch.Tensor, timeouts: torch.Tensor) -> None:
+        """Begin a new crossing in `env_ids` at the commanded `speeds`, each `timeouts` [s] long."""
+        self.speeds[env_ids], self.timeouts[env_ids] = speeds, timeouts
+        self.outcome[env_ids] = Outcome.NONE
+        for field, value in (
+            (self.outcome_time, math.nan),
+            (self.max_x, -math.inf),
+            (self.n_approach, 0.0),
+            (self.approach_err, 0.0),
+            (self.n_pit, 0.0),
+            (self.pit_vx, 0.0),
+            (self.pit_energy, 0.0),
+            (self.pit_min_foot_z, math.inf),
+            (self.pit_x0, math.nan),
+            (self.pit_x1, math.nan),
+        ):
+            field[env_ids] = value
+
     @property
     def done(self) -> bool:
         return bool((self.outcome != Outcome.NONE).all())
 
     def update(
         self,
-        t: float,
+        t: torch.Tensor,
         pos: torch.Tensor,
         lin_vel_b: torch.Tensor,
         gravity_b: torch.Tensor,
@@ -88,7 +107,11 @@ class CrossingTracker:
         power: torch.Tensor,
         sand_diverged: torch.Tensor | None = None,
     ) -> None:
-        """Advance one policy step; positions relative to the env origin, `pos (N, 3)`, `foot_pos (N, F, 3)`."""
+        """Advance one policy step.
+
+        `t (N,)` is each env's time since its crossing began; positions are relative to the env origin, `pos (N, 3)`,
+        `foot_pos (N, F, 3)`.
+        """
         layout = self.layout
         x, y, z = pos.unbind(dim=1)
         finite = (
@@ -110,7 +133,7 @@ class CrossingTracker:
         for outcome, happened in events:
             new = (self.outcome == Outcome.NONE) & happened
             self.outcome[new] = outcome
-            self.outcome_time[new] = t
+            self.outcome_time[new] = t[new]
         self.max_x = torch.where(active & ~diverged, torch.maximum(self.max_x, x), self.max_x)
 
         active &= self.outcome == Outcome.NONE
@@ -146,8 +169,8 @@ class CrossingTracker:
         over_pit = (x >= 0.0) & (x <= layout.pit_length)
         return torch.where(over_pit, depth, 0.0)
 
-    def records(self) -> list[dict[str, object]]:
-        """One dict per env: speed, outcome, outcome time and metrics (NaN where undefined)."""
+    def records(self, env_ids: torch.Tensor | None = None) -> list[dict[str, object]]:
+        """One dict per env of `env_ids` (default all): speed, outcome, outcome time and metrics (NaN if undefined)."""
 
         def mean(total: torch.Tensor, count: torch.Tensor) -> torch.Tensor:
             return torch.where(count > 0, total / count.clamp(min=1), math.nan)
@@ -165,16 +188,16 @@ class CrossingTracker:
                 math.nan,
             ),
         }
-        lists = {name: values.tolist() for name, values in columns.items()}
+        ids = slice(None) if env_ids is None else env_ids
+        lists = {name: values[ids].tolist() for name, values in columns.items()}
+        speeds, outcomes = self.speeds[ids].tolist(), self.outcome[ids].tolist()
         return [
             {
                 "speed": speed,
                 "outcome": Outcome(outcome).name.lower(),
                 **{k: v[i] for k, v in lists.items()},
             }
-            for i, (speed, outcome) in enumerate(
-                zip(self.speeds.tolist(), self.outcome.tolist(), strict=True)
-            )
+            for i, (speed, outcome) in enumerate(zip(speeds, outcomes, strict=True))
         ]
 
 

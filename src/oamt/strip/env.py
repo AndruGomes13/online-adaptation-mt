@@ -1,28 +1,29 @@
-"""Strip-crossing env: a training task's ANYmal-D set up to walk one constant-speed crossing per env."""
+"""The strip-crossing task: a benchmark policy's ANYmal-D walking one constant-speed crossing per episode.
+
+`StripEnvCfg.strip` sets the strip, its ground and the commanded speeds; `oamt.strip.crossing_env.StripEnv` builds
+them and tracks each crossing, whose outcome ends the episode (`StripTerminationsCfg`).
+"""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-import isaaclab.sim as sim_utils
 import torch
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.managers import ObservationGroupCfg
+from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
-from isaaclab_newton.sim.schemas import NewtonCollisionCfg
-from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
-from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
-from isaaclab_tasks.utils import resolve_task_config
+from isaaclab_tasks.core.velocity.velocity_env_cfg import RoughPhysicsCfg
 
 from oamt.sand.mpm import SandCfg
+from oamt.strip import mdp
 from oamt.strip.layout import StripLayout
-from oamt.strip.scene import Ground, add_strip
+from oamt.strip.scene import Ground, strip_sand_cfg
+from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedEnv
-
-ROBOT_PRIMS = r"/World/envs/env_.*/Robot"
 
 
 class StripVelocityCommand(UniformVelocityCommand):
@@ -31,6 +32,10 @@ class StripVelocityCommand(UniformVelocityCommand):
     def __init__(self, cfg: UniformVelocityCommandCfg, env: ManagerBasedEnv) -> None:
         self._speeds = torch.zeros(env.num_envs, device=env.device)
         super().__init__(cfg, env)
+
+    @property
+    def speeds(self) -> torch.Tensor:
+        return self._speeds
 
     def set_speeds(self, speeds: Sequence[float]) -> None:
         """Takes effect at the next reset."""
@@ -49,59 +54,93 @@ class StripVelocityCommandCfg(UniformVelocityCommandCfg):
     class_type: type = StripVelocityCommand
 
 
-def build_env_cfg(
-    task: str,
-    layout: StripLayout,
-    sand: SandCfg,
-    ground: Ground,
-    num_envs: int,
-    episode_length_s: float,
-    physics: str = "newton_mjwarp",
-) -> tuple[LocomotionVelocityRoughEnvCfg, RslRlOnPolicyRunnerCfg]:
-    """The env and agent configs of `task`, with its robot on the strip of `layout` and the given `ground`."""
-    env_cfg, agent_cfg = resolve_task_config(
-        task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}"]
-    )
+@configclass
+class StripCfg:
+    """The strip, its ground and the crossings; set these (or `env.strip.<field>=...` overrides) before building."""
 
-    scene = env_cfg.scene
-    scene.num_envs = num_envs
-    scene.env_spacing = layout.total_length + 1.0
-    # the strip boxes are the ground; the height scanner is unused and couplers reject contact sensors
-    scene.terrain = scene.height_scanner = scene.contact_forces = None
+    ground: Ground = "flat"
+    pit_length: float = 2.0
+    pit_width: float = 1.2
+    pit_depth: float = 0.10
+    ramp_length: float = 0.3
+    side_ramp_length: float = 0.0
+    spawn_gap: float = 1.5
+    finish_margin: float = 0.5
+    sand_friction: float = SandCfg.friction
+    sand_density: float = SandCfg.density
+    sand_voxel_size: float = SandCfg.voxel_size
+    speeds: list[float] = [0.5]  # [m/s] commanded per env, cycled over the envs
+    max_time: float = 30.0  # [s] a crossing is stuck after min(3 x its walking time, max_time)
 
-    robot = scene.robot
-    robot.init_state.pos = (layout.spawn_x, 0.0, robot.init_state.pos[2])
-    robot.spawn.make_uninstanceable = True  # so the collision margin reaches every collider
-    robot.spawn.collision_props = [
-        sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-        NewtonCollisionCfg(contact_margin=sand.particle_spacing, contact_gap=0.0),
-    ]
+    def layout(self) -> StripLayout:
+        return StripLayout(
+            pit_length=self.pit_length,
+            pit_width=self.pit_width,
+            pit_depth=self.pit_depth,
+            ramp_length=self.ramp_length,
+            side_ramp_length=self.side_ramp_length,
+            spawn_gap=self.spawn_gap,
+            finish_margin=self.finish_margin,
+        )
 
-    command = env_cfg.commands.base_velocity
-    env_cfg.commands.base_velocity = StripVelocityCommandCfg(
-        asset_name=command.asset_name,
-        resampling_time_range=(1.0e6, 1.0e6),
-        rel_standing_envs=0.0,
-        rel_heading_envs=1.0,
-        heading_command=True,
-        heading_control_stiffness=command.heading_control_stiffness,
-        ranges=command.ranges,
-    )
+    def sand(self, layout: StripLayout) -> SandCfg:
+        return strip_sand_cfg(
+            layout,
+            voxel_size=self.sand_voxel_size,
+            friction=self.sand_friction,
+            density=self.sand_density,
+        )
 
-    # only the policy observation is needed; the other groups read the contact sensor
-    for name, group in list(vars(env_cfg.observations).items()):
-        if isinstance(group, ObservationGroupCfg) and name != "policy":
-            setattr(env_cfg.observations, name, None)
-    events = env_cfg.events
-    events.add_base_mass = events.base_com = None
-    events.base_external_force_torque = events.push_robot = None
-    events.reset_base.params["pose_range"] = {"y": (-0.05, 0.05), "yaw": (-0.05, 0.05)}
-    events.reset_base.params["velocity_range"] = {}
-    for name in list(vars(env_cfg.rewards)):
-        setattr(env_cfg.rewards, name, None)
-    env_cfg.terminations.base_contact = None
-    env_cfg.curriculum.terrain_levels = None
-    env_cfg.episode_length_s = episode_length_s
 
-    add_strip(scene, env_cfg.sim, layout, sand, ground, [ROBOT_PRIMS])
-    return env_cfg, agent_cfg
+@configclass
+class StripTerminationsCfg:
+    """The outcome of a crossing ends its episode; crossing and getting stuck are not failures."""
+
+    crossed = DoneTerm(func=mdp.crossing_outcome, params={"outcome": "crossed"}, time_out=True)
+    fell = DoneTerm(func=mdp.crossing_outcome, params={"outcome": "fell"})
+    veered = DoneTerm(func=mdp.crossing_outcome, params={"outcome": "veered"})
+    stuck = DoneTerm(func=mdp.crossing_outcome, params={"outcome": "stuck"}, time_out=True)
+    diverged = DoneTerm(func=mdp.crossing_outcome, params={"outcome": "diverged"})
+
+
+@configclass
+class StripEnvCfg(BenchFlatEnvCfg):
+    """The flat benchmark task (the policy's observations and actuators) on the strip, on Newton by default."""
+
+    strip: StripCfg = StripCfg()
+    terminations: StripTerminationsCfg = StripTerminationsCfg()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        physics = self.sim.physics
+        assert isinstance(physics, RoughPhysicsCfg)
+        physics.default = physics.newton_mjwarp  # the rough preset's MuJoCo-Warp settings
+        scene = self.scene
+        # the strip boxes are the ground; the height scanner is unused and couplers reject contact sensors
+        scene.terrain = scene.height_scanner = scene.contact_forces = None
+        scene.robot.spawn.make_uninstanceable = (
+            True  # so the collision margin reaches every collider
+        )
+
+        command = self.commands.base_velocity
+        self.commands.base_velocity = StripVelocityCommandCfg(
+            asset_name=command.asset_name,
+            resampling_time_range=(1.0e6, 1.0e6),
+            rel_standing_envs=0.0,
+            rel_heading_envs=1.0,
+            heading_command=True,
+            heading_control_stiffness=command.heading_control_stiffness,
+            ranges=command.ranges,
+        )
+        # only the policy observation is needed; the other groups read the contact sensor
+        for name, group in list(vars(self.observations).items()):
+            if isinstance(group, ObservationGroupCfg) and name != "policy":
+                setattr(self.observations, name, None)
+        events = self.events
+        events.add_base_mass = events.base_com = None
+        events.base_external_force_torque = events.push_robot = None
+        events.reset_base.params["pose_range"] = {"y": (-0.05, 0.05), "yaw": (-0.05, 0.05)}
+        events.reset_base.params["velocity_range"] = {}
+        for name in list(vars(self.rewards)):
+            setattr(self.rewards, name, None)
+        self.curriculum.terrain_levels = None

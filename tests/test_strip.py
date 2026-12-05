@@ -121,21 +121,50 @@ def test_sand_diverged_flags_fast_and_non_finite_particles_per_env() -> None:
     assert not sand_diverged(pos, vel)[0]
 
 
+def _tracker(layout: StripLayout, sunken: bool, n: int = 2) -> CrossingTracker:
+    tracker = CrossingTracker(layout, n, 0.02, 50.0, sunken=sunken)
+    tracker.start(torch.arange(n), torch.full((n,), 0.5), torch.full((n,), 30.0))
+    return tracker
+
+
+def _step(pos: torch.Tensor) -> dict[str, torch.Tensor]:
+    n = len(pos)
+    return dict(
+        pos=pos,
+        lin_vel_b=torch.zeros(n, 3),
+        gravity_b=torch.tensor([[0.0, 0.0, -1.0]] * n),
+        foot_pos=torch.zeros(n, 4, 3),
+        power=torch.zeros(n),
+    )
+
+
 def test_fall_height_is_measured_from_the_pit_floor() -> None:
     deep = StripLayout(pit_length=2.0, pit_width=1.2, pit_depth=0.3, ramp_length=0.3)
-    speeds, timeouts = torch.tensor([0.5, 0.5]), torch.tensor([30.0, 30.0])
-    standing_on_floor = torch.tensor(
-        [[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]]
-    )  # in the pit, on the runway
-    kwargs = dict(
-        lin_vel_b=torch.zeros(2, 3),
-        gravity_b=torch.tensor([[0.0, 0.0, -1.0]] * 2),
-        foot_pos=torch.zeros(2, 4, 3),
-        power=torch.zeros(2),
-    )
-    tracker = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=True)
-    tracker.update(0.02, standing_on_floor, **kwargs)
+    # in the pit, on the runway
+    standing_on_floor = _step(torch.tensor([[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]]))
+    t = torch.full((2,), 0.02)
+    tracker = _tracker(deep, sunken=True)
+    tracker.update(t, **standing_on_floor)
     assert tracker.outcome.tolist() == [0, 0]  # upright on the pit floor is not a fall
-    flush = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=False)
-    flush.update(0.02, standing_on_floor, **kwargs)
+    flush = _tracker(deep, sunken=False)
+    flush.update(t, **standing_on_floor)
     assert flush.outcome.tolist() == [2, 0]  # on a flush pit that height is a fall
+
+
+def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
+    tracker = _tracker(LAYOUT, sunken=True)
+    tracker.update(
+        torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
+    )
+    assert tracker.records()[0]["outcome"] == "crossed" and tracker.outcome[1] == 0
+    tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([2.0]))
+    restarted, ongoing = tracker.records()
+    assert (restarted["outcome"], restarted["speed"]) == ("none", 1.0)
+    assert math.isnan(restarted["outcome_time_s"]) and restarted["pit_progress_m"] == 0.0
+    assert ongoing["pit_progress_m"] == pytest.approx(1.0)  # untouched
+    tracker.update(
+        torch.tensor([2.0, 2.0]), **_step(torch.tensor([[-1.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
+    )
+    assert [r["outcome"] for r in tracker.records(torch.tensor([0]))] == [
+        "stuck"
+    ]  # its own 2 s timeout
