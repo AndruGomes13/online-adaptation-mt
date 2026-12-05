@@ -272,3 +272,23 @@ def test_falls_count_from_what_the_robot_walks_on() -> None:
         assert pit_z(ground, dug) == 0.0
         assert pit_z(ground, raised) == (0.0 if ground == "flat" else 0.2)
     assert pit_z("water", raised) == pit_z("gravel", raised) == 0.0  # their floor is the runway
+
+
+@pytest.mark.parametrize("ground", ["gravel", "water"])
+def test_a_material_task_is_its_material_suite_condition(ground: str) -> None:
+    from isaaclab.utils import to_dict  # noqa: PLC0415
+    from isaaclab_tasks.utils import resolve_task_config  # noqa: PLC0415
+
+    from oamt.cli.strip import MATERIALS, MATERIALS_COMMON  # noqa: PLC0415
+    from oamt.strip.env import strip_task  # noqa: PLC0415
+
+    task = f"Oamt-Strip-{ground.title()}-AnymalD"
+    assert strip_task(task) == task
+    args = [*MATERIALS_COMMON, *MATERIALS[ground]]
+    physics = args[args.index("--physics") + 1]
+    overrides = [a.split("=", 1)[1] for a in args if a.startswith("--overrides=")]
+    suite, _ = resolve_task_config(
+        "Oamt-Strip-AnymalD", None, overrides=[f"physics={physics}", *overrides]
+    )
+    named, _ = resolve_task_config(task, None, overrides=[])
+    assert to_dict(named) == to_dict(suite)

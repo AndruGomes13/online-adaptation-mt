@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from isaaclab.envs import ManagerBasedRLEnv
 
-from oamt.course.env import PITS, CourseEnvCfg
+from oamt.course.env import CourseEnvCfg
 from oamt.grounds.base import immovable_apart, newton_hooks, on_newton
 from oamt.sand.mpm import kinematic_box_cfg
+from oamt.strip.layout import PITS
 from oamt.strip.scene import ground_cfg
 
 
