@@ -1,6 +1,7 @@
 """Gravel: loose stones scattered on a hard floor in a walled bed, an Isaac Lab rigid-object collection.
 
-The floor carries the robot; the stones roll and slide under the feet. ovphysx in practice (see PR #11).
+The floor carries the robot; the stones roll and slide under the feet. Run it on PhysX: MuJoCo Warp drops stone
+contacts past its buffers, after which the stones blow up, and runs about 7x slower.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from isaaclab.assets import RigidObjectCfg, RigidObjectCollectionCfg
 from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
-from oamt.grounds.base import GroundCfg, Runtime, add_container, require_flat_floor
+from oamt.grounds.base import GroundCfg, Runtime, add_container, on_newton, require_flat_floor
 from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
@@ -34,10 +35,10 @@ class GravelCfg(GroundCfg):
     friction: float = 0.8
     seed: int = 0
 
-    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
         require_flat_floor(self, patch)
         add_container(env_cfg, f"{patch.name}_bed", patch, self.contact_margin)
-        stones = self.stones(patch, newton)
+        stones = self.stones(patch, on_newton(env_cfg))
         # Isaac Lab's clone plan and prim queries compile up to four patterns per object; past the 512 that `re`
         # caches, each is recompiled for every object and the build grows as stones^2 (2.6k stones: >15 min)
         re._MAXCACHE = max(re._MAXCACHE, 4 * len(stones))  # ty: ignore[missing-attribute]  # noqa: SLF001
@@ -98,7 +99,7 @@ class GravelCfg(GroundCfg):
             )
         return stones
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
+    def start(self, env: ManagerBasedEnv, patch: Patch) -> Runtime:
         return Gravel(env, f"{patch.name}_gravel")
 
 

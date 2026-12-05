@@ -7,10 +7,9 @@ from typing import cast
 import isaaclab.sim as sim_utils
 import torch
 from isaaclab.envs import ManagerBasedRLEnv
-from isaaclab_newton.physics import NewtonCfg
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
-from oamt.grounds.base import newton_hooks
+from oamt.grounds.base import newton_hooks, on_newton
 from oamt.sand.mdp import sand_blew_up
 from oamt.strip.env import StripEnvCfg, StripVelocityCommand
 from oamt.strip.metrics import CrossingTracker, Outcome, episode_log
@@ -31,7 +30,7 @@ class StripEnv(ManagerBasedRLEnv):
         if strip.ground not in GROUNDS:
             raise ValueError(f"unknown ground {strip.ground!r}; one of {', '.join(GROUNDS)}")
         ground, layout = GROUNDS[strip.ground], strip.layout()
-        newton = isinstance(cfg.sim.physics, NewtonCfg)
+        newton = on_newton(cfg)
         if ground.newton_only and not newton:
             raise ValueError(
                 f"the {strip.ground} ground is built by Newton; use a Newton physics preset"
@@ -44,8 +43,8 @@ class StripEnv(ManagerBasedRLEnv):
             sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
             NewtonCollisionCfg(contact_margin=ground.contact_margin, contact_gap=0.0),
         ]
-        add_strip(cfg, layout, strip.ground, newton)
-        cfg.events.grounds.params = {"grounds": [(ground, layout.pit)], "newton": newton}
+        add_strip(cfg, layout, strip.ground)
+        cfg.events.grounds.params = {"grounds": [(ground, layout.pit)]}
         self.tracker = CrossingTracker(
             layout,
             cfg.scene.num_envs,
@@ -53,6 +52,7 @@ class StripEnv(ManagerBasedRLEnv):
             mass=0.0,  # set once the robot exists
             device=cfg.sim.device,
             pit_z=pit_z(strip.ground, layout),
+            pit_edge=getattr(ground, "edge", 0.0),  # the piles'
         )
         self._tracked_step = -1
         with newton_hooks(ground.world_hook(layout.pit) if newton else None):

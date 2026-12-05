@@ -1,9 +1,9 @@
 """Strip crossings of locomotion policies: outcomes and metrics per commanded speed.
 
 `run` walks a policy across a runway -> pit -> runway strip (no pit, an empty one, or one holding a ground) and
-reports crossing outcomes; `suite` runs the fixed strip conditions of the benchmark, `materials` the material strip. The strip is the registered task
-`Oamt-Strip-AnymalD`, so it also runs under `oamt-eval` and `oamt-play`; this CLI only sets its conditions and
-tabulates the crossings.
+reports crossing outcomes; `suite` runs the benchmark's fixed strip conditions, `materials` one per ground. The strip
+is the registered task `Oamt-Strip-AnymalD`, so it also runs under `oamt-eval` and `oamt-play`; this CLI only sets
+its conditions and tabulates the crossings.
 """
 
 import json

@@ -52,11 +52,6 @@ GROUNDS: dict[str, GroundCfg] = {
 }
 
 
-def dug(ground: Ground, layout: StripLayout) -> bool:
-    """Whether the strip digs the pit, rather than leaving the runways' level ground under it."""
-    return ground != "flat" and not layout.elevated
-
-
 def pit_z(ground: Ground, layout: StripLayout) -> float | None:
     """The height the robot walks on over the pit, for the fall check; None: the dug floor, ramps included."""
     if ground == "flat":
@@ -68,15 +63,16 @@ def pit_z(ground: Ground, layout: StripLayout) -> float | None:
     return None if on_floor or ground in ("sand", "firm_sand") else 0.0
 
 
-def add_strip(
-    env_cfg: ManagerBasedEnvCfg, layout: StripLayout, ground: Ground, newton: bool
-) -> None:
+def add_strip(env_cfg: ManagerBasedEnvCfg, layout: StripLayout, ground: Ground) -> None:
     """Add the rigid boxes as `env_cfg.scene.ground_<name>`, then the `ground` in the pit."""
     cfg = GROUNDS[ground]
-    for box in layout.boxes(dug(ground, layout)):
+    dug = (
+        ground != "flat" and not layout.elevated
+    )  # else the runways' level ground lies under the pit
+    for box in layout.boxes(dug):
         prim = "Ground" + box.name.title().replace("_", "")
         box_cfg = kinematic_box_cfg(
             f"{{ENV_REGEX_NS}}/{prim}", box.size, box.center, cfg.contact_margin, rot=box.quat_xyzw
         )
         setattr(env_cfg.scene, f"ground_{box.name}", box_cfg)
-    cfg.add(env_cfg, layout.pit, newton)
+    cfg.add(env_cfg, layout.pit)

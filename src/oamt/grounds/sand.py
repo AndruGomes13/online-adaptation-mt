@@ -38,7 +38,7 @@ class MPMSandCfg(GroundCfg):
     def contact_margin(self) -> float:
         return self.voxel_size / PARTICLES_PER_AXIS
 
-    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
         add_container(
             env_cfg, f"{patch.name}_box", patch, self.contact_margin, walls=self.edge == 0.0
         )

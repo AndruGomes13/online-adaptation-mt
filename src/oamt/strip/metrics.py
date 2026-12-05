@@ -56,10 +56,13 @@ class CrossingTracker:
         mass: float,
         device: torch.device | str = "cpu",
         pit_z: float | None = None,
+        pit_edge: float = 0.0,
     ) -> None:
         self.layout = layout
-        self.pit_z = (
-            pit_z  # the height the robot walks on over the pit; None: the dug floor, ramps included
+        # the height the robot walks on over the pit; None: the dug floor, ramps included
+        self.pit_z = pit_z
+        self.pit_edge = (
+            pit_edge  # a pile's: `pit_z` slopes down to the runways over this from the pit's sides
         )
         self.dt = dt
         self.mass = mass
@@ -153,22 +156,22 @@ class CrossingTracker:
         self.pit_x1.copy_(torch.where(on_pit, x, self.pit_x1))
 
     def _floor_z(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-        """What the robot walks on: `pit_z` or `StripLayout.floor_z` in torch over the pit, zero elsewhere."""
+        """What the robot walks on: `pit_z` or the dug floor over the pit, zero elsewhere."""
         layout = self.layout
-        if self.pit_z is not None:
-            over_pit = (x >= 0.0) & (x <= layout.pit_length)
-            return torch.where(over_pit, self.pit_z, 0.0)
 
         def fraction(to_edge: torch.Tensor, ramp: float) -> torch.Tensor:
             return torch.ones_like(to_edge) if ramp == 0.0 else (to_edge / ramp).clamp(0.0, 1.0)
 
         to_end = torch.minimum(x, layout.pit_length - x)
         to_side = layout.pit_width / 2 - y.abs()
-        depth = -layout.pit_depth * torch.minimum(
-            fraction(to_end, layout.ramp_length), fraction(to_side, layout.side_ramp_length)
-        )
+        if self.pit_z is not None:
+            z = self.pit_z * fraction(torch.minimum(to_end, to_side), self.pit_edge)
+        else:
+            z = -layout.pit_depth * torch.minimum(
+                fraction(to_end, layout.ramp_length), fraction(to_side, layout.side_ramp_length)
+            )
         over_pit = (x >= 0.0) & (x <= layout.pit_length)
-        return torch.where(over_pit, depth, 0.0)
+        return torch.where(over_pit, z, 0.0)
 
     def records(self, env_ids: torch.Tensor | None = None) -> list[dict[str, object]]:
         """One dict per env of `env_ids` (default all): speed, outcome, outcome time and metrics (NaN if undefined)."""
