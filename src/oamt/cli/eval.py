@@ -1,4 +1,4 @@
-"""Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, reward terms.
+"""Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, episode means.
 
 The default command rolls out any registered task; `sim2sim` runs the same Mixed-terrain protocol under one
 physics backend and compares with the other's results. Strip crossings are `oamt-strip`.
@@ -30,10 +30,42 @@ from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 from rsl_rl.models import MLPModel  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
-from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
+from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner  # noqa: E402
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
 
 app = cyclopts.App(help=__doc__)
+REWARD = "Episode_Reward/"
+
+
+class EpisodeMeans:
+    """Means over the finished episodes of an env's `extras["log"]`, whose entries are means over a step's resets.
+
+    Skipped: entries about every env (`Episode_Termination/`, `Curriculum/`), non-scalars, and NaNs (undefined for
+    every reset). An entry defined for only some of a step's resets (a strip metric of crossings that never reached
+    the pit) counts as if defined for all of them: `oamt-strip` gives the exact per-crossing means.
+    """
+
+    SKIPPED = ("Episode_Termination/", "Curriculum/")
+
+    def __init__(self) -> None:
+        self.sums: defaultdict[str, float] = defaultdict(float)
+        self.counts: defaultdict[str, int] = defaultdict(int)
+
+    def add(self, log: dict[str, object], num_episodes: int) -> None:
+        for key, value in log.items():
+            if isinstance(value, torch.Tensor) and value.numel() == 1:
+                value = value.item()
+            if (
+                key.startswith(self.SKIPPED)
+                or not isinstance(value, int | float)
+                or math.isnan(value)
+            ):
+                continue
+            self.sums[key] += value * num_episodes
+            self.counts[key] += num_episodes
+
+    def means(self) -> dict[str, float]:
+        return {key: self.sums[key] / self.counts[key] for key in sorted(self.sums)}
 
 
 @torch.inference_mode()
@@ -47,8 +79,11 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
     returns: list[float] = []
     lengths: list[float] = []
     falls = 0
+    terms = base.termination_manager.active_terms
+    # episodes each term ended: terms firing together each count, so the shares may sum past 1
+    ended_by = dict.fromkeys(terms, 0)
     lin_err = ang_err = 0.0
-    term_sums: dict[str, float] = {}
+    episodes = EpisodeMeans()
     for _ in range(num_steps):
         command = base.command_manager.get_command("base_velocity")
         lin_err += (
@@ -63,17 +98,17 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
         if len(done_ids) == 0:
             continue
         falls += int((~extras["time_outs"][done_ids]).sum().item())
+        for term in terms:
+            ended_by[term] += int(base.termination_manager.get_term(term)[done_ids].sum().item())
         returns.extend(ep_return[done_ids].tolist())
         lengths.extend(ep_length[done_ids].tolist())
         ep_return[done_ids] = 0.0
         ep_length[done_ids] = 0.0
-        for key, value in extras.get("log", {}).items():
-            if key.startswith("Episode_Reward/"):
-                term = key.split("/", 1)[1]
-                term_sums[term] = term_sums.get(term, 0.0) + float(value) * len(done_ids)
+        episodes.add(extras.get("log", {}), len(done_ids))
     n = max(len(returns), 1)
     samples = num_steps * num_envs
     returns_t = torch.tensor(returns) if returns else torch.zeros(1)
+    means = episodes.means()
     return {
         "num_episodes": len(returns),
         "mean_return": returns_t.mean().item(),
@@ -82,7 +117,11 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
         "fall_rate": falls / n,
         "lin_vel_xy_tracking_error_mps": lin_err / samples,
         "ang_vel_z_tracking_error_radps": ang_err / samples,
-        "episode_reward_terms": {k: v / n for k, v in sorted(term_sums.items())},
+        "episode_reward_terms": {
+            k.removeprefix(REWARD): v for k, v in means.items() if k.startswith(REWARD)
+        },
+        "episode_metrics": {k: v for k, v in means.items() if not k.startswith(REWARD)}
+        | {f"Termination/{term}": count / n for term, count in ended_by.items()},
     }
 
 
@@ -116,6 +155,7 @@ def main(
     env_cfg, agent_cfg = resolve_task_config(
         task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}", *overrides]
     )
+    check_overrides(env_cfg, agent_cfg, overrides)
     # Isaac Lab 3.0.0 writes rsl_rl 5 model configs; this rewrites them for the installed rsl_rl 6.
     agent_cfg = cast(
         RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
@@ -150,6 +190,10 @@ def main(
             f"{label:<16}{r['mean_return']:>10.2f}{r['fall_rate']:>11.3f}{r['mean_episode_length_s']:>12.2f}"
             f"{r['lin_vel_xy_tracking_error_mps']:>10.3f}{r['ang_vel_z_tracking_error_radps']:>10.3f}"
         )
+    lines.append("")
+    for label, r in results.items():
+        metrics = cast("dict[str, float]", r["episode_metrics"])
+        lines.extend(f"{label:<16}{key:<40}{value:>10.3f}" for key, value in metrics.items())
     print("\n".join(lines))  # noqa: T201  # CLI report
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)
