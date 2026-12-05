@@ -1,8 +1,9 @@
 """Strip crossings of locomotion policies: outcomes and metrics per commanded speed.
 
 `run` walks a policy across a runway -> pit -> runway strip (rigid, empty or sand-filled pit) and reports crossing
-outcomes; `suite` runs the fixed strip conditions of the benchmark. The strip is the registered task `Oamt-Strip-AnymalD`, so it also runs under `oamt-eval` and `oamt-play`; this CLI
-only sets its conditions and tabulates the crossings.
+outcomes; `suite` runs the fixed strip conditions of the benchmark. The strip is the registered task
+`Oamt-Strip-AnymalD`, so it also runs under `oamt-eval` and `oamt-play`; this CLI only sets its conditions and
+tabulates the crossings.
 """
 
 import json
@@ -37,7 +38,7 @@ import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
 from oamt.strip.env import StripEnvCfg  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
-from oamt.strip.scene import SANDS, Ground  # noqa: E402
+from oamt.strip.scene import SANDS, Ground, strip_sand_cfg  # noqa: E402
 
 if TYPE_CHECKING:  # only named in a cast; the env class loads with the task
     from oamt.strip.crossing_env import StripEnv
@@ -76,8 +77,7 @@ def run(
 ) -> None:
     """Walk `checkpoint` across the strip at each speed `repeats` times and write the outcomes to `output`.
 
-    Crossings run in batches of up to `num_envs` parallel envs. With sand, envs share one MPM grid, so a blow-up
-    in one grows the grid until the GPU runs out of memory: run sand crossings with `--num-envs 1`.
+    Crossings run in batches of up to `num_envs` parallel envs; a sand ground runs one (`--num-envs 1`).
     """
     crossing_speeds = [speed for speed in speeds for _ in range(repeats)]
     batch = min(num_envs, len(crossing_speeds))
@@ -112,7 +112,7 @@ def run(
             # the last batch fills its spare envs with copies, then drops them
             pad = batch - len(chunk)
             records += _run_crossings(env, policy, chunk + chunk[-1:] * pad, seed + b)[: len(chunk)]
-        layout = cast("StripEnv", env.unwrapped).layout
+        layout = cast("StripEnv", env.unwrapped).tracker.layout
         env.close()
 
     rows = aggregate(records)
@@ -127,7 +127,7 @@ def run(
         "physics": physics,
         "ground": ground,
         "layout": asdict(layout),
-        "sand": asdict(strip.sand(layout)) if ground in SANDS else None,
+        "sand": asdict(strip_sand_cfg(layout, ground)) if ground in SANDS else None,
         "seed": seed,
         "created": datetime.now().isoformat(timespec="seconds"),
         "aggregate": rows,

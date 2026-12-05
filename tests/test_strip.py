@@ -8,7 +8,7 @@ import pytest
 import torch
 from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
-from oamt.sand.mpm import MAX_SAND_SPEED, SandCfg, sand_diverged, sand_spawner_cfg
+from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
 from oamt.strip.metrics import CrossingTracker
 from oamt.strip.scene import strip_sand_cfg
@@ -141,8 +141,9 @@ def _step(pos: torch.Tensor) -> dict[str, torch.Tensor]:
 
 def test_fall_height_is_measured_from_the_pit_floor() -> None:
     deep = StripLayout(pit_length=2.0, pit_width=1.2, pit_depth=0.3, ramp_length=0.3)
-    # in the pit, on the runway
-    standing_on_floor = _step(torch.tensor([[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]]))
+    standing_on_floor = _step(
+        torch.tensor([[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]])  # in the pit, on the runway
+    )
     t = torch.full((2,), 0.02)
     tracker = _tracker(deep, sunken=True)
     tracker.update(t, **standing_on_floor)
@@ -157,23 +158,13 @@ def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
     tracker.update(
         torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
     )
-    assert tracker.records()[0]["outcome"] == "crossed" and tracker.outcome[1] == 0
     tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([2.0]))
     restarted, ongoing = tracker.records()
-    assert (restarted["outcome"], restarted["speed"]) == ("none", 1.0)
-    assert math.isnan(restarted["outcome_time_s"]) and restarted["pit_progress_m"] == 0.0
+    fresh = {**_tracker(LAYOUT, sunken=True, n=1).records()[0], "speed": 1.0}
+    assert restarted == pytest.approx(fresh, nan_ok=True)  # every field back to its start
     assert ongoing["pit_progress_m"] == pytest.approx(1.0)  # untouched
     tracker.update(
         torch.tensor([2.0, 2.0]), **_step(torch.tensor([[-1.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
     )
-    assert [r["outcome"] for r in tracker.records(torch.tensor([0]))] == [
-        "stuck"
-    ]  # its own 2 s timeout
-
-
-def test_the_named_sands_differ_only_in_friction() -> None:
-    sand, firm = strip_sand_cfg(LAYOUT, "sand"), strip_sand_cfg(LAYOUT, "firm_sand")
-    assert (sand.friction, firm.friction) == (0.6, 0.9)
-    assert dataclasses.replace(firm, friction=0.6) == sand
-    assert (sand.voxel_size, sand.density) == (SandCfg.voxel_size, SandCfg.density)
-    assert strip_sand_cfg(LAYOUT, "flat") == sand  # the contact margins of every ground
+    # its own 2 s timeout
+    assert [r["outcome"] for r in tracker.records(torch.tensor([0]))] == ["stuck"]

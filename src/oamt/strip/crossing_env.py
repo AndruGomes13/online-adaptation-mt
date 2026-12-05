@@ -12,7 +12,7 @@ from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 from oamt.sand.mpm import reset_sand_solver, sand_diverged
 from oamt.strip.env import StripEnvCfg, StripVelocityCommand
 from oamt.strip.metrics import CrossingTracker, Outcome
-from oamt.strip.scene import add_strip
+from oamt.strip.scene import SANDS, add_strip, strip_sand_cfg
 
 if TYPE_CHECKING:
     from isaaclab_newton.assets.mpm_object.mpm_object_data import MPMObjectData
@@ -27,8 +27,11 @@ class StripEnv(ManagerBasedRLEnv):
 
     def __init__(self, cfg: StripEnvCfg, render_mode: str | None = None, **kwargs: object) -> None:
         strip = cfg.strip
-        self.layout = layout = strip.layout()
-        sand = strip.sand(layout)
+        if strip.ground in SANDS and cfg.scene.num_envs > 1:
+            # the solver history resets for every env at once, under the others still in the sand
+            raise ValueError(f"the {strip.ground} ground runs one env, not {cfg.scene.num_envs}")
+        layout = strip.layout()
+        sand = strip_sand_cfg(layout, strip.ground)
         cfg.scene.env_spacing = layout.total_length + 1.0
         cfg.episode_length_s = strip.max_time + 5.0  # the crossing ends first (stuck at max_time)
         robot = cfg.scene.robot
@@ -56,7 +59,6 @@ class StripEnv(ManagerBasedRLEnv):
         self._sand = self.scene.deformable_objects.get("sand")
         self.tracker.mass = float(robot.data.body_mass.torch[0].sum())
         self._ready = True
-        self.command.set_speeds([strip.speeds[i % len(strip.speeds)] for i in range(self.num_envs)])
         self._start(torch.arange(self.num_envs, device=self.device))
 
     @property
@@ -97,6 +99,6 @@ class StripEnv(ManagerBasedRLEnv):
             self._start(ids)
 
     def _start(self, env_ids: torch.Tensor) -> None:
-        layout, speeds = self.layout, self.command.speeds[env_ids]
+        layout, speeds = self.tracker.layout, self.command.speeds[env_ids]
         walk = 3.0 * (layout.finish_x - layout.spawn_x) / speeds
         self.tracker.start(env_ids, speeds, walk.clamp(max=self.cfg.strip.max_time))

@@ -14,14 +14,12 @@ GROUND_PRIMS = r"/World/envs/env_.*/Ground.*"  # prim path regex of every rigid 
 
 Ground = Literal["flat", "pit", "sand", "firm_sand"]
 """The pit filled flush with the runways, sunken and empty, or sunken and full of sand (`SANDS`)."""
-SANDS = {
-    "sand": 0.6,
-    "firm_sand": 0.9,
-}  # internal friction; the voxel size and density are `SandCfg`'s
+# internal friction; the voxel size and density are `SandCfg`'s
+SANDS = {"sand": 0.6, "firm_sand": 0.9}
 
 
 def strip_sand_cfg(layout: StripLayout, ground: Ground = "sand") -> SandCfg:
-    """The sand of `ground` (any non-sand ground: the default sand, whose spacing sets the contact margins)."""
+    """The sand of `ground`; non-sand grounds get the default sand, whose spacing sets the contact margins."""
     return SandCfg(*layout.sand_region(), friction=SANDS.get(ground, SANDS["sand"]))
 
 

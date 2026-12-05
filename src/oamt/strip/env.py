@@ -7,7 +7,7 @@ them and tracks each crossing, whose outcome ends the episode (`StripTermination
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
@@ -16,10 +16,9 @@ from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
 from isaaclab_tasks.core.velocity.velocity_env_cfg import RoughPhysicsCfg
 
-from oamt.sand.mpm import SandCfg
 from oamt.strip import mdp
 from oamt.strip.layout import StripLayout
-from oamt.strip.scene import Ground, strip_sand_cfg
+from oamt.strip.scene import Ground
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
@@ -30,19 +29,19 @@ class StripVelocityCommand(UniformVelocityCommand):
     """Constant forward speed per env, heading held at 0 (+x)."""
 
     def __init__(self, cfg: UniformVelocityCommandCfg, env: ManagerBasedEnv) -> None:
-        self._speeds = torch.zeros(env.num_envs, device=env.device)
+        strip = cast(
+            "StripEnvCfg", env.cfg
+        ).strip.speeds  # cycled over the envs, from the first sampling on
+        n = env.num_envs
+        self.speeds = torch.tensor([strip[i % len(strip)] for i in range(n)], device=env.device)
         super().__init__(cfg, env)
-
-    @property
-    def speeds(self) -> torch.Tensor:
-        return self._speeds
 
     def set_speeds(self, speeds: Sequence[float]) -> None:
         """Takes effect at the next reset."""
-        self._speeds[:] = torch.as_tensor(speeds, device=self.device)
+        self.speeds[:] = torch.as_tensor(speeds, device=self.device)
 
     def _resample_command(self, env_ids: Sequence[int]) -> None:
-        self.vel_command_b[env_ids, 0] = self._speeds[env_ids]
+        self.vel_command_b[env_ids, 0] = self.speeds[env_ids]
         self.vel_command_b[env_ids, 1:] = 0.0
         self.heading_target[env_ids] = 0.0
         self.is_heading_env[env_ids] = True
@@ -56,7 +55,10 @@ class StripVelocityCommandCfg(UniformVelocityCommandCfg):
 
 @configclass
 class StripCfg:
-    """The strip, its ground and the crossings; set these (or `env.strip.<field>=...` overrides) before building."""
+    """The strip, its ground and the crossings; set these (or `env.strip.<field>=...` overrides) before building.
+
+    A sand ground runs one env: the envs share one MPM grid, whose history only resets for all of them at once.
+    """
 
     ground: Ground = "flat"
     pit_length: float = 2.0
@@ -67,7 +69,7 @@ class StripCfg:
     spawn_gap: float = 1.5
     finish_margin: float = 0.5
     speeds: list[float] = [0.5]  # [m/s] commanded per env, cycled over the envs
-    max_time: float = 30.0  # [s] a crossing is stuck after min(3 x its walking time, max_time)
+    max_time: float = 30.0  # [s] cap on a crossing's timeout
 
     def layout(self) -> StripLayout:
         return StripLayout(
@@ -79,9 +81,6 @@ class StripCfg:
             spawn_gap=self.spawn_gap,
             finish_margin=self.finish_margin,
         )
-
-    def sand(self, layout: StripLayout) -> SandCfg:
-        return strip_sand_cfg(layout, self.ground)
 
 
 @configclass
@@ -110,9 +109,8 @@ class StripEnvCfg(BenchFlatEnvCfg):
         scene = self.scene
         # the strip boxes are the ground; the height scanner is unused and couplers reject contact sensors
         scene.terrain = scene.height_scanner = scene.contact_forces = None
-        scene.robot.spawn.make_uninstanceable = (
-            True  # so the collision margin reaches every collider
-        )
+        # so the collision margin reaches every collider
+        scene.robot.spawn.make_uninstanceable = True
 
         command = self.commands.base_velocity
         self.commands.base_velocity = StripVelocityCommandCfg(

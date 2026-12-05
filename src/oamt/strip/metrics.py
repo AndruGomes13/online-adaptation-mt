@@ -93,10 +93,6 @@ class CrossingTracker:
         ):
             field[env_ids] = value
 
-    @property
-    def done(self) -> bool:
-        return bool((self.outcome != Outcome.NONE).all())
-
     def update(
         self,
         t: torch.Tensor,
