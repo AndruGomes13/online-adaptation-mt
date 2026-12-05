@@ -10,7 +10,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.metrics import CrossingTracker, log
+from oamt.strip.metrics import CrossingTracker, episode_log
 from oamt.strip.scene import strip_sand_cfg
 
 LAYOUT = StripLayout(
@@ -174,12 +174,9 @@ def test_finished_crossings_log_their_outcome_rates_and_metric_means() -> None:
     tracker.update(
         torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.1]]))
     )
-    entries = log(tracker.records())
-    assert (entries["Crossing/crossed"], entries["Crossing/fell"], entries["Crossing/stuck"]) == (
-        0.5,
-        0.5,
-        0.0,
-    )
+    entries = episode_log(tracker.records())
+    outcomes = {k: entries[f"Crossing/{k}"] for k in ("crossed", "fell", "stuck")}
+    assert outcomes == {"crossed": 0.5, "fell": 0.5, "stuck": 0.0}
     assert entries["Crossing/pit_progress_m"] == pytest.approx((2.0 + 1.0) / 2)
 
 
@@ -189,7 +186,22 @@ def test_a_crossing_tracked_in_inference_mode_restarts_outside_it() -> None:
         tracker.update(
             torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
         )
-    tracker.start(
-        torch.tensor([0, 1]), torch.full((2,), 0.5), torch.full((2,), 30.0)
-    )  # the next batch's reset
+    # the next batch's reset
+    tracker.start(torch.tensor([0, 1]), torch.full((2,), 0.5), torch.full((2,), 30.0))
     assert tracker.records()[0]["outcome"] == "none"
+
+
+@pytest.mark.parametrize(
+    ("ground", "num_envs", "match"),
+    [("sandd", 1, "unknown ground"), ("firm_sand", 2, "runs one env")],
+)
+def test_the_strip_env_refuses_a_bad_ground_before_building(
+    ground: str, num_envs: int, match: str
+) -> None:
+    from oamt.strip.crossing_env import StripEnv  # noqa: PLC0415  # loads the env classes
+    from oamt.strip.env import StripEnvCfg  # noqa: PLC0415
+
+    cfg = StripEnvCfg()
+    cfg.strip.ground, cfg.scene.num_envs = ground, num_envs  # ty: ignore[invalid-assignment]
+    with pytest.raises(ValueError, match=match):
+        StripEnv(cfg)

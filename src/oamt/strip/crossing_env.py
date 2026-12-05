@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, cast, get_args
 
 import isaaclab.sim as sim_utils
 import torch
@@ -11,8 +11,8 @@ from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
 from oamt.sand.mpm import reset_sand_solver, sand_diverged
 from oamt.strip.env import StripEnvCfg, StripVelocityCommand
-from oamt.strip.metrics import CrossingTracker, Outcome, log
-from oamt.strip.scene import SANDS, add_strip, strip_sand_cfg
+from oamt.strip.metrics import CrossingTracker, Outcome, episode_log
+from oamt.strip.scene import SANDS, Ground, add_strip, strip_sand_cfg
 
 if TYPE_CHECKING:
     from isaaclab_newton.assets.mpm_object.mpm_object_data import MPMObjectData
@@ -31,6 +31,10 @@ class StripEnv(ManagerBasedRLEnv):
 
     def __init__(self, cfg: StripEnvCfg, render_mode: str | None = None, **kwargs: object) -> None:
         strip = cfg.strip
+        if strip.ground not in get_args(Ground):
+            raise ValueError(
+                f"unknown ground {strip.ground!r}; one of {', '.join(get_args(Ground))}"
+            )
         if strip.ground in SANDS and cfg.scene.num_envs > 1:
             # the solver history resets for every env at once, under the others still in the sand
             raise ValueError(f"the {strip.ground} ground runs one env, not {cfg.scene.num_envs}")
@@ -99,7 +103,7 @@ class StripEnv(ManagerBasedRLEnv):
         super()._reset_idx(env_ids)  # starts a fresh episode log
         if finished:
             self.extras.setdefault("crossings", []).extend(finished)
-            self.extras["log"].update(log(finished))
+            self.extras["log"].update(episode_log(finished))
         if self._sand is not None:
             # the asset reset restores the particles but not the solver history (see `reset_sand_solver`)
             reset_sand_solver()

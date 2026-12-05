@@ -204,7 +204,7 @@ def _nanmean(values: Iterable[float]) -> float:
     return sum(finite) / len(finite) if finite else math.nan
 
 
-def log(records: list[dict[str, object]]) -> dict[str, float]:
+def episode_log(records: list[dict[str, object]]) -> dict[str, float]:
     """Outcome rates and metric means over `records`, as `Crossing/<name>` entries of an env's episode log."""
     entries = {
         f"Crossing/{o}": sum(r["outcome"] == o for r in records) / len(records) for o in OUTCOMES
