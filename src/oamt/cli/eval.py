@@ -1,4 +1,4 @@
-"""Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, reward terms.
+"""Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, episode log means.
 
 The default command rolls out any registered task; `sim2sim` runs the same Mixed-terrain protocol under one
 physics backend and compares with the other's results. Strip crossings are `oamt-strip`.
@@ -34,6 +34,30 @@ from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
 
 app = cyclopts.App(help=__doc__)
+REWARD = "Episode_Reward/"
+
+
+class EpisodeMeans:
+    """Means over the finished episodes of an env's `extras["log"]`, whose entries are means over a step's resets.
+
+    Skipped: entries about every env (`Episode_Termination/`, `Curriculum/`) and NaNs (undefined for every reset).
+    """
+
+    SKIPPED = ("Episode_Termination/", "Curriculum/")
+
+    def __init__(self) -> None:
+        self.sums: defaultdict[str, float] = defaultdict(float)
+        self.counts: defaultdict[str, int] = defaultdict(int)
+
+    def add(self, log: dict[str, object], num_episodes: int) -> None:
+        for key, value in log.items():
+            mean = float(cast("float", value))
+            if not key.startswith(self.SKIPPED) and not math.isnan(mean):
+                self.sums[key] += mean * num_episodes
+                self.counts[key] += num_episodes
+
+    def means(self) -> dict[str, float]:
+        return {key: self.sums[key] / self.counts[key] for key in sorted(self.sums)}
 
 
 @torch.inference_mode()
@@ -48,7 +72,7 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
     lengths: list[float] = []
     falls = 0
     lin_err = ang_err = 0.0
-    term_sums: dict[str, float] = {}
+    episodes = EpisodeMeans()
     for _ in range(num_steps):
         command = base.command_manager.get_command("base_velocity")
         lin_err += (
@@ -67,13 +91,11 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
         lengths.extend(ep_length[done_ids].tolist())
         ep_return[done_ids] = 0.0
         ep_length[done_ids] = 0.0
-        for key, value in extras.get("log", {}).items():
-            if key.startswith("Episode_Reward/"):
-                term = key.split("/", 1)[1]
-                term_sums[term] = term_sums.get(term, 0.0) + float(value) * len(done_ids)
+        episodes.add(extras.get("log", {}), len(done_ids))
     n = max(len(returns), 1)
     samples = num_steps * num_envs
     returns_t = torch.tensor(returns) if returns else torch.zeros(1)
+    means = episodes.means()
     return {
         "num_episodes": len(returns),
         "mean_return": returns_t.mean().item(),
@@ -82,7 +104,10 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
         "fall_rate": falls / n,
         "lin_vel_xy_tracking_error_mps": lin_err / samples,
         "ang_vel_z_tracking_error_radps": ang_err / samples,
-        "episode_reward_terms": {k: v / n for k, v in sorted(term_sums.items())},
+        "episode_reward_terms": {
+            k.removeprefix(REWARD): v for k, v in means.items() if k.startswith(REWARD)
+        },
+        "episode_metrics": {k: v for k, v in means.items() if not k.startswith(REWARD)},
     }
 
 
@@ -150,6 +175,9 @@ def main(
             f"{label:<16}{r['mean_return']:>10.2f}{r['fall_rate']:>11.3f}{r['mean_episode_length_s']:>12.2f}"
             f"{r['lin_vel_xy_tracking_error_mps']:>10.3f}{r['ang_vel_z_tracking_error_radps']:>10.3f}"
         )
+    for label, r in results.items():
+        metrics = cast("dict[str, float]", r["episode_metrics"])
+        lines.extend(f"{label:<16}{key:<40}{value:>10.3f}" for key, value in metrics.items())
     print("\n".join(lines))  # noqa: T201  # CLI report
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)
