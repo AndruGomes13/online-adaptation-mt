@@ -117,7 +117,7 @@ class StripEventsCfg(EventsCfg):
         mode="interval",
         interval_range_s=(0.0, 0.0),
         is_global_time=True,
-        params={"grounds": [], "newton": False},
+        params={"grounds": []},
     )
 
 

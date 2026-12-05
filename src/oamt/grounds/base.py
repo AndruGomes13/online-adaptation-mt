@@ -46,8 +46,9 @@ class GroundsTerm(ManagerTermBase):
     """Event term running the grounds of `params["grounds"]` ((GroundCfg, Patch) pairs) in a built env.
 
     Use it as an interval event every env step (`interval_range_s=(0, 0)`, `is_global_time=True`); Isaac Lab resets
-    it per env. The grounds share the robot's permanent wrench, which it clears before their updates. They start on
-    first use: Newton's solver, which some need, does not exist yet while the managers are built.
+    it per env. The grounds own the robot's permanent wrench: it is cleared before their updates, so no other term
+    may use it. They start on first use: Newton's solver, which some need, does not exist yet while the managers are
+    built.
     """
 
     def __init__(self, cfg: EventTermCfg, env: ManagerBasedEnv) -> None:
@@ -59,14 +60,14 @@ class GroundsTerm(ManagerTermBase):
     def runtimes(self) -> list[Runtime]:
         if self._runtimes is None:
             grounds = cast("list[tuple[GroundCfg, Patch]]", self.cfg.params["grounds"])
-            newton = bool(self.cfg.params["newton"])
-            self._runtimes = [g.start(self._env, patch, newton) for g, patch in grounds]
+            # the first reset may run in a rollout's inference mode; their tensors must outlive it
+            with torch.inference_mode(False):
+                self._runtimes = [g.start(self._env, patch) for g, patch in grounds]
         return self._runtimes
 
     def reset(self, env_ids: Sequence[int] | torch.Tensor | slice | None = None) -> None:
         ids = torch.arange(self.num_envs, device=self.device)
         ids = ids[slice(None) if env_ids is None else env_ids]
-        self.robot.permanent_wrench_composer.reset(env_ids=ids)
         for runtime in self.runtimes:
             runtime.reset(ids)
 
@@ -81,7 +82,7 @@ class GroundCfg:
     """A ground filling a `Patch`; this base one adds nothing.
 
     To put a ground into an env: `add` it to the env config, build the env inside `newton_hooks(world_hook(...))`
-    on Newton, and run it with a `GroundsTerm` event.
+    (on Newton only), and run it with a `GroundsTerm` event.
     """
 
     newton_only: ClassVar[bool] = False
@@ -92,15 +93,21 @@ class GroundCfg:
         """[m] of the colliders the ground adds and of the robot: one particle spacing of the default sand."""
         return SandCfg.voxel_size / PARTICLES_PER_AXIS
 
-    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
         """Add the ground to the env config; call it after every other rigid body of the scene is in."""
 
     def world_hook(self, patch: Patch) -> WorldHook | None:
         """Adds the ground to every Newton world while the env is built (see `newton_hooks`)."""
         return None
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
+    def start(self, env: ManagerBasedEnv, patch: Patch) -> Runtime:
         return Runtime()
+
+
+def on_newton(env_cfg: ManagerBasedEnvCfg) -> bool:
+    from isaaclab_newton.physics import NewtonCfg  # noqa: PLC0415  # loads USD, which must wait for Kit
+
+    return isinstance(env_cfg.sim.physics, NewtonCfg)
 
 
 def require_flat_floor(ground: GroundCfg, patch: Patch) -> None:

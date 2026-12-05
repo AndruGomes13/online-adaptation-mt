@@ -110,12 +110,12 @@ def test_an_elevated_pit_stands_on_the_runways_and_piles_slope_up_to_it() -> Non
 
 
 def test_only_grounds_resting_on_the_floor_refuse_ramps() -> None:
-    env_cfg = SimpleNamespace(scene=SimpleNamespace(), decimation=4)
+    env_cfg = SimpleNamespace(scene=SimpleNamespace())
     for ground in (GravelCfg(), SoilCfg()):
         with pytest.raises(ValueError, match="flat floor"):
-            ground.add(env_cfg, LAYOUT.pit, newton=True)
+            ground.add(env_cfg, LAYOUT.pit)
     for ground in (FoamCfg(), WaterCfg()):
-        ground.add(env_cfg, LAYOUT.pit, newton=True)
+        ground.add(env_cfg, LAYOUT.pit)
 
 
 def test_a_container_lies_outside_its_patch() -> None:
@@ -171,9 +171,9 @@ def test_memory_foam_carries_a_standing_anymal_foot_below_its_cap() -> None:
 
 def test_grounds_name_their_prims_after_the_patch() -> None:
     scene = SimpleNamespace()
-    env_cfg = SimpleNamespace(scene=scene, decimation=4)
-    FoamCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, name="a"), newton=True)
-    FoamCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, x=2.0, name="b"), newton=True)
-    WaterCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, x=4.0, name="c"), newton=True)
+    env_cfg = SimpleNamespace(scene=scene)
+    FoamCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, name="a"))
+    FoamCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, x=2.0, name="b"))
+    WaterCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, x=4.0, name="c"))
     names = set(vars(scene))
     assert {"a_foam", "b_foam", "c_pool_floor"} <= names
