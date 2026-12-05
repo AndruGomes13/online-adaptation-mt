@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import cast
 
 from isaaclab.utils import to_dict
@@ -20,7 +20,7 @@ def check_overrides(env_cfg: object, agent_cfg: object, overrides: Sequence[str]
     """
     roots: dict[str, object] = {"env": env_cfg, "agent": agent_cfg}
     for override in overrides:
-        key = override.split("=", 1)[0].lstrip("-")
+        key = override.split("=", 1)[0]
         root, _, path = key.partition(".")
         node: object = roots.get(root)
         if node is None or not path or key.endswith("+"):  # a preset, or a key Hydra may add
@@ -28,8 +28,8 @@ def check_overrides(env_cfg: object, agent_cfg: object, overrides: Sequence[str]
         *parents, leaf = path.split(".")
         for name in parents:
             node = (
-                cast("dict[str, object]", node)[name]
-                if isinstance(node, dict)
+                cast("Mapping[str, object]", node)[name]
+                if isinstance(node, Mapping)
                 else getattr(node, name)
             )
         if dataclasses.is_dataclass(node) and leaf not in {

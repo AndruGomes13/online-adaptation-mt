@@ -1,4 +1,4 @@
-"""Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, episode log means.
+"""Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, episode means.
 
 The default command rolls out any registered task; `sim2sim` runs the same Mixed-terrain protocol under one
 physics backend and compares with the other's results. Strip crossings are `oamt-strip`.
@@ -79,6 +79,8 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
     returns: list[float] = []
     lengths: list[float] = []
     falls = 0
+    terms = base.termination_manager.active_terms
+    ended_by = dict.fromkeys(terms, 0)  # episodes each termination term ended (several may at once)
     lin_err = ang_err = 0.0
     episodes = EpisodeMeans()
     for _ in range(num_steps):
@@ -95,6 +97,8 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
         if len(done_ids) == 0:
             continue
         falls += int((~extras["time_outs"][done_ids]).sum().item())
+        for term in terms:
+            ended_by[term] += int(base.termination_manager.get_term(term)[done_ids].sum().item())
         returns.extend(ep_return[done_ids].tolist())
         lengths.extend(ep_length[done_ids].tolist())
         ep_return[done_ids] = 0.0
@@ -115,7 +119,8 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
         "episode_reward_terms": {
             k.removeprefix(REWARD): v for k, v in means.items() if k.startswith(REWARD)
         },
-        "episode_metrics": {k: v for k, v in means.items() if not k.startswith(REWARD)},
+        "episode_metrics": {k: v for k, v in means.items() if not k.startswith(REWARD)}
+        | {f"Termination/{term}": count / n for term, count in ended_by.items()},
     }
 
 
