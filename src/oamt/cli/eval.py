@@ -40,7 +40,9 @@ REWARD = "Episode_Reward/"
 class EpisodeMeans:
     """Means over the finished episodes of an env's `extras["log"]`, whose entries are means over a step's resets.
 
-    Skipped: entries about every env (`Episode_Termination/`, `Curriculum/`) and NaNs (undefined for every reset).
+    Skipped: entries about every env (`Episode_Termination/`, `Curriculum/`), non-scalars, and NaNs (undefined for
+    every reset). An entry defined for only some of a step's resets (a strip metric of crossings that never reached
+    the pit) counts as if defined for all of them: `oamt-strip` gives the exact per-crossing means.
     """
 
     SKIPPED = ("Episode_Termination/", "Curriculum/")
@@ -51,10 +53,16 @@ class EpisodeMeans:
 
     def add(self, log: dict[str, object], num_episodes: int) -> None:
         for key, value in log.items():
-            mean = float(cast("float", value))
-            if not key.startswith(self.SKIPPED) and not math.isnan(mean):
-                self.sums[key] += mean * num_episodes
-                self.counts[key] += num_episodes
+            if isinstance(value, torch.Tensor) and value.numel() == 1:
+                value = value.item()
+            if (
+                key.startswith(self.SKIPPED)
+                or not isinstance(value, int | float)
+                or math.isnan(value)
+            ):
+                continue
+            self.sums[key] += value * num_episodes
+            self.counts[key] += num_episodes
 
     def means(self) -> dict[str, float]:
         return {key: self.sums[key] / self.counts[key] for key in sorted(self.sums)}
