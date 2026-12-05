@@ -37,6 +37,7 @@ from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
+from oamt.course.env import PITS  # noqa: E402
 from oamt.strip.env import StripEnvCfg, strip_task  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
 
@@ -191,15 +192,10 @@ def _material(
     return ["--physics", physics, *(f"--overrides=env.strip.{k}={v}" for k, v in strip.items())]
 
 
-MATERIALS = {
-    "flat": _material("flat", 0.10),
-    "gravel": _material("gravel", 0.05, physics="ovphysx"),  # a stone deep
-    "foam": _material("foam", 0.10),
-    "memory_foam": _material("memory_foam", 0.10),
-    "ice": _material("ice", 0.10),
-    "water": _material("water", 0.20, ramp=0.6),
-    "snow": _material("snow", 0.25),
-    "mud": _material("mud", 0.15),
+# gravel on PhysX: MuJoCo Warp drops stone contacts and the stones blow up
+MATERIALS = {"flat": _material("flat", 0.10)} | {
+    ground: _material(ground, depth, "ovphysx" if ground == "gravel" else "newton_mjwarp", ramp)
+    for ground, (depth, ramp) in PITS.items()
 }
 
 
