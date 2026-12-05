@@ -19,7 +19,7 @@ from isaaclab.assets import RigidObjectCfg, RigidObjectCollectionCfg
 from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
-from oamt.grounds.base import GroundCfg, Runtime, add_container, on_newton, require_flat_floor
+from oamt.grounds.base import GroundCfg, Runtime, add_walls, on_newton, require_flat_floor
 from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
@@ -37,7 +37,7 @@ class GravelCfg(GroundCfg):
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
         require_flat_floor(self, patch)
-        add_container(env_cfg, f"{patch.name}_bed", patch, self.contact_margin)
+        add_walls(env_cfg, f"{patch.name}_bed", patch, self.contact_margin)
         stones = self.stones(patch, on_newton(env_cfg))
         # Isaac Lab's clone plan and prim queries compile up to four patterns per object; past the 512 that `re`
         # caches, each is recompiled for every object and the build grows as stones^2 (2.6k stones: >15 min)

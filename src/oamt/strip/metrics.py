@@ -61,9 +61,8 @@ class CrossingTracker:
         self.layout = layout
         # the height the robot walks on over the pit; None: the dug floor, ramps included
         self.pit_z = pit_z
-        self.pit_edge = (
-            pit_edge  # a pile's: `pit_z` slopes down to the runways over this from the pit's sides
-        )
+        # a pile's: `pit_z` slopes down to the runways over this from the pit's sides
+        self.pit_edge = pit_edge
         self.dt = dt
         self.mass = mass
         n = num_envs

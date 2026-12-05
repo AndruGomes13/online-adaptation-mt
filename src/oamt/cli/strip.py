@@ -156,7 +156,7 @@ SUITE_COMMON = [
     "--repeats", "4", "--seed", "42",
     *(f"--overrides=env.strip.{field}={value}" for field, value in (
         ("pit_length", 2.0), ("pit_width", 1.2), ("ramp_length", 0.3), ("side_ramp_length", 0.0),
-        ("spawn_gap", 1.5), ("finish_margin", 0.5), ("max_time", 30.0),
+        ("spawn_gap", 1.5), ("finish_margin", 0.5), ("max_time", 30.0), ("elevated", False),
     )),
 ]  # fmt: skip
 SUITE = {
@@ -174,7 +174,7 @@ MATERIALS_COMMON = [
     "--speeds", "0.25", "0.5", "0.75", "1.0", "--repeats", "4", "--seed", "42", "--num-envs", "16",
     *(f"--overrides=env.strip.{field}={value}" for field, value in (
         ("pit_length", 2.0), ("pit_width", 2.0), ("side_ramp_length", 0.0),
-        ("spawn_gap", 1.5), ("finish_margin", 0.5), ("max_time", 30.0),
+        ("spawn_gap", 1.5), ("finish_margin", 0.5), ("max_time", 30.0), ("elevated", False),
     )),
 ]  # fmt: skip
 

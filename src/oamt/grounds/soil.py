@@ -4,8 +4,7 @@ After every env step a print sinks at once to the depth at which a Bekker pressu
 load. Snow and mud are plastic: a print never rises again. Memory foam rises back toward its rest at `recovery`.
 Mud also drags on the feet sunk into it. Between updates the surface is rigid: it carries a foot like any ground,
 at the carved height. Newton's collision pipeline (the strip preset's) reads the elevations every step and keeps
-one field per env; MuJoCo Warp's own collision shares one field across worlds, so with it the soil runs on one env
-only.
+one field per env; the soil refuses MuJoCo Warp's own collision, which keeps one copy of them.
 """
 
 from __future__ import annotations
@@ -19,7 +18,15 @@ import torch
 import warp as wp
 from isaaclab.sensors import ContactSensorCfg
 
-from oamt.grounds.base import GroundCfg, Runtime, WorldHook, at, push, require_flat_floor
+from oamt.grounds.base import (
+    GroundCfg,
+    Runtime,
+    WorldHook,
+    at,
+    push,
+    require_flat_floor,
+    require_standing,
+)
 from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
@@ -29,9 +36,8 @@ if TYPE_CHECKING:
     from newton import ModelBuilder
 
 SENSOR = "soil_feet"  # the scene's contact sensor on the feet
-MAX_CONTACTS = (
-    1000  # per world: a foot touches several triangles of the field (~400 per world seen)
-)
+# per world: a foot touches several triangles of the field (~400 per world seen)
+MAX_CONTACTS = 1000
 
 
 @dataclass(frozen=True)
@@ -58,6 +64,8 @@ class SoilCfg(GroundCfg):
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
         require_flat_floor(self, patch)
+        if self.edge > 0.0:
+            require_standing(self, patch)
         sensor = ContactSensorCfg(prim_path=f"{{ENV_REGEX_NS}}/Robot/{self.foot_bodies}")
         setattr(env_cfg.scene, SENSOR, sensor)
         # MuJoCo Warp drops contacts past `nconmax` and constraint rows (4 per pyramidal contact) past `njmax`
@@ -86,10 +94,13 @@ class SoilCfg(GroundCfg):
                 min_z=0.0,
                 max_z=patch.depth,
             )
+            # the physics preset's contact, as every other shape's
+            cfg = builder.default_shape_cfg.copy()
+            cfg.mu = self.friction
             builder.add_shape_heightfield(
                 xform=at(pos[0] + cx, pos[1] + cy, pos[2] + patch.z - patch.depth),
                 heightfield=field,
-                cfg=newton.ModelBuilder.ShapeConfig(mu=self.friction),
+                cfg=cfg,
                 color=self.color,
                 label=f"{patch.name}_soil",
             )
@@ -154,21 +165,21 @@ class SoilField(Runtime):
         shapes = [
             i for i, s in enumerate(model.shape_label) if s == label or s.endswith(f"/{label}")
         ]
-        if len(shapes) != env.num_envs:
-            raise RuntimeError(f"found {len(shapes)} soil height fields for {env.num_envs} envs")
-        solver = NewtonManager._solver  # noqa: SLF001
-        if getattr(solver, "_use_mujoco_contacts", False) and env.num_envs > 1:
+        assert model.shape_world is not None
+        worlds = model.shape_world.numpy()[shapes]
+        if not np.array_equal(worlds, np.arange(env.num_envs)):
             raise RuntimeError(
-                "MuJoCo Warp's own collision shares env 0's soil with every env: use Newton's collision "
-                "pipeline (use_mujoco_contacts=False) or one env"
+                f"expected one soil height field per env, in env order; got worlds {worlds}"
             )
-        prioritize_shapes(
-            f"(^|/){label}$"
-        )  # else MuJoCo takes the feet's friction where it is larger
+        if getattr(NewtonManager._solver, "_use_mujoco_contacts", False):  # noqa: SLF001
+            raise RuntimeError(
+                "MuJoCo Warp's own collision keeps one copy of the height fields: use Newton's collision "
+                "pipeline (use_mujoco_contacts=False)"
+            )
+        # else MuJoCo takes the feet's friction where it is larger
+        prioritize_shapes(f"(^|/){label}$")
         self.cfg, self.patch, self.env = cfg, patch, env
         self.elevations = wp.to_torch(model.heightfield_elevations)
-        mjw = getattr(solver, "mjw_model", None)
-        self.mj_elevations = None if mjw is None else wp.to_torch(mjw.hfield_data)
         nrow, ncol = cfg.grid(patch)
         index = model.shape_heightfield_index.numpy()[shapes]
         offsets = torch.as_tensor(model.heightfield_data.numpy()["data_offset"][index])
@@ -221,7 +232,4 @@ class SoilField(Runtime):
             push(self.robot, -cfg.drag * depth[..., None] * vel, self.feet)
 
     def _write(self) -> None:
-        normalized = (self.height / self.patch.depth).flatten(1)
-        self.elevations[self.index] = normalized
-        if self.mj_elevations is not None:  # MuJoCo Warp's single copy, env 0's
-            self.mj_elevations[: normalized.shape[1]] = normalized[0]
+        self.elevations[self.index] = (self.height / self.patch.depth).flatten(1)

@@ -16,8 +16,9 @@ class Patch:
     """A rectangle of ground in the env frame: the surface at height `z`, a floor `depth` below it.
 
     It spans x from `x` to `x + length`, and `width` along y centred on `y`. The floor is flat unless `floor_z`
-    gives its env-frame height at (x, y), as the strip's ramps do. A ground names its prims after `name`, which
-    must be unique among the patches of an env.
+    gives its env-frame height at (x, y), as the strip's ramps do. The ground under the patch is its floor; a `dug`
+    patch also has the ground around it as its walls, while one standing on the ground is open at its sides. A
+    ground names its prims after `name`, which must be unique among the patches of an env.
     """
 
     length: float
@@ -28,6 +29,7 @@ class Patch:
     z: float = 0.0
     floor_z: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None
     name: str = "pit"
+    dug: bool = True
 
     @property
     def center(self) -> tuple[float, float]:
