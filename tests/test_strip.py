@@ -251,27 +251,26 @@ def test_a_raised_patch_moves_every_material_with_its_surface() -> None:
     assert np.asarray(soil.shape_transform[0])[2] == pytest.approx(patch.z - patch.depth)
 
 
-def test_an_elevated_pit_stands_on_the_runways_with_sloped_edges() -> None:
+def test_an_elevated_pit_stands_on_the_runways_and_piles_slope_up_to_it() -> None:
     patch = StripLayout(pit_depth=0.2, ramp_length=0.3, elevated=True).pit
-    assert (patch.z, patch.edge, patch.floor_z) == (0.2, 0.3, None)
+    assert (patch.z, patch.floor_z) == (0.2, None)
     x = torch.tensor([0.0, 0.15, 0.3, 1.0, 1.85])
     torch.testing.assert_close(
-        patch.surface_z(x, torch.zeros(5)), torch.tensor([0.0, 0.1, 0.2, 0.2, 0.1])
+        patch.sloped_surface(x, torch.zeros(5), edge=0.3), torch.tensor([0.0, 0.1, 0.2, 0.2, 0.1])
+    )
+    torch.testing.assert_close(
+        patch.sloped_surface(x, torch.zeros(5), edge=0.0), torch.full((5,), 0.2)
     )
     assert StripLayout(ramp_length=0.0).pit.floor_z is None  # straight walls: a flat-floored box
 
 
-def test_grounds_refuse_profiles_they_cannot_follow() -> None:
+def test_only_grounds_resting_on_the_floor_refuse_ramps() -> None:
     env_cfg = SimpleNamespace(scene=SimpleNamespace(), decimation=4)
-    ramps, pile = LAYOUT.pit, Patch(1.0, 1.0, 0.1, z=0.1, edge=0.2)
-    for ground in (FoamCfg(), GravelCfg(), BoardsCfg(), SoilCfg()):
+    for ground in (GravelCfg(), BoardsCfg(), SoilCfg()):
         with pytest.raises(ValueError, match="flat floor"):
-            ground.add(env_cfg, ramps, newton=True)
-    for ground in (FoamCfg(), GravelCfg(), WaterCfg()):
-        with pytest.raises(ValueError, match="edges"):
-            ground.add(env_cfg, pile, newton=True)
-    SoilCfg().add(env_cfg, pile, newton=True)
-    WaterCfg().add(env_cfg, ramps, newton=True)
+            ground.add(env_cfg, LAYOUT.pit, newton=True)
+    for ground in (FoamCfg(), WaterCfg()):
+        ground.add(env_cfg, LAYOUT.pit, newton=True)
 
 
 def test_a_container_lies_outside_its_patch() -> None:
@@ -294,9 +293,11 @@ def test_a_container_lies_outside_its_patch() -> None:
         assert c[2] + s[2] <= z1 + 1e-9  # no part rises above the surface
 
 
-def test_a_pile_gets_a_floor_but_no_walls() -> None:
+def test_a_sand_pile_gets_a_floor_but_no_walls() -> None:
     scene = SimpleNamespace()
-    add_container(SimpleNamespace(scene=scene), "Pile", Patch(1.0, 1.0, 0.1, z=0.1, edge=0.3), 0.01)
+    add_container(
+        SimpleNamespace(scene=scene), "Pile", Patch(1.0, 1.0, 0.1, z=0.1), 0.01, walls=False
+    )
     assert list(vars(scene)) == ["Pile_floor"]
 
 

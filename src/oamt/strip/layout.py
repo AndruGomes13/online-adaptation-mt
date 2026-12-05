@@ -76,9 +76,8 @@ class StripLayout:
     finish_margin: float = 0.5  # crossed once the base is this far past the end of the pit
     wall_width: float = 0.4
     base_thickness: float = 0.10
-    elevated: bool = (
-        False  # the pit's ground stands on flat runways, sloping up over ramp_length, not dug in
-    )
+    # the pit's ground stands on the runways (ramps unused) instead of filling a dug pit
+    elevated: bool = False
 
     def __post_init__(self) -> None:
         for name in (
@@ -128,18 +127,9 @@ class StripLayout:
 
     @property
     def pit(self) -> Patch:
-        """The patch the pit's ground fills: dug in with the ramps as its floor, or standing on the runways.
-
-        Standing, its surface slopes up over `ramp_length` from the sides, for the grounds that can follow it.
-        """
+        """The patch the pit's ground fills: dug in with the ramps as its floor, or standing on the runways."""
         if self.elevated:
-            return Patch(
-                self.pit_length,
-                self.pit_width,
-                self.pit_depth,
-                z=self.pit_depth,
-                edge=self.ramp_length,
-            )
+            return Patch(self.pit_length, self.pit_width, self.pit_depth, z=self.pit_depth)
         ramps = self.ramp_length > 0.0 or self.side_ramp_length > 0.0
         return Patch(
             self.pit_length, self.pit_width, self.pit_depth, floor_z=self.floor_z if ramps else None

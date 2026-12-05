@@ -73,15 +73,10 @@ class GroundCfg:
         return Runtime()
 
 
-def require_box(
-    ground: GroundCfg, patch: Patch, sloped_floor: bool = False, sloped_edge: bool = False
-) -> None:
-    """Refuse a patch whose floor or surface profile `ground` cannot follow."""
-    name = type(ground).__name__
-    if patch.floor_z is not None and not sloped_floor:
-        raise ValueError(f"{name} needs a flat floor: the patch has a floor profile (ramps)")
-    if patch.edge > 0.0 and not sloped_edge:
-        raise ValueError(f"{name} cannot slope its surface at the edges (patch.edge)")
+def require_flat_floor(ground: GroundCfg, patch: Patch) -> None:
+    """Refuse a patch with a sloped floor (`floor_z`, the strip's ramps): `ground` rests on a flat one."""
+    if patch.floor_z is not None:
+        raise ValueError(f"{type(ground).__name__} needs a flat floor: the patch has ramps")
 
 
 @contextlib.contextmanager
@@ -137,12 +132,16 @@ def add_slab(
 
 
 def add_container(
-    env_cfg: ManagerBasedEnvCfg, prim: str, patch: Patch, margin: float, thickness: float = 0.1
+    env_cfg: ManagerBasedEnvCfg,
+    prim: str,
+    patch: Patch,
+    margin: float,
+    walls: bool = True,
+    thickness: float = 0.1,
 ) -> None:
     """A static floor under `patch` and walls around it up to its surface, as `env_cfg.scene.<prim>_*`.
 
     All of it lies outside the patch, so where the patch is dug into solid ground it sits inside that ground.
-    A patch whose surface slopes down to its floor at the edges (`patch.edge`) gets the floor only.
     """
     (x0, y0, z0), (x1, y1, z1) = patch.bounds
     t = thickness
@@ -153,7 +152,7 @@ def add_container(
         "wall_y0": ((x0, y0 - t, z0), (x1, y0, z1)),
         "wall_y1": ((x0, y1, z0), (x1, y1 + t, z1)),
     }
-    if patch.edge > 0.0:
+    if not walls:
         parts = {"floor": parts["floor"]}
     for name, (lower, upper) in parts.items():
         _box(env_cfg, f"{prim}_{name}", lower, upper, margin)

@@ -210,8 +210,8 @@ def strip(
     Crossings run in batches of up to `num_envs` parallel envs. With sand, envs share one MPM grid, so a blow-up
     in one grows the grid until the GPU runs out of memory: run sand crossings with `--num-envs 1`. The env is
     `task`'s, including its physics preset (the benchmark tasks use the rough preset's MuJoCo-Warp settings).
-    With `elevated`, the ground stands `pit_depth` high on the runways instead of filling a dug pit; snow, mud and
-    sand then slope up over `ramp_length`.
+    With `elevated`, the ground stands `pit_depth` high on the runways instead of filling a dug pit; use a pile
+    (`snow_pile`, `mud_pile`, `sand_pile`) for the grounds with no sides of their own.
     """
     layout = StripLayout(
         pit_length=pit_length,

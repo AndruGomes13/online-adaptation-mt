@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import torch
 from isaaclab.assets import ArticulationCfg, RigidObjectCfg
 
-from oamt.grounds.base import GroundCfg, Runtime, add_container, require_box
+from oamt.grounds.base import GroundCfg, Runtime, add_container
 from oamt.grounds.patch import Patch
 from oamt.sand.mpm import (
     PARTICLES_PER_AXIS,
@@ -34,6 +35,7 @@ class MPMSandCfg(GroundCfg):
     voxel_size: float = SandCfg.voxel_size  # [m] MPM grid voxel
     friction: float = SandCfg.friction  # internal friction coefficient
     density: float = SandCfg.density  # [kg/m^3]
+    edge: float = 0.0  # [m] the surface slopes down to the floor over this distance from the sides: a pile, unwalled
 
     def block(self, patch: Patch) -> SandCfg:
         """The patch's box; `add` keeps the particles between its floor and surface profiles."""
@@ -44,10 +46,10 @@ class MPMSandCfg(GroundCfg):
         return self.voxel_size / PARTICLES_PER_AXIS
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
-        require_box(self, patch, sloped_floor=True, sloped_edge=True)
-        add_container(env_cfg, "SandBox", patch, self.contact_margin)
+        add_container(env_cfg, "SandBox", patch, self.contact_margin, walls=self.edge == 0.0)
         bodies = rigid_bodies(env_cfg.scene)
-        add_sand(env_cfg.scene, env_cfg.sim, self.block(patch), bodies, patch.inside)
+        mask = partial(patch.inside, edge=self.edge)
+        add_sand(env_cfg.scene, env_cfg.sim, self.block(patch), bodies, mask)
 
     def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
         return Sand(env)
@@ -64,6 +66,9 @@ def rigid_bodies(scene: InteractiveSceneCfg) -> list[str]:
 
 SAND = MPMSandCfg()
 FIRM_SAND = MPMSandCfg(friction=0.9)
+SAND_PILE = MPMSandCfg(
+    friction=0.9, edge=0.3
+)  # for a raised patch: 18 deg sides at 10 cm, well under repose
 
 
 class Sand(Runtime):

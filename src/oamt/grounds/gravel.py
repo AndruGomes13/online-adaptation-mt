@@ -18,7 +18,7 @@ from isaaclab.assets import RigidObjectCfg, RigidObjectCollectionCfg
 from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
-from oamt.grounds.base import GroundCfg, Runtime, add_container, require_box
+from oamt.grounds.base import GroundCfg, Runtime, add_container, require_flat_floor
 from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ class GravelCfg(GroundCfg):
     seed: int = 0
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
-        require_box(self, patch)
+        require_flat_floor(self, patch)
         add_container(env_cfg, "GravelBed", patch, self.contact_margin)
         stones = self.stones(patch, newton)
         # Isaac Lab's clone plan and prim queries compile up to four patterns per object; past the 512 that `re`

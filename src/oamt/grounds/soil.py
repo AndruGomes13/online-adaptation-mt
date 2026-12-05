@@ -11,7 +11,7 @@ only.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import numpy as np
@@ -19,7 +19,7 @@ import torch
 import warp as wp
 from isaaclab.sensors import ContactSensorCfg
 
-from oamt.grounds.base import GroundCfg, Runtime, WorldHook, at, push, require_box
+from oamt.grounds.base import GroundCfg, Runtime, WorldHook, at, push, require_flat_floor
 from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
@@ -33,7 +33,7 @@ SENSOR = "soil_feet"  # the scene's contact sensor on the feet
 
 @dataclass(frozen=True)
 class SoilCfg(GroundCfg):
-    """With a sloped `patch.edge` it can lie on the ground as a pile: a height field has no sides to step into."""
+    """With an `edge`, it can lie on the ground as a pile: a height field has no sides to step into."""
 
     newton_only: ClassVar[bool] = True
 
@@ -42,6 +42,9 @@ class SoilCfg(GroundCfg):
     max_sink: float = 0.07  # [m]
     drag: float = 0.0  # [N / (m depth * m/s)] on each foot below the undisturbed surface
     recovery: float = 0.0  # [m/s] the surface rises back toward its rest; 0 is plastic
+    edge: float = (
+        0.0  # [m] the surface slopes down to the floor over this distance from the sides: a pile
+    )
     res: float = 0.02  # [m] grid spacing
     headroom: float = 0.05  # [m] height range above the undisturbed surface
     friction: float = 0.4
@@ -53,7 +56,7 @@ class SoilCfg(GroundCfg):
         return round(patch.width / self.res) + 1, round(patch.length / self.res) + 1
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
-        require_box(self, patch, sloped_edge=True)
+        require_flat_floor(self, patch)
         sensor = ContactSensorCfg(
             prim_path=f"{{ENV_REGEX_NS}}/Robot/{self.foot_bodies}",
             history_length=env_cfg.decimation,  # the load is averaged over the env step
@@ -93,6 +96,8 @@ class SoilCfg(GroundCfg):
 
 SNOW = SoilCfg()
 MUD = SoilCfg(k=3.5e5, max_sink=0.06, drag=2000.0, friction=0.5, color=(0.33, 0.25, 0.19))
+SNOW_PILE = replace(SNOW, edge=0.4)  # for a raised patch: no sides, sloped up from the ground
+MUD_PILE = replace(MUD, edge=0.4)
 # stiffer than snow (a standing ANYmal foot, ~150 N, sinks ~3 cm); a 3 cm print fills back in about a second
 MEMORY_FOAM = SoilCfg(k=2.0e6, max_sink=0.05, recovery=0.03, friction=0.9, color=(0.62, 0.55, 0.78))
 
@@ -165,7 +170,7 @@ class SoilField(Runtime):
         self.y, self.x = torch.meshgrid(ys, xs, indexing="ij")
         self.base = patch.z - patch.depth  # the height field's base, env frame
         self.rest = (
-            patch.surface_z(self.x, self.y) - self.base
+            patch.sloped_surface(self.x, self.y, cfg.edge) - self.base
         )  # the undisturbed surface over the base
         self.height = self.rest.expand(env.num_envs, nrow, ncol)
         self.reset()
@@ -195,7 +200,9 @@ class SoilField(Runtime):
         # a foot on the ground around the patch carves nothing, even where its print would reach in
         loaded = (load > 0.0) & self.patch.contains(feet)
         inside = (dx**2 + dy**2 < radius[..., None, None] ** 2) & loaded[..., None, None]
-        surface = self.patch.surface_z(feet[..., 0], feet[..., 1])  # undisturbed, under each foot
+        surface = self.patch.sloped_surface(
+            feet[..., 0], feet[..., 1], cfg.edge
+        )  # undisturbed, under each foot
         floor = (surface - self.base - sink)[..., None, None]
         carve = (
             torch.where(inside, floor, torch.inf).amin(dim=1).clamp(min=0.0)

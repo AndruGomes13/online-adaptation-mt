@@ -15,10 +15,8 @@ Vec3 = tuple[float, float, float]
 class Patch:
     """A rectangle of ground in the env frame: the surface at height `z`, a floor `depth` below it.
 
-    It spans x from `x` to `x + length`, and `width` along y centred on `y`. Two optional profiles shape it:
-    `floor_z` gives the floor's env-frame height at (x, y) (the strip's ramps), and `edge` slopes the surface
-    down to the floor over that distance from the sides, as on a pile. A ground that cannot follow a profile
-    refuses the patch (`require_box`).
+    It spans x from `x` to `x + length`, and `width` along y centred on `y`. The floor is flat unless `floor_z`
+    gives its env-frame height at (x, y), as the strip's ramps do.
     """
 
     length: float
@@ -28,7 +26,6 @@ class Patch:
     y: float = 0.0
     z: float = 0.0
     floor_z: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None
-    edge: float = 0.0
 
     @property
     def center(self) -> tuple[float, float]:
@@ -47,17 +44,17 @@ class Patch:
         x, y = pos[..., 0] - self.x, pos[..., 1] - self.y
         return (x > 0.0) & (x < self.length) & (y.abs() < self.width / 2)
 
-    def surface_z(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-        """Env-frame height of the surface at (x, y): `z`, sloping down to the floor over `edge` at the sides."""
-        if self.edge == 0.0:
+    def sloped_surface(self, x: torch.Tensor, y: torch.Tensor, edge: float) -> torch.Tensor:
+        """Height of a surface at `z` that slopes down to the floor over `edge` from the sides, as a pile's."""
+        if edge == 0.0:
             return torch.full_like(x, self.z)
         to_end = torch.minimum(x - self.x, self.x + self.length - x)
         to_side = torch.minimum(to_end, self.width / 2 - (y - self.y).abs())
-        return self.z - self.depth * (1.0 - (to_side / self.edge).clamp(0.0, 1.0))
+        return self.z - self.depth * (1.0 - (to_side / edge).clamp(0.0, 1.0))
 
-    def inside(self, points: np.ndarray) -> np.ndarray:
-        """Mask of `points` (N, 3) between the floor and the surface."""
+    def inside(self, points: np.ndarray, edge: float = 0.0) -> np.ndarray:
+        """Mask of `points` (N, 3) between the floor and the surface (sloped over `edge`, see `sloped_surface`)."""
         x, y, z = points[:, 0], points[:, 1], points[:, 2]
         floor = self.z - self.depth if self.floor_z is None else self.floor_z(x, y)
-        surface = self.surface_z(torch.as_tensor(x), torch.as_tensor(y)).numpy()
+        surface = self.sloped_surface(torch.as_tensor(x), torch.as_tensor(y), edge).numpy()
         return (z > floor) & (z < surface)

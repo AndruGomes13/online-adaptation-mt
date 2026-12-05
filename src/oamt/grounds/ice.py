@@ -11,7 +11,7 @@ from isaaclab.sim.spawners.materials import (
 )
 from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg
 
-from oamt.grounds.base import GroundCfg, Runtime, add_slab, require_box
+from oamt.grounds.base import GroundCfg, Runtime, add_slab
 from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
@@ -27,7 +27,6 @@ class IceCfg(GroundCfg):
     color: tuple[float, float, float] = (0.78, 0.9, 0.98)
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
-        require_box(self, patch)
         material: list[RigidBodyMaterialFragment] = [
             UsdPhysicsRigidBodyMaterialCfg(
                 static_friction=self.friction, dynamic_friction=self.friction

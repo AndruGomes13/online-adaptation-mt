@@ -16,7 +16,7 @@ from oamt.grounds.base import (
     WorldHook,
     add_container,
     at,
-    require_box,
+    require_flat_floor,
 )
 from oamt.grounds.patch import Patch
 
@@ -38,7 +38,7 @@ class BoardsCfg(GroundCfg):
     density: float = 600.0
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
-        require_box(self, patch)
+        require_flat_floor(self, patch)
         add_container(env_cfg, "BoardsBed", patch, self.contact_margin)
 
     def world_hook(self, patch: Patch) -> WorldHook:

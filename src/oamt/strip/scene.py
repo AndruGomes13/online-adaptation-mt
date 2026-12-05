@@ -9,9 +9,9 @@ from oamt.grounds.boards import BoardsCfg
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.ice import IceCfg
-from oamt.grounds.sand import FIRM_SAND, SAND
+from oamt.grounds.sand import FIRM_SAND, SAND, SAND_PILE
 from oamt.grounds.seesaw import SeesawCfg
-from oamt.grounds.soil import MEMORY_FOAM, MUD, SNOW
+from oamt.grounds.soil import MEMORY_FOAM, MUD, MUD_PILE, SNOW, SNOW_PILE
 from oamt.grounds.water import WaterCfg
 from oamt.sand.mpm import kinematic_box_cfg
 from oamt.strip.layout import StripLayout
@@ -24,11 +24,14 @@ Ground = Literal[
     "pit",
     "sand",
     "firm_sand",
+    "sand_pile",
     "gravel",
     "balance_boards",
     "seesaw",
     "snow",
     "mud",
+    "snow_pile",
+    "mud_pile",
     "foam",
     "memory_foam",
     "ice",
@@ -40,11 +43,14 @@ GROUNDS: dict[str, GroundCfg] = {
     "pit": GroundCfg(),
     "sand": SAND,
     "firm_sand": FIRM_SAND,
+    "sand_pile": SAND_PILE,
     "gravel": GravelCfg(),
     "balance_boards": BoardsCfg(),
     "seesaw": SeesawCfg(),
     "snow": SNOW,
     "mud": MUD,
+    "snow_pile": SNOW_PILE,
+    "mud_pile": MUD_PILE,
     "foam": FoamCfg(),
     "memory_foam": MEMORY_FOAM,
     "ice": IceCfg(),
@@ -63,12 +69,13 @@ def dug(ground: Ground, layout: StripLayout) -> bool:
 
 def pit_z(ground: Ground, layout: StripLayout) -> float | None:
     """The height the robot walks on over the pit, for the fall check; None: the dug floor, ramps included."""
-    if ground == "flat" or (layout.elevated and ground == "pit"):
+    if ground == "flat":
         return 0.0
+    on_floor = ground == "pit" or ground_cfg(ground).stands_on_floor
+    if layout.elevated:
+        return 0.0 if on_floor else layout.pit_depth
     # dug-in sand keeps the pit floor of SUITE_VERSION 2, though the robot walks on the sand
-    if ground in ("pit", "sand", "firm_sand") or ground_cfg(ground).stands_on_floor:
-        return 0.0 if layout.elevated else None
-    return layout.pit_depth if layout.elevated else 0.0
+    return None if on_floor or ground in ("sand", "firm_sand") else 0.0
 
 
 def add_strip(

@@ -8,16 +8,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
-from oamt.grounds.base import (
-    HINGE,
-    GroundCfg,
-    Hinges,
-    Runtime,
-    WorldHook,
-    add_slab,
-    at,
-    require_box,
-)
+from oamt.grounds.base import HINGE, GroundCfg, Hinges, Runtime, WorldHook, add_slab, at
 from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
@@ -37,7 +28,6 @@ class SeesawCfg(GroundCfg):
     density: float = 600.0
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
-        require_box(self, patch)
         add_slab(env_cfg, "SeesawBase", patch, self.contact_margin)
 
     def world_hook(self, patch: Patch) -> WorldHook:

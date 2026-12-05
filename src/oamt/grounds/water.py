@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, ClassVar
 import numpy as np
 import torch
 
-from oamt.grounds.base import GroundCfg, Runtime, WorldHook, add_container, at, push, require_box
+from oamt.grounds.base import GroundCfg, Runtime, WorldHook, add_container, at, push
 from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
@@ -32,7 +32,6 @@ class WaterCfg(GroundCfg):
     body_density: float = 1000.0
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
-        require_box(self, patch, sloped_floor=True)
         add_container(env_cfg, "WaterPool", patch, self.contact_margin)
 
     def world_hook(self, patch: Patch) -> WorldHook:
