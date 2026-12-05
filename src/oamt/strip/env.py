@@ -29,11 +29,10 @@ class StripVelocityCommand(UniformVelocityCommand):
     """Constant forward speed per env, heading held at 0 (+x)."""
 
     def __init__(self, cfg: UniformVelocityCommandCfg, env: ManagerBasedEnv) -> None:
-        strip = cast(
-            "StripEnvCfg", env.cfg
-        ).strip.speeds  # cycled over the envs, from the first sampling on
+        # cycled over the envs, from the first sampling on
+        speeds = cast("StripEnvCfg", env.cfg).strip.speeds
         n = env.num_envs
-        self.speeds = torch.tensor([strip[i % len(strip)] for i in range(n)], device=env.device)
+        self.speeds = torch.tensor([speeds[i % len(speeds)] for i in range(n)], device=env.device)
         super().__init__(cfg, env)
 
     def set_speeds(self, speeds: Sequence[float]) -> None:

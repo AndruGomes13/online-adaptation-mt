@@ -11,7 +11,7 @@ from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
 from oamt.sand.mpm import reset_sand_solver, sand_diverged
 from oamt.strip.env import StripEnvCfg, StripVelocityCommand
-from oamt.strip.metrics import CrossingTracker, Outcome
+from oamt.strip.metrics import CrossingTracker, Outcome, log
 from oamt.strip.scene import SANDS, add_strip, strip_sand_cfg
 
 if TYPE_CHECKING:
@@ -21,7 +21,11 @@ ROBOT_PRIMS = r"/World/envs/env_.*/Robot"
 
 
 class StripEnv(ManagerBasedRLEnv):
-    """Each episode is one crossing at the env's commanded speed; `crossings` collects the finished ones."""
+    """Each episode is one crossing at the env's commanded speed.
+
+    A step's finished crossings come out as `extras["crossings"]` (one record per crossing, with its env index) and
+    as their outcome rates and metric means in `extras["log"]["Crossing/..."]`.
+    """
 
     cfg: StripEnvCfg
 
@@ -41,7 +45,6 @@ class StripEnv(ManagerBasedRLEnv):
             NewtonCollisionCfg(contact_margin=sand.particle_spacing, contact_gap=0.0),
         ]
         add_strip(cfg.scene, cfg.sim, layout, sand, strip.ground, [ROBOT_PRIMS])
-        self.crossings: list[dict[str, object]] = []  # finished crossings, with their env index
         self.tracker = CrossingTracker(
             layout,
             cfg.scene.num_envs,
@@ -70,6 +73,7 @@ class StripEnv(ManagerBasedRLEnv):
         if self._tracked_step == self.common_step_counter:
             return
         self._tracked_step = self.common_step_counter
+        self.extras["crossings"] = []  # filled by this step's resets
         data, origins = self.scene["robot"].data, self.scene.env_origins
         diverged = None
         if self._sand is not None:
@@ -87,11 +91,15 @@ class StripEnv(ManagerBasedRLEnv):
 
     def _reset_idx(self, env_ids: torch.Tensor | slice) -> None:
         ids = torch.arange(self.num_envs, device=self.device)[env_ids]
+        finished = []
         if self._ready:
             done = ids[self.tracker.outcome[ids] != Outcome.NONE]
-            for env_id, record in zip(done.tolist(), self.tracker.records(done), strict=True):
-                self.crossings.append({"env": env_id, **record})
-        super()._reset_idx(env_ids)
+            records = self.tracker.records(done)
+            finished = [{"env": i, **r} for i, r in zip(done.tolist(), records, strict=True)]
+        super()._reset_idx(env_ids)  # starts a fresh episode log
+        if finished:
+            self.extras.setdefault("crossings", []).extend(finished)
+            self.extras["log"].update(log(finished))
         if self._sand is not None:
             # the asset reset restores the particles but not the solver history (see `reset_sand_solver`)
             reset_sand_solver()

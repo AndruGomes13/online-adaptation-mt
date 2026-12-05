@@ -38,7 +38,7 @@ import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
 from oamt.strip.env import StripEnvCfg  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
-from oamt.strip.scene import SANDS, Ground, strip_sand_cfg  # noqa: E402
+from oamt.strip.scene import SANDS, strip_sand_cfg  # noqa: E402
 
 if TYPE_CHECKING:  # only named in a cast; the env class loads with the task
     from oamt.strip.crossing_env import StripEnv
@@ -54,15 +54,7 @@ def run(
     output: Path,
     *,
     task: str = STRIP_TASK,
-    ground: Ground = "flat",
     physics: str = "newton_mjwarp",
-    pit_length: float = 2.0,
-    pit_width: float = 1.2,
-    pit_depth: float = 0.10,
-    ramp_length: float = 0.3,
-    side_ramp_length: float = 0.0,
-    spawn_gap: float = 1.5,
-    finish_margin: float = 0.5,
     speeds: Annotated[tuple[float, ...], cyclopts.Parameter(consume_multiple=True)] = (
         0.25,
         0.5,
@@ -70,27 +62,24 @@ def run(
         1.0,
     ),
     repeats: int = 4,
-    max_time: float = 30.0,
     num_envs: int = 16,
     seed: int = 42,
     device: str = "cuda:0",
+    overrides: tuple[str, ...] = (),
 ) -> None:
     """Walk `checkpoint` across the strip at each speed `repeats` times and write the outcomes to `output`.
 
-    Crossings run in batches of up to `num_envs` parallel envs; a sand ground runs one (`--num-envs 1`).
+    The strip and its ground are the task's config: set them with `--overrides env.strip.<field>=<value>` (repeat
+    the flag), e.g. `env.strip.ground=sand`. Crossings run in batches of up to `num_envs` parallel envs; a sand
+    ground runs one.
     """
-    crossing_speeds = [speed for speed in speeds for _ in range(repeats)]
-    batch = min(num_envs, len(crossing_speeds))
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
     env_cfg, agent_cfg = resolve_task_config(
-        task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}"]
+        task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}", *overrides]
     )
-    env_cfg = cast(StripEnvCfg, env_cfg)
-    strip = env_cfg.strip
-    strip.ground, strip.max_time = ground, max_time
-    strip.pit_length, strip.pit_width, strip.pit_depth = pit_length, pit_width, pit_depth
-    strip.ramp_length, strip.side_ramp_length = ramp_length, side_ramp_length
-    strip.spawn_gap, strip.finish_margin = spawn_gap, finish_margin
+    strip = cast(StripEnvCfg, env_cfg).strip
+    crossing_speeds = [speed for speed in speeds for _ in range(repeats)]
+    batch = 1 if strip.ground in SANDS else min(num_envs, len(crossing_speeds))
     agent_cfg = cast(
         RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
     )
@@ -121,10 +110,12 @@ def run(
     print("  ".join(f"{c:>{w}}" for c, w in zip(columns, widths, strict=True)))  # noqa: T201  # CLI report
     for row in rows:
         print("  ".join(f"{row[c]:>{w}.3f}" for c, w in zip(columns, widths, strict=True)))  # noqa: T201
+    ground = strip.ground
     result = {
         "checkpoint": str(checkpoint.resolve()),
         "task": task,
         "physics": physics,
+        "overrides": list(overrides),
         "ground": ground,
         "layout": asdict(layout),
         "sand": asdict(strip_sand_cfg(layout, ground)) if ground in SANDS else None,
@@ -149,16 +140,15 @@ def _run_crossings(
     base = cast("StripEnv", env.unwrapped)
     base.command.set_speeds(speeds)
     base.reset(seed=seed)  # samples the commands with the new speeds and starts every crossing
-    base.crossings.clear()
     obs = env.get_observations()
     first: dict[int, dict[str, object]] = {}
     steps = math.ceil(base.cfg.strip.max_time / base.step_dt) + 1
     with torch.inference_mode():
         for _ in range(steps):
-            obs, *_ = env.step(policy(obs))
-            for crossing in base.crossings:
+            obs, _, _, extras = env.step(policy(obs))
+            for crossing in extras.get("crossings", []):
+                crossing = dict(crossing)
                 first.setdefault(cast(int, crossing.pop("env")), crossing)
-            base.crossings.clear()
             if len(first) == len(speeds):
                 break
     return [first[i] for i in range(len(speeds))]
@@ -167,18 +157,22 @@ def _run_crossings(
 # v2: the fall height is measured from the pit floor and the strip runs under the rough task's Newton preset
 # (pyramidal cone, impratio 1), so v1 results from the old repo are not comparable.
 SUITE_VERSION = 2
-# Every setting is spelled out so a change of the `run` defaults does not change the suite; change the
-# conditions only together with SUITE_VERSION so results stay comparable across methods.
+# Every setting is spelled out so a change of the defaults does not change the suite; change the conditions
+# only together with SUITE_VERSION so results stay comparable across methods.
 SUITE_COMMON = [
-    "--pit-length", "2.0", "--pit-width", "1.2", "--ramp-length", "0.3", "--side-ramp-length", "0.0",
-    "--speeds", "0.25", "0.5", "0.75", "1.0",
-    "--spawn-gap", "1.5", "--finish-margin", "0.5", "--physics", "newton_mjwarp",
-    "--repeats", "4", "--max-time", "30", "--seed", "42",
+    "--speeds", "0.25", "0.5", "0.75", "1.0", "--physics", "newton_mjwarp",
+    "--repeats", "4", "--seed", "42",
+    *(f"--overrides=env.strip.{field}={value}" for field, value in (
+        ("pit_length", 2.0), ("pit_width", 1.2), ("ramp_length", 0.3), ("side_ramp_length", 0.0),
+        ("spawn_gap", 1.5), ("finish_margin", 0.5), ("max_time", 30.0),
+    )),
 ]  # fmt: skip
 SUITE = {
-    "flat": ["--ground", "flat", "--num-envs", "16", "--pit-depth", "0.10"],
+    "flat": ["--num-envs", "16", "--overrides=env.strip.ground=flat", "--overrides=env.strip.pit_depth=0.1"],
     # one sand condition keeps a run near an hour (a sand crossing takes up to ~5 min): deep, firm sand
-    "firm_20cm": ["--ground", "firm_sand", "--num-envs", "1", "--pit-depth", "0.20"],
+    "firm_20cm": [
+        "--num-envs", "1", "--overrides=env.strip.ground=firm_sand", "--overrides=env.strip.pit_depth=0.2"
+    ],
 }  # fmt: skip
 
 

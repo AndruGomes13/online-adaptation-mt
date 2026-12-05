@@ -10,7 +10,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.metrics import CrossingTracker
+from oamt.strip.metrics import CrossingTracker, log
 from oamt.strip.scene import strip_sand_cfg
 
 LAYOUT = StripLayout(
@@ -141,9 +141,8 @@ def _step(pos: torch.Tensor) -> dict[str, torch.Tensor]:
 
 def test_fall_height_is_measured_from_the_pit_floor() -> None:
     deep = StripLayout(pit_length=2.0, pit_width=1.2, pit_depth=0.3, ramp_length=0.3)
-    standing_on_floor = _step(
-        torch.tensor([[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]])  # in the pit, on the runway
-    )
+    # in the pit, on the runway
+    standing_on_floor = _step(torch.tensor([[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]]))
     t = torch.full((2,), 0.02)
     tracker = _tracker(deep, sunken=True)
     tracker.update(t, **standing_on_floor)
@@ -168,3 +167,17 @@ def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
     )
     # its own 2 s timeout
     assert [r["outcome"] for r in tracker.records(torch.tensor([0]))] == ["stuck"]
+
+
+def test_finished_crossings_log_their_outcome_rates_and_metric_means() -> None:
+    tracker = _tracker(LAYOUT, sunken=True)
+    tracker.update(
+        torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.1]]))
+    )
+    entries = log(tracker.records())
+    assert (entries["Crossing/crossed"], entries["Crossing/fell"], entries["Crossing/stuck"]) == (
+        0.5,
+        0.5,
+        0.0,
+    )
+    assert entries["Crossing/pit_progress_m"] == pytest.approx((2.0 + 1.0) / 2)

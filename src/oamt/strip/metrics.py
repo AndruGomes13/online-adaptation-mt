@@ -12,6 +12,7 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable
 from enum import IntEnum
+from typing import cast
 
 import torch
 
@@ -200,6 +201,16 @@ class CrossingTracker:
 def _nanmean(values: Iterable[float]) -> float:
     finite = [v for v in values if not math.isnan(v)]
     return sum(finite) / len(finite) if finite else math.nan
+
+
+def log(records: list[dict[str, object]]) -> dict[str, float]:
+    """Outcome rates and metric means over `records`, as `Crossing/<name>` entries of an env's episode log."""
+    entries = {
+        f"Crossing/{o}": sum(r["outcome"] == o for r in records) / len(records) for o in OUTCOMES
+    }
+    return entries | {
+        f"Crossing/{m}": _nanmean(cast(float, r[m]) for r in records) for m in METRICS
+    }
 
 
 def aggregate(records: list[dict[str, object]]) -> list[dict[str, object]]:

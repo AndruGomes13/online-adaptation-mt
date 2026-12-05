@@ -17,7 +17,7 @@ uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Finetune --max_iterations 20
 uv run oamt-train --task Oamt-Bench-Compliant-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --overrides "env.scene.terrain.stiffness=[2500.0]" --overrides "env.scene.terrain.damping=[106.0]"
 # Strip crossing on Newton (rigid pit, empty pit or MPM sand) and the fixed benchmark suite
-uv run oamt-strip run <run>/model_1499.pt out.json --ground sand --num-envs 1
+uv run oamt-strip run <run>/model_1499.pt out.json --overrides env.strip.ground=sand --overrides env.strip.pit_depth=0.2
 uv run oamt-strip suite <run>/model_1499.pt ppo_flat
 # RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-AnymalD --num_envs 4096 physics=ovphysx
