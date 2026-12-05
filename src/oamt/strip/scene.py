@@ -5,12 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 from oamt.grounds.base import GroundCfg
-from oamt.grounds.boards import BoardsCfg
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.ice import IceCfg
 from oamt.grounds.sand import FIRM_SAND, SAND, SAND_PILE
-from oamt.grounds.seesaw import SeesawCfg
 from oamt.grounds.soil import MEMORY_FOAM, MUD, MUD_PILE, SNOW, SNOW_PILE
 from oamt.grounds.water import WaterCfg
 from oamt.sand.mpm import kinematic_box_cfg
@@ -26,8 +24,6 @@ Ground = Literal[
     "firm_sand",
     "sand_pile",
     "gravel",
-    "balance_boards",
-    "seesaw",
     "snow",
     "mud",
     "snow_pile",
@@ -45,8 +41,6 @@ GROUNDS: dict[str, GroundCfg] = {
     "firm_sand": FIRM_SAND,
     "sand_pile": SAND_PILE,
     "gravel": GravelCfg(),
-    "balance_boards": BoardsCfg(),
-    "seesaw": SeesawCfg(),
     "snow": SNOW,
     "mud": MUD,
     "snow_pile": SNOW_PILE,

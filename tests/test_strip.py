@@ -13,7 +13,6 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 import oamt.grounds
 from oamt.grounds.base import add_container
-from oamt.grounds.boards import BoardsCfg
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.patch import Patch
@@ -165,12 +164,6 @@ def test_snow_sinkage_carries_the_load_up_to_the_cap() -> None:
     assert z[3] == pytest.approx(cfg.max_sink)
 
 
-def test_boards_that_would_swing_through_the_pit_floor_are_rejected() -> None:
-    shallow = StripLayout(pit_length=2.0, pit_width=1.0, pit_depth=0.05, ramp_length=0.0)
-    with pytest.raises(ValueError, match="swing"):
-        BoardsCfg().world_hook(shallow.pit)
-
-
 def test_snow_print_is_the_foot_wide_once_sunk_past_its_radius() -> None:
     cfg = SoilCfg(foot_radius=0.03)
     sink = torch.tensor([0.0, 0.01, 0.03, 0.05, 0.07])
@@ -187,7 +180,7 @@ def test_falls_count_from_what_the_robot_walks_on() -> None:
     dug, raised = StripLayout(pit_depth=0.2), StripLayout(pit_depth=0.2, elevated=True)
     for ground in ("pit", "water", "sand", "firm_sand"):
         assert pit_z(ground, dug) is None  # the dug floor
-    for ground in ("flat", "foam", "ice", "gravel", "balance_boards", "snow", "mud", "seesaw"):
+    for ground in ("flat", "foam", "ice", "gravel", "snow", "mud", "memory_foam"):
         assert pit_z(ground, dug) == 0.0
         assert pit_z(ground, raised) == (0.0 if ground == "flat" else 0.2)
     assert pit_z("water", raised) == 0.0  # the pool's floor is the runway
@@ -242,10 +235,6 @@ def test_a_raised_patch_moves_every_material_with_its_surface() -> None:
         assert isinstance(stone.spawn, CuboidCfg)
         assert stone.init_state.pos[2] - stone.spawn.size[2] / 2 == pytest.approx(0.001)
     origin, identity = np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0])
-    boards = newton.ModelBuilder()
-    BoardsCfg().world_hook(patch)(boards, 0, origin, identity)
-    top = BoardsCfg.thickness / 2
-    np.testing.assert_allclose([np.asarray(q)[2] for q in boards.body_q], patch.z - top, atol=1e-6)
     soil = newton.ModelBuilder()
     SoilCfg().world_hook(patch)(soil, 0, origin, identity)
     assert np.asarray(soil.shape_transform[0])[2] == pytest.approx(patch.z - patch.depth)
@@ -266,7 +255,7 @@ def test_an_elevated_pit_stands_on_the_runways_and_piles_slope_up_to_it() -> Non
 
 def test_only_grounds_resting_on_the_floor_refuse_ramps() -> None:
     env_cfg = SimpleNamespace(scene=SimpleNamespace(), decimation=4)
-    for ground in (GravelCfg(), BoardsCfg(), SoilCfg()):
+    for ground in (GravelCfg(), SoilCfg()):
         with pytest.raises(ValueError, match="flat floor"):
             ground.add(env_cfg, LAYOUT.pit, newton=True)
     for ground in (FoamCfg(), WaterCfg()):

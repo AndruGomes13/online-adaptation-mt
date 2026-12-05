@@ -29,7 +29,6 @@ WorldHook = Callable[["ModelBuilder", int, np.ndarray, np.ndarray], None]
 
 The hooks place shapes by the world position only: the worlds must not be rotated.
 """
-HINGE = "material_hinge"  # label suffix of the joints `Hinges` puts back
 
 
 class Runtime:
@@ -156,28 +155,3 @@ def add_container(
         parts = {"floor": parts["floor"]}
     for name, (lower, upper) in parts.items():
         _box(env_cfg, f"{prim}_{name}", lower, upper, margin)
-
-
-class Hinges(Runtime):
-    """Puts the hinged boards and seesaws of every env back at their start angle, at rest."""
-
-    def __init__(self, env: ManagerBasedEnv) -> None:
-        self.env = env
-
-    def reset(self) -> None:
-        from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
-
-        model, state, n = NewtonManager.get_model(), NewtonManager.get_state_0(), self.env.num_envs
-        joints = [j for j, label in enumerate(model.joint_label) if label.endswith(HINGE)]
-        assert model.joint_q_start is not None and model.joint_qd_start is not None
-        assert model.joint_articulation is not None and model.joint_q is not None
-        assert state.joint_q is not None and state.joint_qd is not None
-        q = torch.as_tensor(model.joint_q_start.numpy()[joints], device=self.env.device)
-        qd = torch.as_tensor(model.joint_qd_start.numpy()[joints], device=self.env.device)
-        wp.to_torch(state.joint_q)[q] = wp.to_torch(model.joint_q)[q]
-        wp.to_torch(state.joint_qd)[qd] = 0.0
-        articulations = model.joint_articulation.numpy()[joints].reshape(n, -1)
-        NewtonManager.invalidate_fk(
-            env_ids=wp.array(np.arange(n), dtype=wp.int32, device=self.env.device),
-            articulation_ids=wp.array(articulations, dtype=wp.int32, device=self.env.device),
-        )

@@ -374,8 +374,6 @@ def _condition(
 MATERIAL_SUITE = {
     "flat": _condition("flat", 0.10),
     "gravel": _condition("gravel", 0.05, physics="ovphysx"),  # a stone deep
-    "balance_boards": _condition("balance_boards", 0.28),  # 14 deg across 2 m
-    "seesaw": _condition("seesaw", 0.10),
     "foam": _condition("foam", 0.10),
     "memory_foam": _condition("memory_foam", 0.10),
     "ice": _condition("ice", 0.10),
