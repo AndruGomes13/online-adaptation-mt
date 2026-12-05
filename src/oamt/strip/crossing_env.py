@@ -9,7 +9,7 @@ import torch
 from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
-from oamt.grounds.base import newton_hooks, on_newton
+from oamt.grounds.base import immovable_apart, newton_hooks, on_newton
 from oamt.sand.mdp import sand_blew_up
 from oamt.strip.env import StripEnvCfg, StripVelocityCommand
 from oamt.strip.metrics import CrossingTracker, Outcome, episode_log
@@ -55,7 +55,7 @@ class StripEnv(ManagerBasedRLEnv):
             pit_edge=getattr(ground, "edge", 0.0),  # the piles'
         )
         self._tracked_step = -1
-        with newton_hooks(ground.world_hook(layout.pit) if newton else None):
+        with newton_hooks(*[ground.world_hook(layout.pit), immovable_apart] if newton else []):
             super().__init__(cfg, render_mode, **kwargs)  # resets nothing
         robot = self.scene["robot"]
         self._feet, _ = robot.find_bodies(".*FOOT")

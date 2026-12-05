@@ -32,12 +32,9 @@ from oamt.grounds.patch import Patch
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
     from isaaclab.sensors import ContactSensor
-    from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg
     from newton import ModelBuilder
 
 SENSOR = "soil_feet"  # the scene's contact sensor on the feet
-# per world: a foot touches several triangles of the field (~400 per world seen)
-MAX_CONTACTS = 1000
 
 
 @dataclass(frozen=True)
@@ -68,14 +65,6 @@ class SoilCfg(GroundCfg):
             require_standing(self, patch)
         sensor = ContactSensorCfg(prim_path=f"{{ENV_REGEX_NS}}/Robot/{self.foot_bodies}")
         setattr(env_cfg.scene, SENSOR, sensor)
-        # MuJoCo Warp drops contacts past `nconmax` and constraint rows (4 per pyramidal contact) past `njmax`
-        physics = cast("NewtonCfg", env_cfg.sim.physics)
-        solver = cast("MJWarpSolverCfg", physics.solver_cfg)
-        physics.solver_cfg = replace(
-            solver,
-            nconmax=max(solver.nconmax or 0, MAX_CONTACTS),
-            njmax=max(solver.njmax, 4 * MAX_CONTACTS + 64),
-        )
 
     def world_hook(self, patch: Patch) -> WorldHook:
         """The height field, its base on the patch's floor; `SoilField` writes the surface."""

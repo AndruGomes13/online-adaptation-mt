@@ -10,7 +10,7 @@ import torch
 from isaaclab.sim import CuboidCfg
 
 import oamt.grounds
-from oamt.grounds.base import GroundCfg, add_walls
+from oamt.grounds.base import GroundCfg, add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.patch import Patch
@@ -184,3 +184,27 @@ def test_grounds_name_their_prims_after_the_patch() -> None:
     WaterCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, x=4.0, name="c", dug=False))
     names = set(vars(scene))
     assert {"a_foam", "b_foam", "c_pool_wall_x0"} <= names
+
+
+def test_immovable_shapes_of_a_world_stop_colliding_with_one_another() -> None:
+    import newton  # noqa: PLC0415
+
+    builder = newton.ModelBuilder()
+    builder.add_shape_box(-1, hx=1.0, hy=1.0, hz=0.1)  # another world's
+    builder.begin_world()
+    static = builder.add_shape_box(-1, hx=1.0, hy=1.0, hz=0.1)
+    kinematic = builder.add_shape_box(builder.add_body(is_kinematic=True), hx=0.1, hy=0.1, hz=0.1)
+    foot = builder.add_shape_sphere(builder.add_body(), radius=0.03)
+    hidden = builder.add_shape_box(
+        -1, hx=0.1, hy=0.1, hz=0.1, cfg=newton.ModelBuilder.ShapeConfig(collision_group=0)
+    )
+    immovable_apart(builder, 0, np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0]))
+    builder.end_world()
+    groups = builder.shape_collision_group
+    assert (groups[static], groups[kinematic], groups[foot], groups[hidden], groups[0]) == (
+        -1,
+        -1,
+        1,
+        0,
+        1,
+    )
