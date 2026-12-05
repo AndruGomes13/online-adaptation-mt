@@ -1,15 +1,16 @@
 """The strip-crossing task: a benchmark policy's ANYmal-D walking one constant-speed crossing per episode.
 
-`StripEnvCfg.strip` sets the strip, its ground and the commanded speeds; `oamt.strip.crossing_env.StripEnv` builds
-them and tracks each crossing, whose outcome ends the episode (`StripTerminationsCfg`). `strip_task` puts the policy
-of any velocity task on the strip.
+`StripEnvCfg.strip` sets the strip and its ground; `oamt.strip.crossing_env.StripEnv` builds them and tracks each
+crossing, whose outcome ends the episode (`StripTerminationsCfg`). `Walk` is what the strip shares with the course
+(`oamt.course`): the policy's robot walking straight ahead at a constant speed over grounds. `strip_task` puts the
+policy of any velocity task on the strip.
 """
 
 from __future__ import annotations
 
 import importlib
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import gymnasium as gym
 import torch
@@ -40,11 +41,14 @@ else:
 class StripVelocityCommand(UniformVelocityCommand):
     """Constant forward speed per env, heading held at 0 (+x)."""
 
-    def __init__(self, cfg: UniformVelocityCommandCfg, env: ManagerBasedEnv) -> None:
+    cfg: StripVelocityCommandCfg
+
+    def __init__(self, cfg: StripVelocityCommandCfg, env: ManagerBasedEnv) -> None:
         # cycled over the envs, from the first sampling on
-        speeds = cast("StripEnvCfg", env.cfg).strip.speeds
-        n = env.num_envs
-        self.speeds = torch.tensor([speeds[i % len(speeds)] for i in range(n)], device=env.device)
+        speeds, n = cfg.speeds, env.num_envs
+        self.speeds = torch.tensor(
+            [speeds[i % len(speeds)] for i in range(n)], dtype=torch.float, device=env.device
+        )
         super().__init__(cfg, env)
 
     def set_speeds(self, speeds: Sequence[float]) -> None:
@@ -62,6 +66,7 @@ class StripVelocityCommand(UniformVelocityCommand):
 @configclass
 class StripVelocityCommandCfg(UniformVelocityCommandCfg):
     class_type: type = StripVelocityCommand
+    speeds: list[float] = [0.5]  # [m/s] commanded per env, cycled over the envs
 
 
 @configclass
@@ -81,7 +86,6 @@ class StripCfg:
     spawn_gap: float = 1.5
     finish_margin: float = 0.5
     elevated: bool = False  # the ground stands on the runways instead of filling a dug pit
-    speeds: list[float] = [0.5]  # [m/s] commanded per env, cycled over the envs
     max_time: float = 30.0  # [s] cap on a crossing's timeout
 
     def layout(self) -> StripLayout:
@@ -109,9 +113,9 @@ class StripTerminationsCfg:
 
 
 @configclass
-class StripEventsCfg(EventsCfg):
+class WalkEventsCfg(EventsCfg):
     reset_sand_history = EventTerm(func=reset_sand_history, mode="reset")
-    # every env step; `StripEnv` sets its params
+    # every env step; the env sets its params
     grounds = EventTerm(
         func=GroundsTerm,  # ty: ignore[invalid-argument-type]  # a class term, typed as a function
         mode="interval",
@@ -122,12 +126,13 @@ class StripEventsCfg(EventsCfg):
 
 
 @configclass
-class Strip(_VelocityEnvCfg):
-    """Mixed into a velocity task's env config: its policy (observations and actuators) on the strip, on Newton."""
+class Walk(_VelocityEnvCfg):
+    """Mixed into a velocity task's env config: its policy (observations and actuators), on Newton.
 
-    strip: StripCfg = StripCfg()
-    events: StripEventsCfg = StripEventsCfg()
-    terminations: StripTerminationsCfg = StripTerminationsCfg()
+    The robot walks straight ahead at `commands.base_velocity.speeds` over grounds that the env builds.
+    """
+
+    events: WalkEventsCfg = WalkEventsCfg()
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -135,7 +140,7 @@ class Strip(_VelocityEnvCfg):
         assert isinstance(physics, RoughPhysicsCfg)
         physics.default = physics.newton_mjwarp  # the rough preset's MuJoCo-Warp settings
         scene = self.scene
-        # the strip boxes are the ground; the height scanner is unused and couplers reject contact sensors
+        # the env's boxes are the ground; the height scanner is unused and couplers reject contact sensors
         scene.terrain = scene.height_scanner = scene.contact_forces = None
         # so the collision margin reaches every collider
         scene.robot.spawn.make_uninstanceable = True
@@ -162,6 +167,25 @@ class Strip(_VelocityEnvCfg):
         for name in list(vars(self.rewards)):
             setattr(self.rewards, name, None)
         self.curriculum.terrain_levels = None
+
+    def walk(self, spawn_x: float, length: float, margin: float) -> None:
+        """Spawn the robot at `spawn_x` on `length` [m] of ground; it collides with the grounds' contact `margin`."""
+        import isaaclab.sim as sim_utils  # noqa: PLC0415
+        from isaaclab_newton.sim.schemas import NewtonCollisionCfg  # noqa: PLC0415
+
+        self.scene.env_spacing = length + 1.0
+        robot = self.scene.robot
+        robot.init_state.pos = (spawn_x, 0.0, robot.init_state.pos[2])
+        robot.spawn.collision_props = [
+            sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
+            NewtonCollisionCfg(contact_margin=margin, contact_gap=0.0),
+        ]
+
+
+@configclass
+class Strip(Walk):
+    strip: StripCfg = StripCfg()
+    terminations: StripTerminationsCfg = StripTerminationsCfg()
 
 
 @configclass
