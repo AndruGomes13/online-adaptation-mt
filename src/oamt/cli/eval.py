@@ -80,7 +80,8 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
     lengths: list[float] = []
     falls = 0
     terms = base.termination_manager.active_terms
-    ended_by = dict.fromkeys(terms, 0)  # episodes each termination term ended (several may at once)
+    # episodes each term ended: terms firing together each count, so the shares may sum past 1
+    ended_by = dict.fromkeys(terms, 0)
     lin_err = ang_err = 0.0
     episodes = EpisodeMeans()
     for _ in range(num_steps):
@@ -189,6 +190,7 @@ def main(
             f"{label:<16}{r['mean_return']:>10.2f}{r['fall_rate']:>11.3f}{r['mean_episode_length_s']:>12.2f}"
             f"{r['lin_vel_xy_tracking_error_mps']:>10.3f}{r['ang_vel_z_tracking_error_radps']:>10.3f}"
         )
+    lines.append("")
     for label, r in results.items():
         metrics = cast("dict[str, float]", r["episode_metrics"])
         lines.extend(f"{label:<16}{key:<40}{value:>10.3f}" for key, value in metrics.items())

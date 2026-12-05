@@ -18,14 +18,20 @@ class _EnvCfg:
 
 
 def test_check_overrides_refuses_undeclared_fields_only() -> None:
-    env = _EnvCfg()
-    ok = ["physics=newton_mjwarp", "env.strip.pit_length=3.0", "env.params.b=2", "agent.seed=1"]
-    check_overrides(env, None, ok)
-    with pytest.raises(ValueError, match="pit_lenght"):
-        check_overrides(env, None, ["env.strip.pit_lenght=3.0"])
-    env.strip.pit_lenght = 3.0  # ty: ignore[missing-attribute]  # as Isaac Lab leaves it
-    with pytest.raises(ValueError, match="pit_lenght"):
-        check_overrides(env, None, ["env.strip.pit_lenght=3.0"])
+    env, agent = _EnvCfg(), _StripCfg()
+    ok = [
+        "physics=newton_mjwarp",
+        "env.strip.pit_length=3.0",
+        "env.params.b=2",
+        "agent.pit_length=1.0",
+        "+env.x=1",
+    ]
+    check_overrides(env, agent, ok)
+    for bad in ("env.strip.pit_lenght=3.0", "agent.pit_lenght=1.0"):
+        with pytest.raises(ValueError, match="pit_lenght"):
+            check_overrides(env, agent, [bad])
+    env.strip = None  # ty: ignore[invalid-assignment]  # a later override replaced it
+    check_overrides(env, agent, ["env.strip.pit_length=3.0", "env.strip=null"])
 
 
 def test_a_misspelt_strip_override_is_refused() -> None:
