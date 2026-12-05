@@ -129,7 +129,9 @@ class StripLayout:
     def pit(self) -> Patch:
         """The patch the pit's ground fills: dug in with the ramps as its floor, or standing on the runways."""
         if self.elevated:
-            return Patch(self.pit_length, self.pit_width, self.pit_depth, z=self.pit_depth)
+            return Patch(
+                self.pit_length, self.pit_width, self.pit_depth, z=self.pit_depth, dug=False
+            )
         ramps = self.ramp_length > 0.0 or self.side_ramp_length > 0.0
         return Patch(
             self.pit_length, self.pit_width, self.pit_depth, floor_z=self.floor_z if ramps else None

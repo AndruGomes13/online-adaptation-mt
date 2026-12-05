@@ -12,7 +12,7 @@ from oamt.grounds.sand import MPMSandCfg
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
 from oamt.strip.metrics import CrossingTracker
-from oamt.strip.scene import GROUNDS, Ground, pit_z
+from oamt.strip.scene import GROUNDS, Ground, add_strip, pit_z
 
 LAYOUT = StripLayout(
     pit_length=2.0, pit_width=1.2, pit_depth=0.1, ramp_length=0.3, side_ramp_length=0.2
@@ -202,6 +202,18 @@ def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> 
     assert to_dict(flat) == to_dict(
         load_cfg_from_registry("Oamt-Strip-AnymalD", "env_cfg_entry_point")
     )
+
+
+def test_dug_sand_adds_no_rigid_body_to_the_strip() -> None:  # the scene of SUITE_VERSION 2
+    from isaaclab.assets import RigidObjectCfg  # noqa: PLC0415
+
+    from oamt.strip.env import StripEnvCfg  # noqa: PLC0415
+
+    cfg, layout = StripEnvCfg(), StripLayout(pit_depth=0.2)
+    cfg.sim.physics = cfg.sim.physics.newton_mjwarp  # ty: ignore[missing-attribute]  # the preset resolved
+    add_strip(cfg, layout, "firm_sand")
+    rigid = {name for name, c in vars(cfg.scene).items() if isinstance(c, RigidObjectCfg)}
+    assert rigid == {f"ground_{box.name}" for box in layout.boxes(sunken=True)}
 
 
 def test_every_ground_name_has_a_ground() -> None:

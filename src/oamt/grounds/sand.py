@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from isaaclab.assets import ArticulationCfg, RigidObjectCfg
 
-from oamt.grounds.base import GroundCfg, add_container
+from oamt.grounds.base import GroundCfg, add_walls, require_standing
 from oamt.grounds.patch import Patch
 from oamt.sand.mpm import PARTICLES_PER_AXIS, SandCfg, add_sand
 
@@ -39,9 +39,10 @@ class MPMSandCfg(GroundCfg):
         return self.voxel_size / PARTICLES_PER_AXIS
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
-        add_container(
-            env_cfg, f"{patch.name}_box", patch, self.contact_margin, walls=self.edge == 0.0
-        )
+        if self.edge > 0.0:
+            require_standing(self, patch)
+        else:
+            add_walls(env_cfg, f"{patch.name}_box", patch, self.contact_margin)
         bodies = rigid_bodies(env_cfg.scene)
         mask = partial(patch.inside, edge=self.edge)
         add_sand(env_cfg.scene, env_cfg.sim, self.block(patch), bodies, mask)

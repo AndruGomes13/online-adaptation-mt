@@ -1,4 +1,4 @@
-"""The grounds: soil sinkage and prints, gravel and slabs and containers on their patch, the patch profiles."""
+"""The grounds: soil sinkage and prints, gravel and slabs and walls on their patch, the patch profiles."""
 
 import math
 from pathlib import Path
@@ -10,11 +10,20 @@ import torch
 from isaaclab.sim import CuboidCfg
 
 import oamt.grounds
-from oamt.grounds.base import add_container
+from oamt.grounds.base import GroundCfg, add_walls
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.patch import Patch
-from oamt.grounds.soil import MEMORY_FOAM, SoilCfg, bekker_sinkage, print_radius, settle
+from oamt.grounds.sand import SAND_PILE
+from oamt.grounds.soil import (
+    MEMORY_FOAM,
+    MUD_PILE,
+    SNOW_PILE,
+    SoilCfg,
+    bekker_sinkage,
+    print_radius,
+    settle,
+)
 from oamt.grounds.water import WaterCfg
 from oamt.strip.layout import StripLayout
 
@@ -118,32 +127,30 @@ def test_only_grounds_resting_on_the_floor_refuse_ramps() -> None:
         ground.add(env_cfg, LAYOUT.pit)
 
 
-def test_a_container_lies_outside_its_patch() -> None:
+def test_walls_stand_around_a_raised_patch_and_a_dug_one_has_the_ground() -> None:
     scene = SimpleNamespace()
-    patch = Patch(1.0, 0.6, 0.2, x=0.5, y=0.1, z=0.3)
-    add_container(SimpleNamespace(scene=scene), "Bed", patch, 0.01)
-    (x0, y0, z0), (x1, y1, z1) = patch.bounds
+    raised = Patch(1.0, 0.6, 0.2, x=0.5, y=0.1, z=0.3, dug=False)
+    add_walls(SimpleNamespace(scene=scene), "Bed", raised, 0.01)
+    (x0, y0, z0), (x1, y1, z1) = raised.bounds
     parts = vars(scene)
-    assert sorted(parts) == [
-        "Bed_floor",
-        "Bed_wall_x0",
-        "Bed_wall_x1",
-        "Bed_wall_y0",
-        "Bed_wall_y1",
-    ]
+    assert sorted(parts) == ["Bed_wall_x0", "Bed_wall_x1", "Bed_wall_y0", "Bed_wall_y1"]
     for box in parts.values():
         c, s = np.asarray(box.init_state.pos), np.asarray(box.spawn.size) / 2
         overlap = np.minimum(c + s, (x1, y1, z1)) - np.maximum(c - s, (x0, y0, z0))
         assert (overlap <= 1e-9).any()  # apart along some axis: no part reaches into the patch
-        assert c[2] + s[2] <= z1 + 1e-9  # no part rises above the surface
+        assert (c[2] - s[2], c[2] + s[2]) == pytest.approx(
+            (z0, z1)
+        )  # on the ground, up to the surface
+    dug = SimpleNamespace()
+    add_walls(SimpleNamespace(scene=dug), "Bed", Patch(1.0, 0.6, 0.2), 0.01)
+    assert not vars(dug)
 
 
-def test_a_sand_pile_gets_a_floor_but_no_walls() -> None:
-    scene = SimpleNamespace()
-    add_container(
-        SimpleNamespace(scene=scene), "Pile", Patch(1.0, 1.0, 0.1, z=0.1), 0.01, walls=False
-    )
-    assert list(vars(scene)) == ["Pile_floor"]
+@pytest.mark.parametrize("pile", [SAND_PILE, SNOW_PILE, MUD_PILE])
+def test_piles_stand_on_the_ground(pile: GroundCfg) -> None:
+    env_cfg = SimpleNamespace(scene=SimpleNamespace())
+    with pytest.raises(ValueError, match="pile"):
+        pile.add(env_cfg, Patch(1.0, 1.0, 0.1))
 
 
 def test_snow_keeps_its_prints_and_memory_foam_fills_them_back() -> None:
@@ -174,6 +181,6 @@ def test_grounds_name_their_prims_after_the_patch() -> None:
     env_cfg = SimpleNamespace(scene=scene)
     FoamCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, name="a"))
     FoamCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, x=2.0, name="b"))
-    WaterCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, x=4.0, name="c"))
+    WaterCfg().add(env_cfg, Patch(1.0, 1.0, 0.1, x=4.0, name="c", dug=False))
     names = set(vars(scene))
-    assert {"a_foam", "b_foam", "c_pool_floor"} <= names
+    assert {"a_foam", "b_foam", "c_pool_wall_x0"} <= names
