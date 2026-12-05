@@ -52,6 +52,16 @@ GROUNDS: dict[str, GroundCfg] = {
 }
 
 
+def ground_cfg(name: str, newton: bool) -> GroundCfg:
+    """The ground called `name`; refuses an unknown one and a Newton-only one on another backend."""
+    if name not in GROUNDS:
+        raise ValueError(f"unknown ground {name!r}; one of {', '.join(GROUNDS)}")
+    ground = GROUNDS[name]
+    if ground.newton_only and not newton:
+        raise ValueError(f"the {name} ground is built by Newton; use a Newton physics preset")
+    return ground
+
+
 def pit_z(ground: Ground, layout: StripLayout) -> float | None:
     """The height the robot walks on over the pit, for the fall check; None: the dug floor, ramps included."""
     if ground == "flat":
