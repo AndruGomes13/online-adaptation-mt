@@ -2,6 +2,7 @@
 
 import dataclasses
 import math
+from typing import cast
 
 import numpy as np
 import pytest
@@ -189,3 +190,22 @@ def test_the_strip_env_refuses_an_unknown_ground_before_building() -> None:
     cfg.strip.ground = "sandd"  # ty: ignore[invalid-assignment]
     with pytest.raises(ValueError, match="unknown ground"):
         StripEnv(cfg)
+
+
+def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> None:
+    from isaaclab.utils import to_dict  # noqa: PLC0415
+    from isaaclab_tasks.utils import load_cfg_from_registry  # noqa: PLC0415
+
+    import oamt.tasks  # noqa: F401, PLC0415  # registers the tasks
+    from oamt.strip.env import StripEnvCfg, strip_task  # noqa: PLC0415
+
+    assert strip_task("Oamt-Strip-AnymalD") == "Oamt-Strip-AnymalD"
+    task = "Oamt-Velocity-Flat-AnymalD"
+    cfg = cast(StripEnvCfg, load_cfg_from_registry(strip_task(task), "env_cfg_entry_point"))
+    trained = cast(StripEnvCfg, load_cfg_from_registry(task, "env_cfg_entry_point"))
+    assert to_dict(cfg.observations.policy) == to_dict(trained.observations.policy)
+    assert cfg.strip.ground == "flat" and cfg.scene.terrain is None
+    flat = load_cfg_from_registry(strip_task("Oamt-Bench-Flat-AnymalD"), "env_cfg_entry_point")
+    assert to_dict(flat) == to_dict(
+        load_cfg_from_registry("Oamt-Strip-AnymalD", "env_cfg_entry_point")
+    )

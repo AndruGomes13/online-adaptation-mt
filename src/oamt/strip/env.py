@@ -1,14 +1,17 @@
 """The strip-crossing task: a benchmark policy's ANYmal-D walking one constant-speed crossing per episode.
 
 `StripEnvCfg.strip` sets the strip, its ground and the commanded speeds; `oamt.strip.crossing_env.StripEnv` builds
-them and tracks each crossing, whose outcome ends the episode (`StripTerminationsCfg`).
+them and tracks each crossing, whose outcome ends the episode (`StripTerminationsCfg`). `strip_task` puts the policy
+of any velocity task on the strip.
 """
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, cast
 
+import gymnasium as gym
 import torch
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.managers import EventTermCfg as EventTerm
@@ -25,6 +28,12 @@ from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedEnv
+    from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
+
+    _VelocityEnvCfg = LocomotionVelocityRoughEnvCfg
+else:
+    # a dataclass base would bring its field defaults along and override the task's
+    _VelocityEnvCfg = object
 
 
 class StripVelocityCommand(UniformVelocityCommand):
@@ -102,8 +111,8 @@ class StripEventsCfg(EventsCfg):
 
 
 @configclass
-class StripEnvCfg(BenchFlatEnvCfg):
-    """The flat benchmark task (the policy's observations and actuators) on the strip, on Newton by default."""
+class Strip(_VelocityEnvCfg):
+    """Mixed into a velocity task's env config: its policy (observations and actuators) on the strip, on Newton."""
 
     strip: StripCfg = StripCfg()
     events: StripEventsCfg = StripEventsCfg()
@@ -142,3 +151,28 @@ class StripEnvCfg(BenchFlatEnvCfg):
         for name in list(vars(self.rewards)):
             setattr(self.rewards, name, None)
         self.curriculum.terrain_levels = None
+
+
+@configclass
+class StripEnvCfg(Strip, BenchFlatEnvCfg):
+    """The flat benchmark task on the strip."""
+
+
+def strip_task(task: str) -> str:
+    """`task` if it is a strip task, else `<task>-Strip`, registered with `task`'s env config on the strip."""
+    spec = gym.spec(task)
+    module, name = spec.kwargs["env_cfg_entry_point"].split(":")
+    base = getattr(importlib.import_module(module), name)
+    if issubclass(base, Strip):
+        return task
+    if f"{task}-Strip" not in gym.registry:
+        gym.register(
+            id=f"{task}-Strip",
+            entry_point="oamt.strip.crossing_env:StripEnv",
+            disable_env_checker=True,
+            kwargs={
+                **spec.kwargs,
+                "env_cfg_entry_point": configclass(type(f"Strip{name}", (Strip, base), {})),
+            },
+        )
+    return f"{task}-Strip"

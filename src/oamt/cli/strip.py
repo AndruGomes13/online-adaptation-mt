@@ -3,7 +3,7 @@
 `run` walks a policy across a runway -> pit -> runway strip (rigid, empty or sand-filled pit) and reports crossing
 outcomes; `suite` runs the fixed strip conditions of the benchmark. The strip is the registered task
 `Oamt-Strip-AnymalD`, so it also runs under `oamt-eval` and `oamt-play`; this CLI only sets its conditions and
-tabulates the crossings.
+tabulates the crossings. `--task` also takes the policy's training task, whose policy then walks the strip.
 """
 
 import json
@@ -36,7 +36,7 @@ from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
-from oamt.strip.env import StripEnvCfg  # noqa: E402
+from oamt.strip.env import StripEnvCfg, strip_task  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
 
 if TYPE_CHECKING:  # only named in a cast; the env class loads with the task
@@ -69,11 +69,13 @@ def run(
     """Walk `checkpoint` across the strip at each speed `repeats` times and write the outcomes to `output`.
 
     The strip and its ground are the task's config: set them with `--overrides env.strip.<field>=<value>` (repeat
-    the flag), e.g. `env.strip.ground=sand`. Crossings run in batches of up to `num_envs` parallel envs.
+    the flag), e.g. `env.strip.ground=sand`. Crossings run in batches of up to `num_envs` parallel envs. A `task`
+    other than a strip task puts its own observations, actions and agent on the strip.
     """
+    env_task = strip_task(task)
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
     env_cfg, agent_cfg = resolve_task_config(
-        task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}", *overrides]
+        env_task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}", *overrides]
     )
     strip = cast(StripEnvCfg, env_cfg).strip
     crossing_speeds = [speed for speed in speeds for _ in range(repeats)]
@@ -87,7 +89,7 @@ def run(
     agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(
-            cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg).unwrapped),
+            cast(ManagerBasedRLEnv, gym.make(env_task, cfg=env_cfg).unwrapped),
             clip_actions=agent_cfg.clip_actions,
         )
         runner = create_rsl_rl_runner(env, agent_cfg)
@@ -111,7 +113,9 @@ def run(
         "checkpoint": str(checkpoint.resolve()),
         "task": task,
         "physics": physics,
-        "strip": to_dict(strip),
+        "strip": {k: v for k, v in to_dict(strip).items() if k != "speeds"},
+        "speeds": list(speeds),
+        "repeats": repeats,
         "seed": seed,
         "created": datetime.now().isoformat(timespec="seconds"),
         "aggregate": rows,
