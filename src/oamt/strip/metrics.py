@@ -155,7 +155,7 @@ class CrossingTracker:
         self.pit_x1.copy_(torch.where(on_pit, x, self.pit_x1))
 
     def _floor_z(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-        """What the robot walks on: `pit_z` or the dug floor over the pit, zero elsewhere."""
+        """What the robot walks on: `pit_z` or the dug floor inside the pit, zero elsewhere."""
         layout = self.layout
 
         def fraction(to_edge: torch.Tensor, ramp: float) -> torch.Tensor:
@@ -169,8 +169,7 @@ class CrossingTracker:
             z = -layout.pit_depth * torch.minimum(
                 fraction(to_end, layout.ramp_length), fraction(to_side, layout.side_ramp_length)
             )
-        over_pit = (x >= 0.0) & (x <= layout.pit_length)
-        return torch.where(over_pit, z, 0.0)
+        return torch.where((to_end >= 0.0) & (to_side >= 0.0), z, 0.0)
 
     def records(self, env_ids: torch.Tensor | None = None) -> list[dict[str, object]]:
         """One dict per env of `env_ids` (default all): speed, outcome, outcome time and metrics (NaN if undefined)."""
