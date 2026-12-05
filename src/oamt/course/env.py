@@ -19,24 +19,13 @@ from isaaclab.utils import configclass
 
 from oamt.grounds.patch import Patch
 from oamt.strip.env import Walk
-from oamt.strip.layout import Box, StripLayout
+from oamt.strip.layout import PITS, Box, StripLayout
 from oamt.strip.metrics import FALL_GRAVITY_Z, FALL_HEIGHT, floor_z
 from oamt.strip.scene import GROUNDS
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedRLEnv
-
-# (pit depth, end ramp length) [m] per ground; also the material suite's: a change needs a new MATERIALS_VERSION
-PITS: dict[str, tuple[float, float]] = {
-    "gravel": (0.05, 0.0),  # a stone deep
-    "foam": (0.10, 0.0),
-    "memory_foam": (0.10, 0.0),
-    "ice": (0.10, 0.0),
-    "water": (0.20, 0.6),
-    "snow": (0.25, 0.0),
-    "mud": (0.15, 0.0),
-}
 
 
 @configclass

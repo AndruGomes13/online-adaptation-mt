@@ -37,8 +37,8 @@ from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
-from oamt.course.env import PITS  # noqa: E402
 from oamt.strip.env import StripEnvCfg, strip_task  # noqa: E402
+from oamt.strip.layout import MATERIAL_STRIP, PITS  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
 
 if TYPE_CHECKING:  # only named in a cast; the env class loads with the task
@@ -178,10 +178,7 @@ SUITE = {
 MATERIALS_VERSION = 1
 MATERIALS_COMMON = [
     "--speeds", "0.25", "0.5", "0.75", "1.0", "--repeats", "4", "--seed", "42", "--num-envs", "16",
-    *(f"--overrides=env.strip.{field}={value}" for field, value in (
-        ("pit_length", 2.0), ("pit_width", 2.0), ("side_ramp_length", 0.0),
-        ("spawn_gap", 1.5), ("finish_margin", 0.5), ("max_time", 30.0), ("elevated", False),
-    )),
+    *(f"--overrides=env.strip.{field}={value}" for field, value in MATERIAL_STRIP.items()),
 ]  # fmt: skip
 
 

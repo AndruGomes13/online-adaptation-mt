@@ -1,6 +1,10 @@
 """Gym registrations. Importing this module registers every task."""
 
+from collections.abc import Callable
+
 import gymnasium as gym
+
+from oamt.strip.layout import PITS
 
 _RWM = "oamt.tasks.anymal_d.rwm"
 _BENCH = "oamt.tasks.anymal_d.bench"
@@ -81,3 +85,25 @@ gym.register(
         "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
     },
 )
+
+
+def _material_cfg(ground: str) -> Callable[[], object]:
+    def cfg() -> object:
+        from oamt.strip.env import material_env_cfg  # noqa: PLC0415  # loads the configs only when used
+
+        return material_env_cfg(ground)
+
+    return cfg
+
+
+for _ground in PITS:
+    gym.register(
+        id=f"Oamt-Strip-{_ground.title().replace('_', '')}-AnymalD",
+        entry_point="oamt.strip.crossing_env:StripEnv",
+        disable_env_checker=True,
+        kwargs={
+            "default_agent": "rsl_rl",
+            "env_cfg_entry_point": _material_cfg(_ground),
+            "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
+        },
+    )
