@@ -66,9 +66,6 @@ class StripCfg:
     side_ramp_length: float = 0.0
     spawn_gap: float = 1.5
     finish_margin: float = 0.5
-    sand_friction: float = SandCfg.friction
-    sand_density: float = SandCfg.density
-    sand_voxel_size: float = SandCfg.voxel_size
     speeds: list[float] = [0.5]  # [m/s] commanded per env, cycled over the envs
     max_time: float = 30.0  # [s] a crossing is stuck after min(3 x its walking time, max_time)
 
@@ -84,12 +81,7 @@ class StripCfg:
         )
 
     def sand(self, layout: StripLayout) -> SandCfg:
-        return strip_sand_cfg(
-            layout,
-            voxel_size=self.sand_voxel_size,
-            friction=self.sand_friction,
-            density=self.sand_density,
-        )
+        return strip_sand_cfg(layout, self.ground)
 
 
 @configclass

@@ -35,10 +35,9 @@ from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402
-from oamt.sand.mpm import SandCfg  # noqa: E402
 from oamt.strip.env import StripEnvCfg  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
-from oamt.strip.scene import Ground  # noqa: E402
+from oamt.strip.scene import SANDS, Ground  # noqa: E402
 
 if TYPE_CHECKING:  # only named in a cast; the env class loads with the task
     from oamt.strip.crossing_env import StripEnv
@@ -63,9 +62,6 @@ def run(
     side_ramp_length: float = 0.0,
     spawn_gap: float = 1.5,
     finish_margin: float = 0.5,
-    friction: float = SandCfg.friction,
-    density: float = SandCfg.density,
-    voxel_size: float = SandCfg.voxel_size,
     speeds: Annotated[tuple[float, ...], cyclopts.Parameter(consume_multiple=True)] = (
         0.25,
         0.5,
@@ -95,7 +91,6 @@ def run(
     strip.pit_length, strip.pit_width, strip.pit_depth = pit_length, pit_width, pit_depth
     strip.ramp_length, strip.side_ramp_length = ramp_length, side_ramp_length
     strip.spawn_gap, strip.finish_margin = spawn_gap, finish_margin
-    strip.sand_friction, strip.sand_density, strip.sand_voxel_size = friction, density, voxel_size
     agent_cfg = cast(
         RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
     )
@@ -132,7 +127,7 @@ def run(
         "physics": physics,
         "ground": ground,
         "layout": asdict(layout),
-        "sand": asdict(strip.sand(layout)) if ground == "sand" else None,
+        "sand": asdict(strip.sand(layout)) if ground in SANDS else None,
         "seed": seed,
         "created": datetime.now().isoformat(timespec="seconds"),
         "aggregate": rows,
@@ -176,14 +171,14 @@ SUITE_VERSION = 2
 # conditions only together with SUITE_VERSION so results stay comparable across methods.
 SUITE_COMMON = [
     "--pit-length", "2.0", "--pit-width", "1.2", "--ramp-length", "0.3", "--side-ramp-length", "0.0",
-    "--density", "1600", "--voxel-size", "0.02", "--speeds", "0.25", "0.5", "0.75", "1.0",
+    "--speeds", "0.25", "0.5", "0.75", "1.0",
     "--spawn-gap", "1.5", "--finish-margin", "0.5", "--physics", "newton_mjwarp",
     "--repeats", "4", "--max-time", "30", "--seed", "42",
 ]  # fmt: skip
 SUITE = {
-    "flat": ["--ground", "flat", "--num-envs", "16", "--pit-depth", "0.10", "--friction", "0.6"],
+    "flat": ["--ground", "flat", "--num-envs", "16", "--pit-depth", "0.10"],
     # one sand condition keeps a run near an hour (a sand crossing takes up to ~5 min): deep, firm sand
-    "firm_20cm": ["--ground", "sand", "--num-envs", "1", "--pit-depth", "0.20", "--friction", "0.9"],
+    "firm_20cm": ["--ground", "firm_sand", "--num-envs", "1", "--pit-depth", "0.20"],
 }  # fmt: skip
 
 

@@ -1,5 +1,6 @@
 """Strip geometry (boxes tile the strip, ramps meet the floor), the sand lattice mask and the divergence check."""
 
+import dataclasses
 import math
 
 import numpy as np
@@ -7,7 +8,7 @@ import pytest
 import torch
 from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
-from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
+from oamt.sand.mpm import MAX_SAND_SPEED, SandCfg, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
 from oamt.strip.metrics import CrossingTracker
 from oamt.strip.scene import strip_sand_cfg
@@ -94,7 +95,7 @@ def test_invalid_layouts_are_rejected(kwargs: dict[str, float]) -> None:
 
 
 def test_sand_spawner_drops_particles_below_the_ramps() -> None:
-    sand = strip_sand_cfg(LAYOUT, voxel_size=0.05)
+    sand = dataclasses.replace(strip_sand_cfg(LAYOUT), voxel_size=0.05)
     grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.above_floor)
     assert isinstance(points, MPMPointsCfg)
     positions = np.asarray(points.positions)
@@ -168,3 +169,11 @@ def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
     assert [r["outcome"] for r in tracker.records(torch.tensor([0]))] == [
         "stuck"
     ]  # its own 2 s timeout
+
+
+def test_the_named_sands_differ_only_in_friction() -> None:
+    sand, firm = strip_sand_cfg(LAYOUT, "sand"), strip_sand_cfg(LAYOUT, "firm_sand")
+    assert (sand.friction, firm.friction) == (0.6, 0.9)
+    assert dataclasses.replace(firm, friction=0.6) == sand
+    assert (sand.voxel_size, sand.density) == (SandCfg.voxel_size, SandCfg.density)
+    assert strip_sand_cfg(LAYOUT, "flat") == sand  # the contact margins of every ground

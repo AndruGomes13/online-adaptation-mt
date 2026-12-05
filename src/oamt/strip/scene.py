@@ -12,13 +12,17 @@ from oamt.strip.layout import StripLayout
 
 GROUND_PRIMS = r"/World/envs/env_.*/Ground.*"  # prim path regex of every rigid box of the strip
 
-Ground = Literal["flat", "pit", "sand"]
-"""The pit filled flush with the runways, sunken and empty, or sunken and full of sand."""
+Ground = Literal["flat", "pit", "sand", "firm_sand"]
+"""The pit filled flush with the runways, sunken and empty, or sunken and full of sand (`SANDS`)."""
+SANDS = {
+    "sand": 0.6,
+    "firm_sand": 0.9,
+}  # internal friction; the voxel size and density are `SandCfg`'s
 
 
-def strip_sand_cfg(layout: StripLayout, **kwargs: float) -> SandCfg:
-    """Sand filling the pit of `layout`; `kwargs` set the other `SandCfg` fields."""
-    return SandCfg(*layout.sand_region(), **kwargs)
+def strip_sand_cfg(layout: StripLayout, ground: Ground = "sand") -> SandCfg:
+    """The sand of `ground` (any non-sand ground: the default sand, whose spacing sets the contact margins)."""
+    return SandCfg(*layout.sand_region(), friction=SANDS.get(ground, SANDS["sand"]))
 
 
 def add_strip(
@@ -29,7 +33,7 @@ def add_strip(
     ground: Ground,
     coupled_bodies: list[str],
 ) -> None:
-    """Add the rigid boxes as `scene_cfg.ground_<name>` and, for the `sand` ground, the sand as `scene_cfg.sand`.
+    """Add the rigid boxes as `scene_cfg.ground_<name>` and, for a sand ground, the sand as `scene_cfg.sand`.
 
     `sand` also sets the contact margin of the rigid boxes, so all grounds share the same contacts.
     `coupled_bodies` lists the scene's other rigid bodies (the robot) for the sand coupling.
@@ -43,7 +47,7 @@ def add_strip(
                 f"{{ENV_REGEX_NS}}/{prim}", box.size, box.center, sand, rot=box.quat_xyzw
             ),
         )
-    if ground == "sand":
+    if ground in SANDS:
         add_sand(
             scene_cfg,
             sim_cfg,
