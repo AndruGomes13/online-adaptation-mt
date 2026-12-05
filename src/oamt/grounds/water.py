@@ -30,7 +30,7 @@ class WaterCfg(GroundCfg):
     drag_coef: float = 1.0
     body_density: float = 1000.0
 
-    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch, newton: bool) -> None:
+    def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
         add_container(env_cfg, f"{patch.name}_pool", patch, self.contact_margin)
 
     def world_hook(self, patch: Patch) -> WorldHook:
@@ -52,7 +52,7 @@ class WaterCfg(GroundCfg):
 
         return hook
 
-    def start(self, env: ManagerBasedEnv, patch: Patch, newton: bool) -> Runtime:
+    def start(self, env: ManagerBasedEnv, patch: Patch) -> Runtime:
         return Water(env, patch, self)
 
 
@@ -65,16 +65,13 @@ class Water(Runtime):
 
     def update(self) -> None:
         cfg, r = self.cfg, self.radius
-        pos = (
-            self.robot.data.body_com_pos_w.torch - self.env.scene.env_origins[:, None]
-        )  # [envs, bodies, 3]
-        vel = self.robot.data.body_com_lin_vel_w.torch  # [envs, bodies, 3]
+        # [envs, bodies, 3]
+        pos = self.robot.data.body_com_pos_w.torch - self.env.scene.env_origins[:, None]
+        vel = self.robot.data.body_com_lin_vel_w.torch
         surface = self.patch.z + cfg.level
         share = ((surface - (pos[..., 2] - r)) / (2.0 * r)).clamp(0.0, 1.0)  # [envs, bodies]
         share = share * self.patch.contains(pos)
-        force = (
-            -0.5 * cfg.density * cfg.drag_coef * (math.pi * r**2 * share)[..., None]
-        )  # [envs, bodies, 1]
-        force = force * vel.norm(dim=-1, keepdim=True) * vel  # [envs, bodies, 3]
+        area = (math.pi * r**2 * share)[..., None]
+        force = -0.5 * cfg.density * cfg.drag_coef * area * vel.norm(dim=-1, keepdim=True) * vel
         force[..., 2] += cfg.density * GRAVITY * self.volume * share
         push(self.robot, force)

@@ -123,8 +123,10 @@ def test_sand_diverged_flags_fast_and_non_finite_particles_per_env() -> None:
     assert not sand_diverged(pos, vel)[0]
 
 
-def _tracker(layout: StripLayout, pit_z: float | None, n: int = 2) -> CrossingTracker:
-    tracker = CrossingTracker(layout, n, 0.02, 50.0, pit_z=pit_z)
+def _tracker(
+    layout: StripLayout, pit_z: float | None, n: int = 2, pit_edge: float = 0.0
+) -> CrossingTracker:
+    tracker = CrossingTracker(layout, n, 0.02, 50.0, pit_z=pit_z, pit_edge=pit_edge)
     tracker.start(torch.arange(n), torch.full((n,), 0.5), torch.full((n,), 30.0))
     return tracker
 
@@ -151,6 +153,18 @@ def test_fall_height_is_measured_from_the_pit_floor() -> None:
     flush = _tracker(deep, pit_z=0.0)
     flush.update(t, **standing_on_floor)
     assert flush.outcome.tolist() == [2, 0]  # on a flush pit that height is a fall
+
+
+def test_walking_down_a_piles_slope_is_not_a_fall() -> None:
+    pile = StripLayout(pit_length=2.0, pit_depth=0.15, elevated=True)
+    # base 0.35 m up, 0.1 m before the pile's end: 0.31 m above its slope, 0.2 m below its top
+    walking_down = _step(torch.tensor([[1.9, 0.0, 0.35]]))
+    sloped = _tracker(pile, pit_z=0.15, n=1, pit_edge=0.4)
+    sloped.update(torch.full((1,), 0.02), **walking_down)
+    assert sloped.outcome.tolist() == [0]
+    flat_topped = _tracker(pile, pit_z=0.15, n=1)
+    flat_topped.update(torch.full((1,), 0.02), **walking_down)
+    assert flat_topped.outcome.tolist() == [2]
 
 
 def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
