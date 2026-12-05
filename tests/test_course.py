@@ -1,9 +1,13 @@
-"""The course: its layout and the grounds it accepts."""
+"""The course: its layout, the grounds it accepts, and its falls."""
+
+import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import torch
 
-from oamt.course.env import PITS, CourseCfg, CourseEnvCfg
+from oamt.course.env import PITS, CourseCfg, CourseEnvCfg, diverged, fell
 
 
 def _top(box):  # noqa: ANN001, ANN202
@@ -64,3 +68,33 @@ def test_every_course_pit_fits_its_ground(ground: str) -> None:
     cfg = CourseEnvCfg()
     cfg.sim.physics = cfg.sim.physics.newton_mjwarp  # ty: ignore[missing-attribute]  # the preset resolved
     GROUNDS[ground].add(cfg, CourseCfg(grounds=[ground]).patch(0))  # runs the ground's own checks
+
+
+class _Scene(dict[str, object]):
+    env_origins = torch.zeros(6, 3)
+
+
+def test_a_fall_is_a_tilt_or_a_low_base_over_what_the_robot_walks_on() -> None:
+    course = CourseCfg(grounds=["foam", "water"])
+    water = course.pit_x(1) + course.pit_length / 2
+    # on the approach, low there, in the water (floor 0.2 m down), low there, tilted, blown up
+    pos = torch.tensor(
+        [
+            [-1.0, 0, 0.5],
+            [-1.0, 0, 0.2],
+            [water, 0, 0.2],
+            [water, 0, 0.0],
+            [-1.0, 0, 0.5],
+            [math.nan, 0, 0.5],
+        ]
+    )
+    gravity = torch.tensor([[0.0, 0, -1]] * 6)
+    gravity[4] = torch.tensor([0.0, -1, 0])
+    data = SimpleNamespace(
+        root_pos_w=SimpleNamespace(torch=pos), projected_gravity_b=SimpleNamespace(torch=gravity)
+    )
+    env = SimpleNamespace(
+        cfg=SimpleNamespace(course=course), scene=_Scene(robot=SimpleNamespace(data=data))
+    )
+    assert fell(env).tolist() == [False, True, False, True, True, False]
+    assert diverged(env).tolist() == [False] * 5 + [True]
