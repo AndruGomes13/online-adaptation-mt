@@ -1,0 +1,55 @@
+"""The course: its layout and the grounds it accepts."""
+
+import numpy as np
+import pytest
+
+from oamt.course.env import PITS, CourseCfg, CourseEnvCfg
+
+
+def _top(box):  # noqa: ANN001, ANN202
+    """(x0, x1, top z) of an unturned box."""
+    return (
+        box.center[0] - box.size[0] / 2,
+        box.center[0] + box.size[0] / 2,
+        box.center[2] + box.size[2] / 2,
+    )
+
+
+def test_a_course_lays_its_pits_end_to_end_with_solid_ground_between() -> None:
+    course = CourseCfg(grounds=["foam", "water", "snow"], pit_length=2.0, gap=1.0)
+    boxes = {box.name: box for box in course.boxes()}
+    assert len(boxes) == len(course.boxes())  # unique names
+    # approach | foam | gap_0 | water | gap_1 | snow | exit, each solid piece flush with the runway
+    for name, (x0, x1) in {
+        "approach": (-course.approach_length, 0.0),
+        "gap_0": (2.0, 3.0),
+        "gap_1": (5.0, 6.0),
+        "exit": (8.0, 9.5),
+    }.items():
+        assert _top(boxes[name]) == pytest.approx((x0, x1, 0.0)), name
+    for i, ground in enumerate(course.grounds):
+        patch = course.patch(i)
+        assert (patch.name, patch.x, patch.length) == (ground, 3.0 * i, 2.0)
+        assert _top(boxes[f"{ground}_pit_floor"])[2] == pytest.approx(-PITS[ground][0])
+    water = course.patch(1)
+    assert water.floor_z is not None  # its ramps, moved to the pit
+    np.testing.assert_allclose(
+        water.floor_z(np.array([3.0, 4.0, 5.0]), np.zeros(3)), [0.0, -0.2, 0.0]
+    )
+    assert course.patch(0).floor_z is None and course.patch(2).floor_z is None
+
+
+@pytest.mark.parametrize(
+    ("grounds", "match"),
+    [
+        (["foam", "sand"], "no course pit"),
+        (["ice", "ice"], "each ground once"),
+    ],
+)
+def test_the_course_env_refuses_bad_grounds_before_building(grounds: list[str], match: str) -> None:
+    from oamt.course.course_env import CourseEnv  # noqa: PLC0415  # loads the env classes
+
+    cfg = CourseEnvCfg()
+    cfg.course.grounds = grounds
+    with pytest.raises(ValueError, match=match):
+        CourseEnv(cfg)
