@@ -66,9 +66,8 @@ def pit_z(ground: Ground, layout: StripLayout) -> float | None:
 def add_strip(env_cfg: ManagerBasedEnvCfg, layout: StripLayout, ground: Ground) -> None:
     """Add the rigid boxes as `env_cfg.scene.ground_<name>`, then the `ground` in the pit."""
     cfg = GROUNDS[ground]
-    dug = (
-        ground != "flat" and not layout.elevated
-    )  # else the runways' level ground lies under the pit
+    # else the runways' level ground lies under the pit
+    dug = ground != "flat" and not layout.elevated
     for box in layout.boxes(dug):
         prim = "Ground" + box.name.title().replace("_", "")
         box_cfg = kinematic_box_cfg(

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
-from oamt.grounds.base import GroundCfg, Runtime, WorldHook, add_container, at, push
+from oamt.grounds.base import GroundCfg, Runtime, WorldHook, add_walls, at, push
 from oamt.grounds.patch import Patch
 
 if TYPE_CHECKING:
@@ -31,7 +31,7 @@ class WaterCfg(GroundCfg):
     body_density: float = 1000.0
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
-        add_container(env_cfg, f"{patch.name}_pool", patch, self.contact_margin)
+        add_walls(env_cfg, f"{patch.name}_pool", patch, self.contact_margin)
 
     def world_hook(self, patch: Patch) -> WorldHook:
         """The water's volume, for show; on other backends the water acts all the same."""

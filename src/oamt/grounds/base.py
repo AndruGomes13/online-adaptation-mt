@@ -1,7 +1,7 @@
 """What every ground provides, and the helpers the grounds share.
 
-A ground fills a `Patch` and builds whatever it needs inside or around it (a floor, walls, a slab), so the user
-only places the patch: dug into the ground with its surface flush, or standing on top of it.
+A ground fills a `Patch` and builds whatever it needs inside or around it (walls, a slab), so the user only places
+the patch: dug into the ground with its surface flush, or standing on top of it.
 """
 
 from __future__ import annotations
@@ -171,28 +171,30 @@ def add_slab(
     _box(env_cfg, prim, *patch.bounds, margin, material, color)
 
 
-def add_container(
-    env_cfg: ManagerBasedEnvCfg,
-    prim: str,
-    patch: Patch,
-    margin: float,
-    walls: bool = True,
-    thickness: float = 0.1,
+def add_walls(
+    env_cfg: ManagerBasedEnvCfg, prim: str, patch: Patch, margin: float, thickness: float = 0.1
 ) -> None:
-    """A static floor under `patch` and walls around it up to its surface, as `env_cfg.scene.<prim>_*`.
+    """Static walls around `patch` up to its surface, on the ground under it, as `env_cfg.scene.<prim>_wall_*`.
 
-    All of it lies outside the patch, so where the patch is dug into solid ground it sits inside that ground.
+    A dug patch gets none: the ground around it is its walls.
     """
+    if patch.dug:
+        return
     (x0, y0, z0), (x1, y1, z1) = patch.bounds
     t = thickness
-    parts = {
-        "floor": ((x0 - t, y0 - t, z0 - t), (x1 + t, y1 + t, z0)),
-        "wall_x0": ((x0 - t, y0 - t, z0), (x0, y1 + t, z1)),
-        "wall_x1": ((x1, y0 - t, z0), (x1 + t, y1 + t, z1)),
-        "wall_y0": ((x0, y0 - t, z0), (x1, y0, z1)),
-        "wall_y1": ((x0, y1, z0), (x1, y1 + t, z1)),
+    walls = {
+        "x0": ((x0 - t, y0 - t, z0), (x0, y1 + t, z1)),
+        "x1": ((x1, y0 - t, z0), (x1 + t, y1 + t, z1)),
+        "y0": ((x0, y0 - t, z0), (x1, y0, z1)),
+        "y1": ((x0, y1, z0), (x1, y1 + t, z1)),
     }
-    if not walls:
-        parts = {"floor": parts["floor"]}
-    for name, (lower, upper) in parts.items():
-        _box(env_cfg, f"{prim}_{name}", lower, upper, margin)
+    for name, (lower, upper) in walls.items():
+        _box(env_cfg, f"{prim}_wall_{name}", lower, upper, margin)
+
+
+def require_standing(ground: GroundCfg, patch: Patch) -> None:
+    """Refuse a dug patch for a pile (a surface sloping down to the floor at its sides): it stands on the ground."""
+    if patch.dug:
+        raise ValueError(
+            f"{type(ground).__name__} with an edge is a pile: it stands on the ground, not dug in"
+        )
