@@ -111,39 +111,82 @@ MUD_PILE = replace(MUD, edge=0.4)
 MEMORY_FOAM = SoilCfg(k=2.0e6, max_sink=0.05, recovery=0.03, friction=0.9, color=(0.62, 0.55, 0.78))
 
 
-def bekker_sinkage(load: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
-    """Sinkage z [m] of a sphere of `cfg.foot_radius` carrying `load` [N] at p = k z^n, capped.
+@wp.func
+def bekker_sinkage(load: float, k: float, n: float, r: float, max_sink: float) -> float:
+    """Sinkage [m] of a sphere of radius `r` carrying `load` [N] at p = k z^n, capped at `max_sink`.
 
     The pressure acts on the projected area of the sunk part, pi (2 r z - z^2) up to z = r and pi r^2 beyond, so
     the carried load grows monotonically with z and bisection finds where it equals `load`.
     """
-    lo, hi = torch.zeros_like(load), torch.full_like(load, cfg.max_sink)
-    for _ in range(30):
-        z = (lo + hi) / 2
-        short = _carried(z, cfg) < load
-        lo, hi = torch.where(short, z, lo), torch.where(short, hi, z)
-    return torch.where(_carried(hi, cfg) <= load, hi, (lo + hi) / 2)
+    lo, hi = float(0.0), max_sink  # noqa: UP018  # a Warp variable, not a constant
+    for _ in range(20):  # max_sink / 2^20: well below a micron
+        z = 0.5 * (lo + hi)
+        s = wp.min(z, r)
+        if k * wp.pow(z, n) * wp.pi * (2.0 * r * s - s * s) < load:
+            lo = z
+        else:
+            hi = z
+    return hi
 
 
-def settle(
-    height: torch.Tensor, carve: torch.Tensor, rest: torch.Tensor, rise: float
-) -> torch.Tensor:
-    """The surface after a step: down at once to `carve` (inf: no foot), else up toward `rest` by at most `rise`."""
-    return torch.minimum(torch.minimum(rest, carve), height + rise)
+@wp.kernel
+def carve(
+    elevations: wp.array[float],
+    offsets: wp.array[wp.int32],  # of each env's field in `elevations`
+    feet: wp.array2d[wp.vec3],  # env frame
+    load: wp.array2d[float],
+    surface: wp.array2d[float],  # undisturbed, under each foot, over the base
+    x0: float,
+    y0: float,
+    dx: float,
+    dy: float,
+    nrow: int,
+    ncol: int,
+    depth: float,
+    k: float,
+    n: float,
+    r: float,
+    max_sink: float,
+) -> None:
+    """Sink each loaded foot's print at once to where the soil carries its load; prints never rise here."""
+    env, foot = wp.tid()
+    if load[env, foot] <= 0.0:
+        return
+    sink = bekker_sinkage(load[env, foot], k, n, r, max_sink)
+    s = wp.min(sink, r)
+    # the sunk cap's radius up to the foot's, plus a cell: the surface is interpolated between nodes
+    radius = wp.sqrt(2.0 * r * s - s * s) + wp.max(dx, dy)
+    # not below the base
+    target = wp.max(surface[env, foot] - sink, 0.0) / depth
+    p = feet[env, foot]
+    # the cells of the print's bounding box
+    c0 = wp.max(int(wp.ceil((p[0] - radius - x0) / dx)), 0)
+    c1 = wp.min(int((p[0] + radius - x0) / dx), ncol - 1)
+    r0 = wp.max(int(wp.ceil((p[1] - radius - y0) / dy)), 0)
+    r1 = wp.min(int((p[1] + radius - y0) / dy), nrow - 1)
+    for i in range(r0, r1 + 1):
+        y = y0 + float(i) * dy - p[1]
+        for j in range(c0, c1 + 1):
+            x = x0 + float(j) * dx - p[0]
+            if x * x + y * y < radius * radius:
+                wp.atomic_min(elevations, offsets[env] + i * ncol + j, target)
 
 
-def print_radius(sink: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
-    """Radius [m] of the print of a foot sunk `sink`: the sunk cap's up to the foot radius, then the foot's."""
-    s = sink.clamp(0.0, cfg.foot_radius)
-    return torch.sqrt(2 * cfg.foot_radius * s - s**2)
-
-
-def _carried(z: torch.Tensor, cfg: SoilCfg) -> torch.Tensor:
-    return cfg.k * z**cfg.n * math.pi * print_radius(z, cfg) ** 2
+@wp.kernel
+def rise(
+    elevations: wp.array[float],
+    offsets: wp.array[wp.int32],
+    rest: wp.array[float],
+    step: float,
+) -> None:
+    """Raise every cell toward `rest` by at most `step`; an infinite step resets the field."""
+    env, cell = wp.tid()
+    i = offsets[env] + cell
+    elevations[i] = wp.min(rest[cell], elevations[i] + step)
 
 
 class SoilField(Runtime):
-    """The soil surface of every env, carved under the feet and written into the height fields."""
+    """The soil surface of every env, kept in the height fields' elevations: carved under the feet, risen back."""
 
     def __init__(self, env: ManagerBasedEnv, patch: Patch, cfg: SoilCfg) -> None:
         from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
@@ -171,57 +214,69 @@ class SoilField(Runtime):
         # else MuJoCo takes the feet's friction where it is larger
         prioritize_shapes(f"(^|/){label}$")
         self.cfg, self.patch, self.env = cfg, patch, env
-        self.elevations = wp.to_torch(model.heightfield_elevations)
-        nrow, ncol = cfg.grid(patch)
+        self.elevations = model.heightfield_elevations
         index = model.shape_heightfield_index.numpy()[shapes]
-        offsets = torch.as_tensor(model.heightfield_data.numpy()["data_offset"][index])
-        self.index = (offsets[:, None] + torch.arange(nrow * ncol)).to(env.device)  # (envs, cells)
+        self.offsets = torch.as_tensor(
+            model.heightfield_data.numpy()["data_offset"][index],
+            dtype=torch.int32,
+            device=env.device,
+        )
         self.robot = env.scene["robot"]
         self.feet, names = self.robot.find_bodies(cfg.foot_bodies)
         self.sensor = cast("ContactSensor", env.scene[SENSOR])
         self.sensor_feet, _ = self.sensor.find_bodies(names, preserve_order=True)
+        nrow, ncol = cfg.grid(patch)
         (x0, y0, _), (x1, y1, _) = patch.bounds
+        self.grid = (x0, y0, (x1 - x0) / (ncol - 1), (y1 - y0) / (nrow - 1), nrow, ncol)
         ys = torch.linspace(y0, y1, nrow, device=env.device)
         xs = torch.linspace(x0, x1, ncol, device=env.device)
-        self.y, self.x = torch.meshgrid(ys, xs, indexing="ij")
+        y, x = torch.meshgrid(ys, xs, indexing="ij")
         self.base = patch.z - patch.depth  # the height field's base, env frame
-        # the undisturbed surface over the base
-        self.rest = patch.sloped_surface(self.x, self.y, cfg.edge) - self.base
-        # written in place only, so it stays a normal tensor however a rollout runs
-        self.height = self.rest.expand(env.num_envs, nrow, ncol).clone()
-        self._write()
+        # the undisturbed surface, as a fraction of the field's depth
+        self.rest = ((patch.sloped_surface(x, y, cfg.edge) - self.base) / patch.depth).flatten()
+        self.reset(torch.arange(env.num_envs, device=env.device))
 
     def reset(self, env_ids: torch.Tensor) -> None:
-        self.height[env_ids] = self.rest
-        self._write()
+        self._rise(self.offsets[env_ids], math.inf)
 
     def update(self) -> None:
         cfg = self.cfg
-        # the last physics step's, as the foot positions are
-        load = self.sensor.data.net_forces_w.torch[:, self.sensor_feet, 2].clamp(min=0.0)
-        sink = bekker_sinkage(load, cfg)  # (envs, feet)
         feet = self.robot.data.body_pos_w.torch[:, self.feet] - self.env.scene.env_origins[:, None]
-        # plus a cell: the surface is interpolated between nodes
-        radius = print_radius(sink, cfg) + cfg.res
-        dx = self.x - feet[..., 0, None, None]
-        dy = self.y - feet[..., 1, None, None]
-        # a foot on the ground around the patch carves nothing, even where its print would reach in
-        loaded = (load > 0.0) & self.patch.contains(feet)
-        inside = (dx**2 + dy**2 < radius[..., None, None] ** 2) & loaded[..., None, None]
-        # undisturbed, under each foot
+        # the last physics step's, as the foot positions are; a foot on the ground around the patch carves nothing,
+        # even where its print would reach in
+        load = self.sensor.data.net_forces_w.torch[:, self.sensor_feet, 2].clamp(min=0.0)
+        load = load * self.patch.contains(feet)
         surface = self.patch.sloped_surface(feet[..., 0], feet[..., 1], cfg.edge)
-        floor = (surface - self.base - sink)[..., None, None]
-        # not below the base
-        carve = torch.where(inside, floor, torch.inf).amin(dim=1).clamp(min=0.0)
-        settled = settle(self.height, carve, self.rest, cfg.recovery * self.env.step_dt)
-        if not torch.equal(settled, self.height):
-            self.height.copy_(settled)
-            self._write()
+        if cfg.recovery > 0.0:
+            self._rise(self.offsets, cfg.recovery * self.env.step_dt / self.patch.depth)
+        wp.launch(
+            carve,
+            dim=load.shape,
+            inputs=[
+                self.elevations,
+                wp.from_torch(self.offsets),
+                wp.from_torch(feet.contiguous(), dtype=wp.vec3),
+                wp.from_torch(load),
+                wp.from_torch(surface - self.base),
+                *self.grid,
+                self.patch.depth,
+                cfg.k,
+                cfg.n,
+                cfg.foot_radius,
+                cfg.max_sink,
+            ],
+            stream=wp.stream_from_torch(),
+        )
         if cfg.drag > 0.0:
             depth = (surface + cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink)
             depth = depth * self.patch.contains(feet)
             vel = self.robot.data.body_lin_vel_w.torch[:, self.feet]
             push(self.robot, -cfg.drag * depth[..., None] * vel, self.feet)
 
-    def _write(self) -> None:
-        self.elevations[self.index] = (self.height / self.patch.depth).flatten(1)
+    def _rise(self, offsets: torch.Tensor, step: float) -> None:
+        wp.launch(
+            rise,
+            dim=(len(offsets), len(self.rest)),
+            inputs=[self.elevations, wp.from_torch(offsets), wp.from_torch(self.rest), step],
+            stream=wp.stream_from_torch(),
+        )

@@ -66,3 +66,14 @@ include = ["tests/**"]
 invalid-argument-type = "ignore"
 missing-union-attribute = "ignore"
 not-callable = "ignore"
+
+[[overrides]]
+# ty reads Warp's kernel language as Python: wp.tid() unpacking, array indexing, the decorators.
+include = ["src/oamt/grounds/soil.py"]
+
+[overrides.rules]
+dynamic-function-decorator-return = "ignore"
+invalid-argument-type = "ignore"
+invalid-assignment = "ignore"
+not-iterable = "ignore"
+not-subscriptable = "ignore"
