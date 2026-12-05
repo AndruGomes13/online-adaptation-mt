@@ -24,9 +24,9 @@ from oamt.strip.layout import Box, StripLayout
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedRLEnv
 
-# (pit depth, end ramp length) [m] per ground, as in the material suite
+# (pit depth, end ramp length) [m] per ground; also the material suite's: a change needs a new MATERIALS_VERSION
 PITS: dict[str, tuple[float, float]] = {
-    "gravel": (0.05, 0.0),
+    "gravel": (0.05, 0.0),  # a stone deep
     "foam": (0.10, 0.0),
     "memory_foam": (0.10, 0.0),
     "ice": (0.10, 0.0),
@@ -48,7 +48,8 @@ class CourseCfg:
     exit_length: float = 1.5
     spawn_gap: float = 1.5  # spawn point (base) to the start of the first pit
     finish_margin: float = 0.5  # done once the base is this far past the end of the last pit
-    max_time: float = 60.0  # [s] episode length
+    # [s] episode length; the default course is 19 m from the spawn: 76 s at 0.25 m/s
+    max_time: float = 60.0
 
     @property
     def length(self) -> float:

@@ -44,6 +44,8 @@ def test_a_course_lays_its_pits_end_to_end_with_solid_ground_between() -> None:
     [
         (["foam", "sand"], "no course pit"),
         (["ice", "ice"], "each ground once"),
+        ([], "at least one ground"),
+        ("[foam,ice]", "quote it"),
     ],
 )
 def test_the_course_env_refuses_bad_grounds_before_building(grounds: list[str], match: str) -> None:
@@ -53,3 +55,12 @@ def test_the_course_env_refuses_bad_grounds_before_building(grounds: list[str], 
     cfg.course.grounds = grounds
     with pytest.raises(ValueError, match=match):
         CourseEnv(cfg)
+
+
+@pytest.mark.parametrize("ground", list(PITS))
+def test_every_course_pit_fits_its_ground(ground: str) -> None:
+    from oamt.strip.scene import GROUNDS  # noqa: PLC0415
+
+    cfg = CourseEnvCfg()
+    cfg.sim.physics = cfg.sim.physics.newton_mjwarp  # ty: ignore[missing-attribute]  # the preset resolved
+    GROUNDS[ground].add(cfg, CourseCfg(grounds=[ground]).patch(0))  # runs the ground's own checks
