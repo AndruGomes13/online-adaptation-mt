@@ -128,6 +128,22 @@ def newton_hooks(*hooks: WorldHook | None) -> Generator[None]:
         yield
 
 
+def immovable_apart(builder: ModelBuilder, world: int, pos: np.ndarray, quat: np.ndarray) -> None:
+    """World hook, after every other: the world's static and kinematic shapes never collide with one another.
+
+    Ground boxes and height fields touch or reach into one another: hundreds of contacts per world that MuJoCo Warp
+    drops, but only after counting them against `nconmax`. Collision group -1 collides with all groups but itself.
+    """
+    from newton import BodyFlags  # noqa: PLC0415
+
+    groups, shape = builder.shape_collision_group, builder.shape_count - 1
+    while shape >= 0 and builder.shape_world[shape] == world:
+        body = builder.shape_body[shape]
+        if groups[shape] != 0 and (body < 0 or builder.body_flags[body] & BodyFlags.KINEMATIC):
+            groups[shape] = -1
+        shape -= 1
+
+
 def at(x: float, y: float, z: float) -> wp.transform:
     return wp.transform((x, y, z), wp.quat(0.0, 0.0, 0.0, 1.0))
 
