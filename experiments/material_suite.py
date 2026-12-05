@@ -1,8 +1,11 @@
 """The material strip: each fast ground (no MPM) in a 2 m x 2 m pit, straight-walled except for the water's ramps.
 
+The pits are the course's (`PITS`).
+
 Run: `uv run experiments/material_suite.py <run>/model_1499.pt ppo_flat [--task <the policy's training task>]`
 """
 
+from oamt.course.env import PITS
 from oamt.strip.experiment import Condition, run_experiment
 
 STRIP: dict[str, float | bool | str] = {
@@ -25,15 +28,10 @@ def material(
     )
 
 
-CONDITIONS = {
-    "flat": material("flat", 0.10),
-    "gravel": material("gravel", 0.05, physics="ovphysx"),  # a stone deep
-    "foam": material("foam", 0.10),
-    "memory_foam": material("memory_foam", 0.10),
-    "ice": material("ice", 0.10),
-    "water": material("water", 0.20, ramp=0.6),
-    "snow": material("snow", 0.25),
-    "mud": material("mud", 0.15),
+# gravel on PhysX: MuJoCo Warp drops stone contacts and the stones blow up
+CONDITIONS = {"flat": material("flat", 0.10)} | {
+    ground: material(ground, depth, "ovphysx" if ground == "gravel" else "newton_mjwarp", ramp)
+    for ground, (depth, ramp) in PITS.items()
 }
 
 if __name__ == "__main__":
