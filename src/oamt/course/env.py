@@ -27,7 +27,7 @@ from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedRLEnv
 
-# (pit depth, end ramp length) [m] per ground; also the material suite's: a change needs a new MATERIALS_VERSION
+# (pit depth, end ramp length) [m] per ground; also the material suite's (experiments/material_suite.py)
 PITS: dict[str, tuple[float, float]] = {
     "gravel": (0.05, 0.0),  # a stone deep
     "foam": (0.10, 0.0),
