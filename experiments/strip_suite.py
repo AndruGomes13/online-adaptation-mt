@@ -23,6 +23,7 @@ FLAT = Condition(
         "spawn_gap": 1.5,
         "finish_margin": 0.5,
         "max_time": 30.0,
+        "elevated": False,
     },
 )
 CONDITIONS = {
