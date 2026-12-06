@@ -86,7 +86,7 @@ def kinematic_box_cfg(
                 NewtonCollisionCfg(contact_margin=margin, contact_gap=0.0),
             ],
             physics_material=physics_material
-            or [sim_utils.NewtonMaterialPropertiesCfg(static_friction=1.0, dynamic_friction=1.0)],
+            or sim_utils.NewtonMaterialPropertiesCfg(static_friction=1.0, dynamic_friction=1.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=color, roughness=0.5),
         ),
         init_state=RigidObjectCfg.InitialStateCfg(pos=center, rot=rot),

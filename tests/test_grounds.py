@@ -13,7 +13,8 @@ from oamt.grounds.base import add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.patch import Patch
-from oamt.grounds.soil import SNOW, SoilCfg, carve, rise
+from oamt.grounds.soil import SNOW, SoilCfg
+from oamt.grounds.soil_kernels import carve, rise
 from oamt.grounds.water import WaterCfg
 from oamt.strip.layout import StripLayout
 

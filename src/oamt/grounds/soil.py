@@ -29,10 +29,12 @@ from oamt.grounds.base import (
     require_standing,
 )
 from oamt.grounds.patch import Patch
+from oamt.grounds.soil_kernels import carve, rise
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
     from isaaclab.sensors import ContactSensor
+    from isaaclab_newton.physics import NewtonCfg
     from newton import ModelBuilder
 
 SENSOR = "soil_feet"  # the scene's contact sensor on the feet
@@ -48,6 +50,7 @@ class SoilCfg(GroundCfg):
     n: float = 1.0
     max_sink: float = 0.07  # [m]
     drag: float = 0.0  # [N / (m depth * m/s)] on each foot below the undisturbed surface
+    # held over the env step: overshoots once drag * max_sink * step_dt exceeds the leg's mass
     recovery: float = 0.0  # [m/s] the surface rises back toward its rest; 0 is plastic
     # [m] the surface slopes down to the floor over this distance from the sides: a pile
     edge: float = 0.0
@@ -111,80 +114,6 @@ MUD_PILE = replace(MUD, edge=0.4)
 MEMORY_FOAM = SoilCfg(k=2.0e6, max_sink=0.05, recovery=0.03, friction=0.9, color=(0.62, 0.55, 0.78))
 
 
-@wp.func
-def bekker_sinkage(load: float, k: float, n: float, r: float, max_sink: float) -> float:
-    """Sinkage [m] of a sphere of radius `r` carrying `load` [N] at p = k z^n, capped at `max_sink`.
-
-    The pressure acts on the projected area of the sunk part, pi (2 r z - z^2) up to z = r and pi r^2 beyond, so
-    the carried load grows monotonically with z and bisection finds where it equals `load`.
-    """
-    lo, hi = float(0.0), max_sink  # noqa: UP018  # a Warp variable, not a constant
-    for _ in range(20):  # max_sink / 2^20: well below a micron
-        z = 0.5 * (lo + hi)
-        s = wp.min(z, r)
-        if k * wp.pow(z, n) * wp.pi * (2.0 * r * s - s * s) < load:
-            lo = z
-        else:
-            hi = z
-    return hi
-
-
-@wp.kernel
-def carve(
-    elevations: wp.array[float],
-    offsets: wp.array[wp.int32],  # of each env's field in `elevations`
-    feet: wp.array2d[wp.vec3],  # env frame
-    load: wp.array2d[float],
-    surface: wp.array2d[float],  # undisturbed, under each foot, over the base
-    x0: float,
-    y0: float,
-    dx: float,
-    dy: float,
-    nrow: int,
-    ncol: int,
-    depth: float,
-    k: float,
-    n: float,
-    r: float,
-    max_sink: float,
-) -> None:
-    """Sink each loaded foot's print at once to where the soil carries its load; prints never rise here."""
-    env, foot = wp.tid()
-    if load[env, foot] <= 0.0:
-        return
-    sink = bekker_sinkage(load[env, foot], k, n, r, max_sink)
-    s = wp.min(sink, r)
-    # the sunk cap's radius up to the foot's, plus a cell: the surface is interpolated between nodes
-    radius = wp.sqrt(2.0 * r * s - s * s) + wp.max(dx, dy)
-    # not below the base
-    target = wp.max(surface[env, foot] - sink, 0.0) / depth
-    p = feet[env, foot]
-    # the cells of the print's bounding box
-    c0 = wp.max(int(wp.ceil((p[0] - radius - x0) / dx)), 0)
-    c1 = wp.min(int((p[0] + radius - x0) / dx), ncol - 1)
-    r0 = wp.max(int(wp.ceil((p[1] - radius - y0) / dy)), 0)
-    r1 = wp.min(int((p[1] + radius - y0) / dy), nrow - 1)
-    for i in range(r0, r1 + 1):
-        y = y0 + float(i) * dy - p[1]
-        for j in range(c0, c1 + 1):
-            x = x0 + float(j) * dx - p[0]
-            if x * x + y * y < radius * radius:
-                wp.atomic_min(elevations, offsets[env] + i * ncol + j, target)
-
-
-@wp.kernel
-def rise(
-    elevations: wp.array[float],
-    offsets: wp.array[wp.int32],
-    rest: wp.array[float],
-    step: float,
-) -> None:
-    """Raise every cell toward `rest` by at most `step`; an infinite step resets the field."""
-    env, cell = wp.tid()
-    i = offsets[env] + cell
-    elevations[i] = wp.min(rest[cell], elevations[i] + step)
-
-
 class SoilField(Runtime):
     """The soil surface of every env, kept in the height fields' elevations: carved under the feet, risen back."""
 
@@ -206,7 +135,7 @@ class SoilField(Runtime):
             raise RuntimeError(
                 f"expected one soil height field per env, in env order; got worlds {worlds}"
             )
-        if getattr(NewtonManager._solver, "_use_mujoco_contacts", False):  # noqa: SLF001
+        if getattr(cast("NewtonCfg", env.cfg.sim.physics).solver_cfg, "use_mujoco_contacts", False):
             raise RuntimeError(
                 "MuJoCo Warp's own collision keeps one copy of the height fields: use Newton's collision "
                 "pipeline (use_mujoco_contacts=False)"

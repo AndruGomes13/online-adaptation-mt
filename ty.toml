@@ -69,7 +69,7 @@ not-callable = "ignore"
 
 [[overrides]]
 # ty reads Warp's kernel language as Python: wp.tid() unpacking, array indexing, the decorators.
-include = ["src/oamt/grounds/soil.py"]
+include = ["src/oamt/grounds/soil_kernels.py"]
 
 [overrides.rules]
 dynamic-function-decorator-return = "ignore"
