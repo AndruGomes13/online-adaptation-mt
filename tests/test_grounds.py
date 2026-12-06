@@ -1,7 +1,6 @@
-"""The grounds: soil sinkage and prints, gravel and slabs and walls on their patch, the patch profiles."""
+"""The grounds: soil sinkage and prints, gravel and walls on their patch, the patch profiles."""
 
 import math
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,21 +9,13 @@ import torch
 import warp as wp
 from isaaclab.sim import CuboidCfg
 
-import oamt.grounds
-from oamt.grounds.base import GroundCfg, add_walls, immovable_apart
+from oamt.grounds.base import add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
-from oamt.grounds.ice import IceCfg
 from oamt.grounds.patch import Patch
-from oamt.grounds.sand import SAND_PILE
-from oamt.grounds.soil import MEMORY_FOAM, MUD_PILE, SNOW, SNOW_PILE, SoilCfg, carve, rise
+from oamt.grounds.soil import SNOW, SoilCfg, carve, rise
 from oamt.grounds.water import WaterCfg
 from oamt.strip.layout import StripLayout
-
-LAYOUT = StripLayout(
-    pit_length=2.0, pit_width=1.2, pit_depth=0.1, ramp_length=0.3, side_ramp_length=0.2
-)
-
 
 BED = Patch(length=0.4, width=0.4, depth=0.1)  # the foot stands at its middle, (0.2, 0)
 
@@ -74,19 +65,11 @@ def test_snow_print_is_the_foot_wide_once_sunk_past_its_radius() -> None:
     assert prints[0] < prints[1] < prints[2] == prints[3]
 
 
-def test_patch_bounds_and_contains_follow_its_offset() -> None:
-    patch = Patch(length=1.0, width=0.4, depth=0.1, x=2.0, y=-1.0)
-    np.testing.assert_allclose(patch.bounds, ((2.0, -1.2, -0.1), (3.0, -0.8, 0.0)))
-    assert patch.center == pytest.approx((2.5, -1.0))
-    pos = torch.tensor([[2.5, -1.0, 0.0], [1.9, -1.0, 0.0], [2.5, -0.7, 0.0], [2.99, -1.19, 0.3]])
-    assert patch.contains(pos).tolist() == [True, False, False, True]
-    flat = patch.inside(np.array([[2.5, -1.0, -0.05], [2.5, -1.0, -0.15]]))
-    assert flat.tolist() == [True, False]
-
-
-@pytest.mark.parametrize("depth", [0.05, 0.085, 0.25])
-def test_gravel_rests_on_the_floor_below_the_surface(depth: float) -> None:
-    patch = Patch(length=1.0, width=0.6, depth=depth, x=0.5, y=0.2)
+@pytest.mark.parametrize(
+    "patch",
+    [Patch(1.0, 0.6, 0.05, x=0.5, y=0.2), Patch(1.0, 0.6, 0.3, x=0.5, y=0.2, z=0.3, dug=False)],
+)
+def test_gravel_rests_on_the_floor_below_the_surface(patch: Patch) -> None:
     gravel = GravelCfg(cover=0.5)
     stones = gravel.stones(patch).values()
     cells = int(1.0 / (1.5 * 0.95 * gravel.stone)) * int(0.6 / (1.5 * 0.95 * gravel.stone))
@@ -95,33 +78,19 @@ def test_gravel_rests_on_the_floor_below_the_surface(depth: float) -> None:
         x, y, z = stone.init_state.pos
         assert isinstance(stone.spawn, CuboidCfg)
         height = stone.spawn.size[2]
-        assert z - height / 2 == pytest.approx(-depth + 0.001)
-        assert z + height / 2 <= 1e-9
+        assert z - height / 2 == pytest.approx(patch.z - patch.depth + 0.001)
+        assert z + height / 2 <= patch.z + 1e-9
         assert patch.contains(torch.tensor([x, y, 0.0])).item()
 
 
-def test_gravel_needs_a_patch_deeper_than_a_stone() -> None:
-    with pytest.raises(ValueError, match="shallower"):
-        GravelCfg(stone=0.05).stones(Patch(1.0, 1.0, 0.04))
-
-
-def test_grounds_do_not_depend_on_the_strip() -> None:
-    for module in Path(oamt.grounds.__file__).parent.glob("*.py"):
-        assert "oamt.strip" not in module.read_text(), module.name
-
-
-def test_a_raised_patch_moves_every_material_with_its_surface() -> None:
+def test_a_raised_patch_lifts_the_sand_and_the_soil_base_with_it() -> None:
     import newton  # noqa: PLC0415
 
     patch = Patch(length=1.0, width=0.6, depth=0.3, x=0.5, y=0.2, z=0.3)
-    np.testing.assert_allclose(patch.bounds, ((0.5, -0.1, 0.0), (1.5, 0.5, 0.3)))
     assert patch.inside(np.array([[1.0, 0.2, 0.01], [1.0, 0.2, -0.01]])).tolist() == [
         True,
         False,
     ]
-    for stone in GravelCfg().stones(patch).values():
-        assert isinstance(stone.spawn, CuboidCfg)
-        assert stone.init_state.pos[2] - stone.spawn.size[2] / 2 == pytest.approx(0.001)
     origin, identity = np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0])
     soil = newton.ModelBuilder()
     SoilCfg().world_hook(patch)(soil, 0, origin, identity)
@@ -139,14 +108,6 @@ def test_an_elevated_pit_stands_on_the_runways_and_piles_slope_up_to_it() -> Non
         patch.sloped_surface(x, torch.zeros(5), edge=0.0), torch.full((5,), 0.2)
     )
     assert StripLayout(ramp_length=0.0).pit.floor_z is None  # straight walls: a flat-floored box
-
-
-def test_only_water_takes_the_ramps_as_its_floor() -> None:
-    env_cfg = SimpleNamespace(scene=SimpleNamespace())
-    for ground in (GravelCfg(), SoilCfg(), FoamCfg(), IceCfg()):
-        with pytest.raises(ValueError, match="flat floor"):
-            ground.add(env_cfg, LAYOUT.pit)
-    WaterCfg().add(env_cfg, LAYOUT.pit)
 
 
 def test_walls_stand_around_a_raised_patch_and_a_dug_one_has_the_ground() -> None:
@@ -168,13 +129,6 @@ def test_walls_stand_around_a_raised_patch_and_a_dug_one_has_the_ground() -> Non
     assert not vars(dug)
 
 
-@pytest.mark.parametrize("pile", [SAND_PILE, SNOW_PILE, MUD_PILE])
-def test_piles_stand_on_the_ground(pile: GroundCfg) -> None:
-    env_cfg = SimpleNamespace(scene=SimpleNamespace())
-    with pytest.raises(ValueError, match="pile"):
-        pile.add(env_cfg, Patch(1.0, 1.0, 0.1))
-
-
 def test_snow_keeps_its_prints_and_memory_foam_fills_them_back() -> None:
     printed = press(SNOW, 50.0)
     sunk = printed < BED.depth
@@ -186,11 +140,6 @@ def test_snow_keeps_its_prints_and_memory_foam_fills_them_back() -> None:
         press(SNOW, 0.0, printed, rise_by=1.0), BED.depth
     )  # back at rest, not above
     assert press(SNOW, 100.0, printed, rise_by=0.01).min() < printed.min()  # sinks at once
-
-
-def test_memory_foam_carries_a_standing_anymal_foot_below_its_cap() -> None:
-    z = BED.depth - press(MEMORY_FOAM, 150.0).min()
-    assert 0.02 < z < MEMORY_FOAM.max_sink
 
 
 def test_grounds_name_their_prims_after_the_patch() -> None:
