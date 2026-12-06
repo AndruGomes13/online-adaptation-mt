@@ -69,6 +69,7 @@ split-on-trailing-comma = false
   "SLF001",
   "T201",
 ]
+"experiments/*" = ["INP001"] # Experiments are scripts, not a package.
 "tests/*" = [
   "INP001", # Tests are not a package.
   "PLC2701", # Tests may reach into private names.
