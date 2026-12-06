@@ -49,8 +49,8 @@ class SoilCfg(GroundCfg):
     k: float = 3.0e5  # [Pa / m^n]
     n: float = 1.0
     max_sink: float = 0.07  # [m]
-    drag: float = 0.0  # [N / (m depth * m/s)] on each foot below the undisturbed surface
     # held over the env step: overshoots once drag * max_sink * step_dt exceeds the leg's mass
+    drag: float = 0.0  # [N / (m depth * m/s)] on each foot below the undisturbed surface
     recovery: float = 0.0  # [m/s] the surface rises back toward its rest; 0 is plastic
     # [m] the surface slopes down to the floor over this distance from the sides: a pile
     edge: float = 0.0
