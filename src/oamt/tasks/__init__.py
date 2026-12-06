@@ -70,3 +70,14 @@ gym.register(
         "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
     },
 )
+
+gym.register(
+    id="Oamt-Course-AnymalD",
+    entry_point="oamt.course.course_env:CourseEnv",
+    disable_env_checker=True,
+    kwargs={
+        "default_agent": "rsl_rl",
+        "env_cfg_entry_point": "oamt.course.env:CourseEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
+    },
+)

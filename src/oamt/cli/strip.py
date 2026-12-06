@@ -113,7 +113,7 @@ def run(
         "checkpoint": str(checkpoint.resolve()),
         "task": task,
         "physics": physics,
-        "strip": {k: v for k, v in to_dict(strip).items() if k != "speeds"},
+        "strip": to_dict(strip),
         "speeds": list(speeds),
         "repeats": repeats,
         "seed": seed,
