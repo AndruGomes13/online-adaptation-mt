@@ -66,7 +66,8 @@ def test_every_course_pit_fits_its_ground(ground: str) -> None:
     from oamt.strip.scene import GROUNDS  # noqa: PLC0415
 
     cfg = CourseEnvCfg()
-    cfg.sim.physics = cfg.sim.physics.newton_mjwarp  # ty: ignore[missing-attribute]  # the preset resolved
+    presets = cfg.sim.physics  # gravel runs on PhysX only
+    cfg.sim.physics = presets.ovphysx if ground == "gravel" else presets.newton_mjwarp  # ty: ignore[missing-attribute]
     GROUNDS[ground].add(cfg, CourseCfg(grounds=[ground]).patch(0))  # runs the ground's own checks
 
 
