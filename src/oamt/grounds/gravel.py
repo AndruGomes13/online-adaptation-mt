@@ -1,7 +1,7 @@
 """Gravel: loose stones scattered on a hard floor in a walled bed, an Isaac Lab rigid-object collection.
 
-The floor carries the robot; the stones roll and slide under the feet. Run it on PhysX: MuJoCo Warp drops stone
-contacts past its buffers, after which the stones blow up, and runs about 7x slower.
+The floor carries the robot; the stones roll and slide under the feet. PhysX only: MuJoCo Warp drops stone contacts
+past its buffers, after which the stones blow up, and runs about 7x slower.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import numpy as np
 import torch
 from isaaclab.assets import RigidObjectCfg, RigidObjectCollectionCfg
 from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
-from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 
 from oamt.grounds.base import GroundCfg, Runtime, add_walls, on_newton, require_flat_floor
 from oamt.grounds.patch import Patch
@@ -38,8 +37,12 @@ class GravelCfg(GroundCfg):
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
         require_flat_floor(self, patch)
+        if on_newton(env_cfg):
+            raise ValueError(
+                "gravel runs on PhysX: MuJoCo Warp drops stone contacts, then the stones blow up"
+            )
         add_walls(env_cfg, f"{patch.name}_bed", patch, self.contact_margin)
-        stones = self.stones(patch, on_newton(env_cfg))
+        stones = self.stones(patch)
         # Isaac Lab's clone plan and prim queries compile up to four patterns per object; past the 512 that `re`
         # caches, each is recompiled for every object and the build grows as stones^2 (2.6k stones: >15 min)
         re._MAXCACHE = max(re._MAXCACHE, 4 * len(stones))  # ty: ignore[missing-attribute]  # noqa: SLF001
@@ -47,7 +50,7 @@ class GravelCfg(GroundCfg):
             env_cfg.scene, f"{patch.name}_gravel", RigidObjectCollectionCfg(rigid_objects=stones)
         )
 
-    def stones(self, patch: Patch, newton: bool) -> dict[str, RigidObjectCfg]:
+    def stones(self, patch: Patch) -> dict[str, RigidObjectCfg]:
         """One layer of stones of random size and yaw resting on the patch's floor, in a random `cover` of a grid.
 
         A cell is wider than a stone's diagonal, so no stone overlaps a neighbour or a wall at any yaw; the patch
@@ -81,15 +84,10 @@ class GravelCfg(GroundCfg):
                 size=size,
                 rigid_props=sim_utils.UsdPhysicsRigidBodyCfg(rigid_body_enabled=True),
                 mass_props=[sim_utils.MassCfg(density=self.density)],
-                collision_props=[
-                    sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-                    # Newton's default 0.1 m gap pairs every stone with ~30 neighbours
-                    NewtonCollisionCfg(contact_margin=0.0, contact_gap=0.005),
-                ],
+                collision_props=[sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True)],
                 physics_material=material,
+                physics_material_path="/World/Materials/gravel",  # one shared: PhysX allows 64K materials
             )
-            if not newton:  # PhysX allows 64K materials; Newton cannot share one outside the env
-                spawn.physics_material_path = "/World/Materials/gravel"
             name = f"stone_{len(stones)}"
             stones[name] = RigidObjectCfg(
                 prim_path=f"{{ENV_REGEX_NS}}/{patch.name}_gravel/{name}",

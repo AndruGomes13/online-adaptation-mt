@@ -21,7 +21,7 @@ def material(
 ) -> Condition:
     strip = STRIP | {"ground": ground, "pit_depth": depth, "ramp_length": ramp}
     return Condition(
-        (0.25, 0.5, 0.75, 1.0), repeats=4, seed=42, num_envs=16, physics=physics, strip=strip
+        (0.5, 0.75, 1.0), repeats=4, seed=42, num_envs=16, physics=physics, strip=strip
     )
 
 

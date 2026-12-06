@@ -234,10 +234,13 @@ class SoilField(Runtime):
         self.base = patch.z - patch.depth  # the height field's base, env frame
         # the undisturbed surface, as a fraction of the field's depth
         self.rest = ((patch.sloped_surface(x, y, cfg.edge) - self.base) / patch.depth).flatten()
+        self.reset_at = torch.zeros(env.num_envs, dtype=torch.long, device=env.device)
         self.reset(torch.arange(env.num_envs, device=env.device))
 
     def reset(self, env_ids: torch.Tensor) -> None:
         self._rise(self.offsets[env_ids], math.inf)
+        # until the next physics step the contacts are the ones from before the reset
+        self.reset_at[env_ids] = self.env._sim_step_counter  # noqa: SLF001
 
     def update(self) -> None:
         cfg = self.cfg
@@ -245,7 +248,8 @@ class SoilField(Runtime):
         # the last physics step's, as the foot positions are; a foot on the ground around the patch carves nothing,
         # even where its print would reach in
         load = self.sensor.data.net_forces_w.torch[:, self.sensor_feet, 2].clamp(min=0.0)
-        load = load * self.patch.contains(feet)
+        stepped = self.reset_at != self.env._sim_step_counter  # noqa: SLF001
+        load = load * self.patch.contains(feet) * stepped[:, None]
         surface = self.patch.sloped_surface(feet[..., 0], feet[..., 1], cfg.edge)
         if cfg.recovery > 0.0:
             self._rise(self.offsets, cfg.recovery * self.env.step_dt / self.patch.depth)

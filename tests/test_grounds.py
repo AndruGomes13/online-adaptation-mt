@@ -88,7 +88,7 @@ def test_patch_bounds_and_contains_follow_its_offset() -> None:
 def test_gravel_rests_on_the_floor_below_the_surface(depth: float) -> None:
     patch = Patch(length=1.0, width=0.6, depth=depth, x=0.5, y=0.2)
     gravel = GravelCfg(cover=0.5)
-    stones = gravel.stones(patch, newton=True).values()
+    stones = gravel.stones(patch).values()
     cells = int(1.0 / (1.5 * 0.95 * gravel.stone)) * int(0.6 / (1.5 * 0.95 * gravel.stone))
     assert 0.3 * cells < len(stones) < 0.7 * cells
     for stone in stones:
@@ -102,7 +102,7 @@ def test_gravel_rests_on_the_floor_below_the_surface(depth: float) -> None:
 
 def test_gravel_needs_a_patch_deeper_than_a_stone() -> None:
     with pytest.raises(ValueError, match="shallower"):
-        GravelCfg(stone=0.05).stones(Patch(1.0, 1.0, 0.04), newton=True)
+        GravelCfg(stone=0.05).stones(Patch(1.0, 1.0, 0.04))
 
 
 def test_grounds_do_not_depend_on_the_strip() -> None:
@@ -119,7 +119,7 @@ def test_a_raised_patch_moves_every_material_with_its_surface() -> None:
         True,
         False,
     ]
-    for stone in GravelCfg().stones(patch, newton=True).values():
+    for stone in GravelCfg().stones(patch).values():
         assert isinstance(stone.spawn, CuboidCfg)
         assert stone.init_state.pos[2] - stone.spawn.size[2] / 2 == pytest.approx(0.001)
     origin, identity = np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0])
@@ -225,3 +225,40 @@ def test_immovable_shapes_of_a_world_stop_colliding_with_one_another() -> None:
         0,
         1,
     )
+
+
+def test_a_foot_on_the_soil_carves_nothing_until_the_step_after_its_reset() -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("the soil runs its kernels on torch's CUDA stream")
+    from oamt.grounds.soil import SoilField  # noqa: PLC0415
+
+    device, (nrow, ncol) = "cuda", SNOW.grid(BED)
+    (x0, y0, _), (x1, y1, _) = BED.bounds
+    # reset onto the bed's middle, while the contacts still carry the load from before the reset
+    foot = torch.tensor([[[0.2, 0.0, 0.0]]], device=device)
+    load = torch.tensor([[[0.0, 0.0, 50.0]]], device=device)
+    env = SimpleNamespace(
+        _sim_step_counter=8, scene=SimpleNamespace(env_origins=torch.zeros(1, 3, device=device))
+    )
+    soil = object.__new__(SoilField)
+    vars(soil).update(  # its fields, faked without the Newton model
+        cfg=SNOW,
+        patch=BED,
+        env=env,
+        base=-BED.depth,
+        feet=[0],
+        sensor_feet=[0],
+        grid=(x0, y0, (x1 - x0) / (ncol - 1), (y1 - y0) / (nrow - 1), nrow, ncol),
+        elevations=wp.zeros(nrow * ncol, dtype=float, device=device),
+        offsets=torch.zeros(1, dtype=torch.int32, device=device),
+        rest=torch.ones(nrow * ncol, device=device),
+        reset_at=torch.zeros(1, dtype=torch.long, device=device),
+        robot=SimpleNamespace(data=SimpleNamespace(body_pos_w=SimpleNamespace(torch=foot))),
+        sensor=SimpleNamespace(data=SimpleNamespace(net_forces_w=SimpleNamespace(torch=load))),
+    )
+    soil.reset(torch.tensor([0], device=device))
+    soil.update()
+    assert soil.elevations.numpy().min() == 1.0
+    env._sim_step_counter += 4  # noqa: SLF001  # the next env step's physics: the contacts are the reset robot's
+    soil.update()
+    assert soil.elevations.numpy().min() < 1.0
