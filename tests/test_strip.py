@@ -204,7 +204,7 @@ def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> 
     )
 
 
-def test_dug_sand_adds_no_rigid_body_to_the_strip() -> None:  # the scene of SUITE_VERSION 2
+def test_dug_sand_adds_no_rigid_body_to_the_strip() -> None:  # the benchmark suite's scene
     from isaaclab.assets import RigidObjectCfg  # noqa: PLC0415
 
     from oamt.strip.env import StripEnvCfg  # noqa: PLC0415

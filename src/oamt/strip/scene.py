@@ -59,7 +59,7 @@ def pit_z(ground: Ground, layout: StripLayout) -> float | None:
     on_floor = ground == "pit" or GROUNDS[ground].stands_on_floor
     if layout.elevated:
         return 0.0 if on_floor else layout.pit_depth
-    # dug-in sand keeps the pit floor of SUITE_VERSION 2, though the robot walks on the sand
+    # dug-in sand keeps the benchmark suite's pit floor, though the robot walks on the sand
     return None if on_floor or ground in ("sand", "firm_sand") else 0.0
 
 
