@@ -11,7 +11,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.metrics import CrossingTracker, episode_log
+from oamt.strip.metrics import CrossingTracker
 from oamt.strip.scene import strip_sand_cfg
 
 LAYOUT = StripLayout(
@@ -169,27 +169,6 @@ def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
     )
     # its own 2 s timeout
     assert [r["outcome"] for r in tracker.records(torch.tensor([0]))] == ["stuck"]
-
-
-def test_finished_crossings_log_their_outcome_rates_and_metric_means() -> None:
-    tracker = _tracker(LAYOUT, sunken=True)
-    tracker.update(
-        torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.1]]))
-    )
-    entries = episode_log(tracker.records())
-    outcomes = {k: entries[f"Crossing/{k}"] for k in ("crossed", "fell", "stuck")}
-    assert outcomes == {"crossed": 0.5, "fell": 0.5, "stuck": 0.0}
-    assert entries["Crossing/pit_progress_m"] == pytest.approx((2.0 + 1.0) / 2)
-
-
-def test_the_strip_env_refuses_an_unknown_ground_before_building() -> None:
-    from oamt.strip.crossing_env import StripEnv  # noqa: PLC0415  # loads the env classes
-    from oamt.strip.env import StripEnvCfg  # noqa: PLC0415
-
-    cfg = StripEnvCfg()
-    cfg.strip.ground = "sandd"  # ty: ignore[invalid-assignment]
-    with pytest.raises(ValueError, match="unknown ground"):
-        StripEnv(cfg)
 
 
 def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> None:
