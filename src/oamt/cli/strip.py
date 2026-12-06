@@ -1,7 +1,7 @@
 """Strip crossings of locomotion policies: outcomes and metrics per commanded speed.
 
 `run` walks a policy across a runway -> pit -> runway strip (rigid, empty or sand-filled pit) and reports crossing
-outcomes; `suite` runs the fixed strip conditions of the benchmark. The strip is the registered task
+outcomes; `scripts/strip/` runs the benchmark's fixed conditions through it. The strip is the registered task
 `Oamt-Strip-AnymalD`, so it also runs under `oamt-eval` and `oamt-play`; this CLI only sets its conditions and
 tabulates the crossings. `--task` also takes the policy's training task, whose policy then walks the strip.
 """
@@ -9,7 +9,6 @@ tabulates the crossings. `--task` also takes the policy's training task, whose p
 import json
 import math
 import subprocess
-import sys
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -117,6 +116,7 @@ def run(
         "speeds": list(speeds),
         "repeats": repeats,
         "seed": seed,
+        "commit": _commit(),
         "created": datetime.now().isoformat(timespec="seconds"),
         "aggregate": rows,
         "records": records,
@@ -125,6 +125,15 @@ def run(
     # undefined metrics: NaN -> null
     strict = json.loads(json.dumps(result), parse_constant=lambda _: None)
     output.write_text(json.dumps(strict, indent=2, allow_nan=False))
+
+
+def _commit() -> str:
+    """The checked-out commit, `-dirty` with uncommitted changes."""
+    git = ["git", "describe", "--always", "--dirty", "--abbrev=40"]
+    done = subprocess.run(
+        git, cwd=Path(__file__).parent, capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
 
 
 def _run_crossings(
@@ -148,61 +157,6 @@ def _run_crossings(
             if len(first) == len(speeds):
                 break
     return [{k: v for k, v in first[i].items() if k != "env"} for i in range(len(speeds))]
-
-
-# v2: the fall height is measured from the pit floor and the strip runs under the rough task's Newton preset
-# (pyramidal cone, impratio 1), so v1 results from the old repo are not comparable.
-SUITE_VERSION = 2
-# Every strip setting is spelled out so a change of StripCfg's defaults does not change the suite. The sands are
-# named grounds: their friction is SANDS', their density and voxel size SandCfg's. Change these or the conditions
-# only together with SUITE_VERSION so results stay comparable across methods.
-SUITE_COMMON = [
-    "--speeds", "0.25", "0.5", "0.75", "1.0", "--physics", "newton_mjwarp",
-    "--repeats", "4", "--seed", "42",
-    *(f"--overrides=env.strip.{field}={value}" for field, value in (
-        ("pit_length", 2.0), ("pit_width", 1.2), ("ramp_length", 0.3), ("side_ramp_length", 0.0),
-        ("spawn_gap", 1.5), ("finish_margin", 0.5), ("max_time", 30.0),
-    )),
-]  # fmt: skip
-SUITE = {
-    "flat": ["--num-envs", "16", "--overrides=env.strip.ground=flat", "--overrides=env.strip.pit_depth=0.1"],
-    # one sand condition keeps a run near an hour (a sand crossing takes up to ~5 min): deep, firm sand
-    "firm_20cm": [
-        "--num-envs", "1", "--overrides=env.strip.ground=firm_sand", "--overrides=env.strip.pit_depth=0.2"
-    ],
-}  # fmt: skip
-
-
-@app.command
-def suite(
-    checkpoint: Path,
-    label: str,
-    *,
-    task: str = STRIP_TASK,
-    out_root: Path = Path("logs/strip_suite"),
-) -> None:
-    """Run `checkpoint` through every suite condition into `<out_root>/v<SUITE_VERSION>/<label>/`.
-
-    Each condition runs `run` in its own process (one simulation per process); a condition whose result file
-    exists is skipped, so a re-run resumes after a crash.
-    """
-    out_dir = out_root / f"v{SUITE_VERSION}" / label
-    summary = {}
-    for condition, args in SUITE.items():
-        out = out_dir / f"{condition}.json"
-        if not out.exists():
-            cmd = [sys.executable, "-m", "oamt.cli.strip", "run", str(checkpoint), str(out)]
-            subprocess.run([*cmd, "--task", task, *SUITE_COMMON, *args], check=True)
-        rows = json.loads(out.read_text())["aggregate"]
-        summary[condition] = {
-            k: sum(r[k] for r in rows) / len(rows) for k in ("crossed_rate", "fell_rate")
-        }
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
-    for condition, rates in summary.items():
-        line = (
-            f"{condition:>12}  crossed {rates['crossed_rate']:.2f}  fell {rates['fell_rate']:.2f}"
-        )
-        print(line)  # noqa: T201  # CLI report
 
 
 if __name__ == "__main__":
