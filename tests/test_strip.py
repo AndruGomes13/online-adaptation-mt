@@ -1,6 +1,8 @@
 """Strip geometry (boxes tile the strip, ramps meet the floor), the sand lattice mask and the divergence check."""
 
+import dataclasses
 import math
+from typing import cast
 
 import numpy as np
 import pytest
@@ -94,7 +96,7 @@ def test_invalid_layouts_are_rejected(kwargs: dict[str, float]) -> None:
 
 
 def test_sand_spawner_drops_particles_below_the_ramps() -> None:
-    sand = strip_sand_cfg(LAYOUT, voxel_size=0.05)
+    sand = dataclasses.replace(strip_sand_cfg(LAYOUT), voxel_size=0.05)
     grid, points = sand_spawner_cfg(sand), sand_spawner_cfg(sand, LAYOUT.above_floor)
     assert isinstance(points, MPMPointsCfg)
     positions = np.asarray(points.positions)
@@ -121,21 +123,68 @@ def test_sand_diverged_flags_fast_and_non_finite_particles_per_env() -> None:
     assert not sand_diverged(pos, vel)[0]
 
 
+def _tracker(layout: StripLayout, sunken: bool, n: int = 2) -> CrossingTracker:
+    tracker = CrossingTracker(layout, n, 0.02, 50.0, sunken=sunken)
+    tracker.start(torch.arange(n), torch.full((n,), 0.5), torch.full((n,), 30.0))
+    return tracker
+
+
+def _step(pos: torch.Tensor) -> dict[str, torch.Tensor]:
+    n = len(pos)
+    return dict(
+        pos=pos,
+        lin_vel_b=torch.zeros(n, 3),
+        gravity_b=torch.tensor([[0.0, 0.0, -1.0]] * n),
+        foot_pos=torch.zeros(n, 4, 3),
+        power=torch.zeros(n),
+    )
+
+
 def test_fall_height_is_measured_from_the_pit_floor() -> None:
     deep = StripLayout(pit_length=2.0, pit_width=1.2, pit_depth=0.3, ramp_length=0.3)
-    speeds, timeouts = torch.tensor([0.5, 0.5]), torch.tensor([30.0, 30.0])
-    standing_on_floor = torch.tensor(
-        [[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]]
-    )  # in the pit, on the runway
-    kwargs = dict(
-        lin_vel_b=torch.zeros(2, 3),
-        gravity_b=torch.tensor([[0.0, 0.0, -1.0]] * 2),
-        foot_pos=torch.zeros(2, 4, 3),
-        power=torch.zeros(2),
-    )
-    tracker = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=True)
-    tracker.update(0.02, standing_on_floor, **kwargs)
+    # in the pit, on the runway
+    standing_on_floor = _step(torch.tensor([[1.0, 0.0, 0.45 - 0.3], [-1.0, 0.0, 0.45]]))
+    t = torch.full((2,), 0.02)
+    tracker = _tracker(deep, sunken=True)
+    tracker.update(t, **standing_on_floor)
     assert tracker.outcome.tolist() == [0, 0]  # upright on the pit floor is not a fall
-    flush = CrossingTracker(deep, speeds, timeouts, 0.02, 50.0, sunken=False)
-    flush.update(0.02, standing_on_floor, **kwargs)
+    flush = _tracker(deep, sunken=False)
+    flush.update(t, **standing_on_floor)
     assert flush.outcome.tolist() == [2, 0]  # on a flush pit that height is a fall
+
+
+def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
+    tracker = _tracker(LAYOUT, sunken=True)
+    with torch.inference_mode():  # a rollout; the restart below is a reset outside it
+        tracker.update(
+            torch.full((2,), 1.0), **_step(torch.tensor([[5.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
+        )
+    tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([2.0]))
+    restarted, ongoing = tracker.records()
+    fresh = {**_tracker(LAYOUT, sunken=True, n=1).records()[0], "speed": 1.0}
+    assert restarted == pytest.approx(fresh, nan_ok=True)  # every field back to its start
+    assert ongoing["pit_progress_m"] == pytest.approx(1.0)  # untouched
+    tracker.update(
+        torch.tensor([2.0, 2.0]), **_step(torch.tensor([[-1.0, 0.0, 0.45], [1.0, 0.0, 0.45]]))
+    )
+    # its own 2 s timeout
+    assert [r["outcome"] for r in tracker.records(torch.tensor([0]))] == ["stuck"]
+
+
+def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> None:
+    from isaaclab.utils import to_dict  # noqa: PLC0415
+    from isaaclab_tasks.utils import load_cfg_from_registry  # noqa: PLC0415
+
+    import oamt.tasks  # noqa: F401, PLC0415  # registers the tasks
+    from oamt.strip.env import StripEnvCfg, strip_task  # noqa: PLC0415
+
+    assert strip_task("Oamt-Strip-AnymalD") == "Oamt-Strip-AnymalD"
+    task = "Oamt-Velocity-Flat-AnymalD"
+    cfg = cast(StripEnvCfg, load_cfg_from_registry(strip_task(task), "env_cfg_entry_point"))
+    trained = cast(StripEnvCfg, load_cfg_from_registry(task, "env_cfg_entry_point"))
+    assert to_dict(cfg.observations.policy) == to_dict(trained.observations.policy)
+    assert cfg.strip.ground == "flat" and cfg.scene.terrain is None
+    flat = load_cfg_from_registry(strip_task("Oamt-Bench-Flat-AnymalD"), "env_cfg_entry_point")
+    assert to_dict(flat) == to_dict(
+        load_cfg_from_registry("Oamt-Strip-AnymalD", "env_cfg_entry_point")
+    )
