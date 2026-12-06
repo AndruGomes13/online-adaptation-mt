@@ -153,7 +153,8 @@ def _run_crossings(
 # v2: the fall height is measured from the pit floor and the strip runs under the rough task's Newton preset
 # (pyramidal cone, impratio 1), so v1 results from the old repo are not comparable.
 SUITE_VERSION = 2
-# Every setting is spelled out so a change of the defaults does not change the suite; change the conditions
+# Every strip setting is spelled out so a change of StripCfg's defaults does not change the suite. The sands are
+# named grounds: their friction is SANDS', their density and voxel size SandCfg's. Change these or the conditions
 # only together with SUITE_VERSION so results stay comparable across methods.
 SUITE_COMMON = [
     "--speeds", "0.25", "0.5", "0.75", "1.0", "--physics", "newton_mjwarp",
