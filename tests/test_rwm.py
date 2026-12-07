@@ -1,7 +1,7 @@
-"""Checks on the two places the RWM port departs from upstream.
+"""Checks on the two places the RWM port meets Isaac Lab 3.0.
 
-The world model learns from Isaac Lab 3.0's reset-only `final_obs`, and a checkpoint loads through Isaac Lab 3.0's
-PPO load selection.
+The world model learns from Isaac Lab 3.0's reset-only `final_obs` dict, and a checkpoint loads through Isaac Lab
+3.0's PPO load selection.
 """
 
 import copy
