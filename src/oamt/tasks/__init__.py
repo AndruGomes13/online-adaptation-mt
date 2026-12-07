@@ -31,6 +31,12 @@ for _phase in ("WorldModel", "Imagination"):
             "default_agent": "rsl_rl",
             "env_cfg_entry_point": f"{_RWM}:AnymalDFlat{_phase}EnvCfg",
             "rsl_rl_cfg_entry_point": f"{_RWM}:AnymalDFlat{_phase}RunnerCfg",
+            # RWM-U offline (`oamt-rwm offline`) reads the Imagination task's env config
+            **(
+                {"rsl_rl_offline_cfg_entry_point": f"{_RWM}:AnymalDFlatOfflineRunnerCfg"}
+                if _phase == "Imagination"
+                else {}
+            ),
         },
     )
 
@@ -54,6 +60,12 @@ for _phase in ("WorldModel", "Imagination"):
             "default_agent": "rsl_rl",
             "env_cfg_entry_point": f"{_G1}:G1Flat{_phase}EnvCfg",
             "rsl_rl_cfg_entry_point": f"{_G1}:G1Flat{_phase}RunnerCfg",
+            # RWM-U offline (`oamt-rwm offline`) reads the Imagination task's env config
+            **(
+                {"rsl_rl_offline_cfg_entry_point": f"{_G1}:G1FlatOfflineRunnerCfg"}
+                if _phase == "Imagination"
+                else {}
+            ),
         },
     )
 
