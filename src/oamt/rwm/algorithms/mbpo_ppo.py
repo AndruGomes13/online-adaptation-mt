@@ -144,23 +144,15 @@ class MBPOPPO(PPO):
     def process_env_step(
         self, obs: TensorDict, rewards: torch.Tensor, dones: torch.Tensor, extras: dict
     ) -> dict[str, torch.Tensor]:
-        """Record the physical successor captured before resets and the policy transition."""
+        """Record the physical successor of the transition and the policy transition."""
         if self._transition_start is None:
             raise RuntimeError("act() must precede process_env_step().")
-        # Isaac Lab 3.0 fills final_obs, for every env, only on steps with a reset and leaves it stale otherwise.
-        # Without a reset the returned observations are the successors, but pushes then go unflagged.
-        final = obs
-        if extras.get("final_obs_every_step") is True or dones.any():
-            if extras.get("final_obs") is None:
-                raise ValueError(
-                    "MBPOPPO requires extras['final_obs'] on steps with a reset: set compute_final_obs."
-                )
-            final = TensorDict(dict(extras["final_obs"]), batch_size=obs.batch_size)
+        step_dones = dones.reshape(-1).bool()
         self.dynamics.observe(
             self._transition_start,
             obs.select(*self.obs_groups["state"]),
-            final.select(*self._final_obs_keys).to(self.device),
-            dones.reshape(-1).bool(),
+            self._physical_successors(obs, step_dones, extras),
+            step_dones,
         )
         self.dynamics.advance()
         self._transition_start = None
@@ -364,6 +356,39 @@ class MBPOPPO(PPO):
     def _collects_real_rollouts(self) -> bool:
         """Whether the policy is updated on the simulator rollout of the current iteration."""
         return self.use_real_rollouts and self._updates_policy
+
+    def _physical_successors(
+        self, obs: TensorDict, dones: torch.Tensor, extras: dict
+    ) -> TensorDict:
+        """Return the final observations of done environments and the returned observations of the others.
+
+        Environments that capture ``final_obs`` on every step, signalled by ``extras["final_obs_every_step"]``, also
+        provide successors from before interval events, which cut model-fitting windows through ``window_break``.
+        """
+        final_obs = extras.get("final_obs")
+        every_step = extras.get("final_obs_every_step") is True
+        if final_obs is None:
+            if every_step or dones.any():
+                raise ValueError(
+                    "MBPOPPO requires extras['final_obs'] on every step containing a done."
+                )
+            final_obs = obs
+        # Isaac Lab 3.0's final_obs is a dict of observation groups
+        final = (
+            TensorDict(dict(final_obs), batch_size=obs.batch_size)
+            .select(*self._final_obs_keys)
+            .to(self.device)
+        )
+        if every_step:
+            return final
+        returned = obs.select(*self._final_obs_keys).to(self.device)
+        return TensorDict(
+            {
+                key: torch.where(dones.reshape(-1, *([1] * (value.ndim - 1))), value, returned[key])
+                for key, value in final.items()
+            },
+            batch_size=final.batch_size,
+        )
 
     def _update_world_model(self) -> tuple[dict[str, float], dict[str, float]]:
         """Fit the world model to replay and return its mean losses and evaluation statistics."""

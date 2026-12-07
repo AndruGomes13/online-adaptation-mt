@@ -1,10 +1,11 @@
 # Upstream provenance and deviations
 
 Ported from upstream's v2.0 release of 2026-12-06, `leggedrobotics/rsl_rl_rwm` 56a06d5 and
-`leggedrobotics/robotic_world_model` 1a603a1 (cited by commit: upstream moves its release tags), onto `rsl-rl-lib`
-6.0.0 and Isaac Lab 3.0.0. Upstream ships the algorithm inside a fork of rsl_rl (`rsl-rl-lib-extras`); here the four
-files it adds are vendored, and the stock rsl_rl 6.0.0 `OnPolicyRunner`, `PPO` and `RolloutStorage` run them
-unchanged. The files are ruff-formatted, so compare with `diff -w` or format upstream first.
+`leggedrobotics/robotic_world_model` 1a603a1, updated to `rsl_rl_rwm` 5d96888 (`rsl-rl-lib-extras` 6.0.0.2,
+2026-12-07); cited by commit, since upstream moves its release tags. The port runs on `rsl-rl-lib` 6.0.0 and Isaac Lab
+3.0.0. Upstream ships the algorithm inside a fork of rsl_rl (`rsl-rl-lib-extras`); here the four files it adds are
+vendored, and the stock rsl_rl 6.0.0 `OnPolicyRunner`, `PPO` and `RolloutStorage` run them unchanged. The files are
+ruff-formatted, so compare with `diff -w` or format upstream first.
 
 | here | upstream | status |
 |---|---|---|
@@ -23,20 +24,24 @@ unchanged. The files are ruff-formatted, so compare with `diff -w` or format ups
 
 ## Adaptations in `algorithms/mbpo_ppo.py`
 
-- **Reset-only `final_obs`.** Upstream requires `extras["final_obs"]` for every env on every step, captured before
-  resets and interval events (`final_obs_every_step`). Isaac Lab removed that option before 3.1 (isaac-sim/IsaacLab
-  #9214); 3.0.0 and 3.1 fill `final_obs` only on steps with a reset (`compute_final_obs`), for every env, and leave
-  the last one in `extras` on the other steps. `process_env_step` reads it on steps with a reset and otherwise takes
-  the returned observations, which are the successors when nothing reset. What is lost: a push on a step without a
-  reset is not flagged as a `window_break`, so a forecast window may run across it (pushes come every 10-15 s).
-  Upstream treats pushes the same way since rsl_rl #308 made SHAC accept done-only `final_obs`. The labels are read
-  before the reset, which is the point: the contact sensor's history is cleared by the reset, so labels read
+- **`final_obs` as a dict.** Isaac Lab 3.0.0 fills `extras["final_obs"]` only on steps with a reset, as a dict of
+  observation groups; upstream's `_physical_successors` (6.0.0.2) reads it as a TensorDict, so it is converted
+  first. As upstream, done envs take their successor from `final_obs` and the others from the returned observations,
+  so pushes enter the world model's targets as dynamics; only `DatasetEnv` sets `final_obs_every_step`. The labels
+  of a done env are read before the reset: the contact sensor's history is cleared by the reset, so labels read
   after it were always 0 (the termination bug of the v1 port).
 - **Checkpoint selection from the train CLI.** Isaac Lab 3.0.0's `oamt-train --checkpoint` passes PPO's fixed
   selection (`actor`, `critic`, `iteration`, ...), with no `world_model` key and the policy loaded even when
   `load_policy=False`. `load` replaces such a selection with `get_default_load_cfg()` and the optimizer choice, which
   is what Isaac Lab 3.1 passes.
 - `**kwargs: Any` became `**kwargs: object` (the project bans `typing.Any`).
+
+## Upstream changes that do not apply
+
+`robotic_world_model` 0b24dad (2026-12-07) moves upstream to Isaac Lab `main` (b394817): new Newton and MuJoCo 4.1
+pins, `rsl-rl-lib-extras` as a direct dependency, and `compute_final_obs` on the runner config. This port installs
+the Isaac Lab 3.0.0 release, whose env config holds `compute_final_obs` (set by the RWM tasks), with the Newton and
+MuJoCo it resolves, and vendors the algorithm instead of depending on `rsl-rl-lib-extras`.
 
 ## Addition in `velocity.py`
 
