@@ -13,7 +13,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 from oamt.grounds.sand import MPMSandCfg
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.metrics import CrossingTracker
+from oamt.strip.metrics import CURVE, CrossingTracker
 from oamt.strip.scene import GROUNDS, Ground, add_strip, pit_z
 
 LAYOUT = StripLayout(
@@ -179,10 +179,7 @@ def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
     tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([2.0]))
     restarted, ongoing = tracker.records()
     fresh = {**_tracker(LAYOUT, pit_z=None, n=1).records()[0], "speed": 1.0}
-    curve = cast(list[float], restarted.pop("speed_error_curve_mps"))
-    assert all(math.isnan(v) for v in curve) and len(curve) == len(
-        fresh.pop("speed_error_curve_mps")
-    )
+    assert restarted.pop(CURVE) == pytest.approx(fresh.pop(CURVE), nan_ok=True)
     assert restarted == pytest.approx(fresh, nan_ok=True)  # every field back to its start
     assert ongoing["pit_progress_m"] == pytest.approx(1.0)  # untouched
     tracker.update(
@@ -210,7 +207,7 @@ def test_entry_steady_state_and_curve_split_a_long_crossing_by_distance() -> Non
     assert record["steady_speed_mps"] == pytest.approx(0.8, abs=1e-5)
     assert record["steady_speed_error_mps"] == pytest.approx(0.2, abs=1e-5)
     assert record["steady_lateral_speed_mps"] == pytest.approx(0.1, abs=1e-5)
-    curve, x = cast(list[float], record["speed_error_curve_mps"]), tracker.curve_x.tolist()
+    curve, x = cast(list[float], record[CURVE]), tracker.curve_x.tolist()
     assert len(curve) == 36
     assert curve[x.index(2.0)] == pytest.approx(0.5, abs=1e-5)
     assert curve[x.index(7.75)] == pytest.approx(0.2, abs=1e-5)

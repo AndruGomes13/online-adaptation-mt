@@ -124,7 +124,7 @@ def run(
         "seed": seed,
         "commit": _commit(),
         "created": datetime.now().isoformat(timespec="seconds"),
-        "speed_error_curve_x_m": curve_x,  # left edges of the curve's distance bins
+        "speed_error_curve_x_m": curve_x,
         "aggregate": rows,
         "records": records,
     }

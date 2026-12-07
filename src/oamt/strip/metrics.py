@@ -6,8 +6,8 @@ then. Events, in priority order:
 `crossed` (base past the finish line), `stuck` (timeout).
 
 Windows along the base's x: the entry, from just before the pit to `ENTRY_LENGTH` past the entry ramp, and the
-steady state, from there to `STEADY_END_MARGIN` before the exit ramp (empty on a short pit). The speed error is
-also binned by distance (`CURVE`): how a policy adapts as it walks into the material.
+steady state, from there to `STEADY_END_MARGIN` before the exit ramp. On a short pit the entry is the whole pit
+and the steady state is empty. The speed error is also binned by distance (`CURVE`): how a policy adapts as it walks into the material.
 """
 
 from __future__ import annotations
@@ -83,8 +83,9 @@ class CrossingTracker:
         self.dt = dt
         self.mass = mass
         ramp = 0.0 if layout.elevated else layout.ramp_length
-        self.entry_end = ramp + ENTRY_LENGTH
+        self.entry_end = min(ramp + ENTRY_LENGTH, layout.pit_length)
         self.steady_end = layout.pit_length - ramp - STEADY_END_MARGIN
+        self.has_steady = self.steady_end > self.entry_end
         # left edges of the distance bins
         self.curve_x = torch.arange(CURVE_START, layout.pit_length, CURVE_BIN, device=device)
         n = num_envs
@@ -104,12 +105,8 @@ class CrossingTracker:
         self.n_entry = torch.zeros(n, device=device)
         self.entry_err = torch.zeros(n, device=device)
         self.n_steady = torch.zeros(n, device=device)
-        self.steady_vx = torch.zeros(n, device=device)
-        self.steady_err = torch.zeros(n, device=device)
-        self.steady_vy = torch.zeros(n, device=device)
-        self.steady_wz = torch.zeros(n, device=device)
-        self.steady_energy = torch.zeros(n, device=device)
-        self.steady_foot_z = torch.zeros(n, device=device)
+        # sums of forward speed, speed error, |lateral speed|, |yaw rate|, energy, lowest foot height
+        self.steady_sums = torch.zeros(n, 6, device=device)
         self.steady_x0 = torch.full((n,), math.nan, device=device)
         self.steady_x1 = torch.full((n,), math.nan, device=device)
         self.n_bin = torch.zeros(n, len(self.curve_x), device=device)
@@ -133,12 +130,7 @@ class CrossingTracker:
             (self.n_entry, 0.0),
             (self.entry_err, 0.0),
             (self.n_steady, 0.0),
-            (self.steady_vx, 0.0),
-            (self.steady_err, 0.0),
-            (self.steady_vy, 0.0),
-            (self.steady_wz, 0.0),
-            (self.steady_energy, 0.0),
-            (self.steady_foot_z, 0.0),
+            (self.steady_sums, 0.0),
             (self.steady_x0, math.nan),
             (self.steady_x1, math.nan),
             (self.n_bin, 0.0),
@@ -165,7 +157,9 @@ class CrossingTracker:
         layout = self.layout
         x, y, z = pos.unbind(dim=1)
         finite = (
-            torch.cat([pos, lin_vel_b, gravity_b, foot_pos.flatten(1)], dim=1).isfinite().all(dim=1)
+            torch.cat([pos, lin_vel_b, ang_vel_b, gravity_b, foot_pos.flatten(1)], dim=1)
+            .isfinite()
+            .all(dim=1)
         )
         diverged = ~finite if sand_diverged is None else ~finite | sand_diverged
         over_pit = (x >= 0.0) & (x <= layout.pit_length)
@@ -210,15 +204,9 @@ class CrossingTracker:
         self.entry_err += torch.where(entry, err, 0.0)
         steady = active & (x >= self.entry_end) & (x <= self.steady_end)
         self.n_steady += steady
-        for total, value in (
-            (self.steady_vx, vx),
-            (self.steady_err, err),
-            (self.steady_vy, lin_vel_b[:, 1].abs()),
-            (self.steady_wz, ang_vel_b[:, 2].abs()),
-            (self.steady_energy, power * self.dt),
-            (self.steady_foot_z, foot_pos[..., 2].min(dim=1).values),
-        ):
-            total += torch.where(steady, value, 0.0)
+        sample = [vx, err, lin_vel_b[:, 1].abs(), ang_vel_b[:, 2].abs(), power * self.dt]
+        sample.append(foot_pos[..., 2].min(dim=1).values)
+        self.steady_sums += torch.where(steady[:, None], torch.stack(sample, dim=1), 0.0)
         self.steady_x0.copy_(torch.where(steady & self.steady_x0.isnan(), x, self.steady_x0))
         self.steady_x1.copy_(torch.where(steady, x, self.steady_x1))
         bin_x = x[:, None] - self.curve_x
@@ -237,8 +225,9 @@ class CrossingTracker:
                 distance >= MIN_COT_DISTANCE, energy / (self.mass * GRAVITY * distance), math.nan
             )
 
-        # NaN where the pit leaves no room for a steady state
-        has_steady = 1.0 if self.steady_end > self.entry_end else math.nan
+        steady_vx, steady_err, steady_vy, steady_wz, _, steady_foot_z = mean(
+            self.steady_sums, self.n_steady[:, None]
+        ).unbind(dim=1)
         columns = {
             "outcome_time_s": self.outcome_time,
             "pit_progress_m": self.max_x.clamp(min=0.0, max=self.layout.pit_length),
@@ -247,13 +236,15 @@ class CrossingTracker:
             "pit_lowest_foot_z_m": torch.where(self.n_pit > 0, self.pit_min_foot_z, math.nan),
             "pit_cot": cot(self.pit_energy, self.pit_x1 - self.pit_x0),
             "entry_speed_error_mps": mean(self.entry_err, self.n_entry),
-            "steady_reached": (self.n_steady > 0) * has_steady,
-            "steady_speed_mps": mean(self.steady_vx, self.n_steady),
-            "steady_speed_error_mps": mean(self.steady_err, self.n_steady),
-            "steady_lateral_speed_mps": mean(self.steady_vy, self.n_steady),
-            "steady_yaw_rate_radps": mean(self.steady_wz, self.n_steady),
-            "steady_cot": cot(self.steady_energy, self.steady_x1 - self.steady_x0),
-            "steady_foot_z_m": mean(self.steady_foot_z, self.n_steady),
+            "steady_reached": (self.n_steady > 0).float()
+            if self.has_steady
+            else torch.full_like(self.n_steady, math.nan),
+            "steady_speed_mps": steady_vx,
+            "steady_speed_error_mps": steady_err,
+            "steady_lateral_speed_mps": steady_vy,
+            "steady_yaw_rate_radps": steady_wz,
+            "steady_cot": cot(self.steady_sums[:, 4], self.steady_x1 - self.steady_x0),
+            "steady_foot_z_m": steady_foot_z,
             CURVE: mean(self.bin_err, self.n_bin),
         }
         ids = slice(None) if env_ids is None else env_ids
