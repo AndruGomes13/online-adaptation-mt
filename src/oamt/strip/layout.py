@@ -30,6 +30,28 @@ def _rotation_matrix(axis: Axis | None, angle: float) -> np.ndarray:
     return np.eye(3)
 
 
+# (pit depth, end ramp length) [m] per ground
+PITS: dict[str, tuple[float, float]] = {
+    "gravel": (0.05, 0.0),  # a stone deep
+    "foam": (0.10, 0.0),
+    "memory_foam": (0.10, 0.0),
+    "ice": (0.10, 0.0),
+    "water": (0.20, 0.6),
+    "snow": (0.25, 0.0),
+    "mud": (0.15, 0.0),
+}
+# the strip around a material's pit
+MATERIAL_STRIP: dict[str, float | bool] = {
+    "pit_length": 2.0,
+    "pit_width": 2.0,
+    "side_ramp_length": 0.0,
+    "spawn_gap": 1.5,
+    "finish_margin": 0.5,
+    "max_time": 30.0,
+    "elevated": False,
+}
+
+
 @dataclass(frozen=True)
 class Box:
     """A box of `size` centred at `center`, turned by `angle` about its centre around `axis` (box -> env frame)."""

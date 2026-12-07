@@ -1,6 +1,8 @@
 """The strip: its geometry, sand lattice mask, divergence check, crossing tracker and grounds."""
 
 import math
+import runpy
+from pathlib import Path
 from typing import cast, get_args
 
 import numpy as np
@@ -251,3 +253,22 @@ def test_falls_count_from_what_the_robot_walks_on() -> None:
         assert pit_z(ground, dug) == 0.0
         assert pit_z(ground, raised) == (0.0 if ground == "flat" else 0.2)
     assert pit_z("water", raised) == pit_z("gravel", raised) == 0.0  # their floor is the runway
+
+
+@pytest.mark.parametrize("ground", ["gravel", "water"])
+def test_a_material_task_is_its_material_suite_condition(ground: str) -> None:
+    from isaaclab.utils import to_dict  # noqa: PLC0415
+    from isaaclab_tasks.utils import resolve_task_config  # noqa: PLC0415
+
+    from oamt.strip.env import strip_task  # noqa: PLC0415
+
+    task = f"Oamt-Strip-{ground.title()}-AnymalD"
+    assert strip_task(task) == task
+    experiment = Path(__file__).parents[1] / "experiments/material_suite.py"
+    condition = runpy.run_path(str(experiment))["CONDITIONS"][ground]
+    overrides = [f"env.strip.{field}={value}" for field, value in condition.strip.items()]
+    suite, _ = resolve_task_config(
+        "Oamt-Strip-AnymalD", None, overrides=[f"physics={condition.physics}", *overrides]
+    )
+    named, _ = resolve_task_config(task, None, overrides=[])
+    assert to_dict(named) == to_dict(suite)

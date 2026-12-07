@@ -24,7 +24,7 @@ from isaaclab_tasks.core.velocity.velocity_env_cfg import EventsCfg, RoughPhysic
 from oamt.grounds.base import GroundsTerm
 from oamt.sand.mdp import reset_sand_history
 from oamt.strip import mdp
-from oamt.strip.layout import StripLayout
+from oamt.strip.layout import MATERIAL_STRIP, PITS, StripLayout
 from oamt.strip.scene import Ground
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 
@@ -36,6 +36,9 @@ if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Ki
 else:
     # a dataclass base would bring its field defaults along and override the task's
     _VelocityEnvCfg = object
+
+
+STRIP_ENV = "oamt.strip.crossing_env:StripEnv"
 
 
 class StripVelocityCommand(UniformVelocityCommand):
@@ -193,17 +196,35 @@ class StripEnvCfg(Strip, BenchFlatEnvCfg):
     """The flat benchmark task on the strip."""
 
 
+def material_env_cfg(ground: str) -> StripEnvCfg:
+    """The material suite's strip with `ground` in its pit; gravel on PhysX, where its stones hold."""
+    cfg = StripEnvCfg()
+    depth, ramp = PITS[ground]
+    for field, value in {
+        **MATERIAL_STRIP,
+        "ground": ground,
+        "pit_depth": depth,
+        "ramp_length": ramp,
+    }.items():
+        setattr(cfg.strip, field, value)
+    if ground == "gravel":
+        physics = cfg.sim.physics
+        assert isinstance(physics, RoughPhysicsCfg)
+        physics.default = physics.ovphysx
+    return cfg
+
+
 def strip_task(task: str) -> str:
     """`task` if it is a strip task, else `<task>-Strip`, registered with `task`'s env config on the strip."""
     spec = gym.spec(task)
+    if spec.entry_point == STRIP_ENV:
+        return task
     module, name = spec.kwargs["env_cfg_entry_point"].split(":")
     base = getattr(importlib.import_module(module), name)
-    if issubclass(base, Strip):
-        return task
     if f"{task}-Strip" not in gym.registry:
         gym.register(
             id=f"{task}-Strip",
-            entry_point="oamt.strip.crossing_env:StripEnv",
+            entry_point=STRIP_ENV,
             disable_env_checker=True,
             kwargs={
                 **spec.kwargs,
