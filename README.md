@@ -13,9 +13,9 @@ uv run oamt-eval Oamt-Velocity-Flat-AnymalD ppo=logs/rsl_rl/anymal_d_flat/<run>/
 # RWM (upstream v2.0): phase 1 PPO with the world model fitted alongside; phase 2 a policy from scratch in imagination
 uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-WorldModel --num_envs 4096
 uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Imagination --checkpoint <phase1>/model_1999.pt
-# RWM-U online: both phases with an ensemble, phase 2 with an uncertainty penalty. Evaluate phase-2 policies through any task but Imagination
+# RWM-U online: both phases with an ensemble (2000 windows per member fit 32 GB), phase 2 with an uncertainty penalty. Evaluate phase-2 policies through any task but Imagination
 uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-WorldModel --num_envs 4096 agent.algorithm.world_model_cfg.model.ensemble_size=5 agent.algorithm.world_model_cfg.batch_size=2000
-uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Imagination --checkpoint <phase1>/model_1999.pt agent.algorithm.world_model_cfg.model.ensemble_size=5 agent.algorithm.uncertainty_penalty_weight=-0.02
+uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Imagination --checkpoint <phase1>/model_1999.pt agent.algorithm.world_model_cfg.model.ensemble_size=5 agent.algorithm.world_model_cfg.batch_size=2000 agent.algorithm.uncertainty_penalty_weight=-0.02
 # RWM-U offline (as upstream): record one robot under a policy, then train from scratch on the data with that fixed ensemble (also -G1-)
 uv run oamt-rwm record Oamt-Velocity-Flat-AnymalD-WorldModel <phase1>/model_1999.pt logs/rwm_data/anymal_d
 uv run oamt-rwm offline Oamt-Velocity-Flat-AnymalD-Imagination logs/rwm_data/anymal_d <phase1>/model_1999.pt
