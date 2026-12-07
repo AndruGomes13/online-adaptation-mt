@@ -206,7 +206,7 @@ def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> 
     )
 
 
-def test_play_mode_leaves_the_strip_and_course_their_ground() -> None:
+def test_play_mode_works_on_the_strip_and_course() -> None:
     from oamt.course.env import CourseEnvCfg  # noqa: PLC0415
     from oamt.strip.env import StripEnvCfg  # noqa: PLC0415
 

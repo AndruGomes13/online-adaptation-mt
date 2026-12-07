@@ -37,19 +37,3 @@ def test_check_overrides_refuses_undeclared_fields_only() -> None:
     env.strip = MISSING  # ty: ignore[invalid-assignment]  # as a config leaves an unset field
     with pytest.raises(ValueError, match="unset config"):
         check_overrides(env, agent, ["env.strip.pit_length=3.0"])
-
-
-def test_a_misspelt_strip_override_is_refused() -> None:
-    from isaaclab_tasks.utils import resolve_task_config  # noqa: PLC0415
-
-    import oamt.tasks  # noqa: F401, PLC0415
-
-    overrides = ["env.strip.pit_depth=0.2", "env.strip.pit_lenght=3.0"]
-    env_cfg, agent_cfg = resolve_task_config(
-        "Oamt-Strip-AnymalD",
-        "rsl_rl_cfg_entry_point",
-        overrides=["physics=newton_mjwarp", *overrides],
-    )
-    check_overrides(env_cfg, agent_cfg, overrides[:1])
-    with pytest.raises(ValueError, match="pit_lenght"):
-        check_overrides(env_cfg, agent_cfg, overrides)

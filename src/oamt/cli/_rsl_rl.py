@@ -1,7 +1,5 @@
 """Runners by class name (Isaac Lab 3.0.0's factory hard-codes the stock two) and the CLIs' override check."""
 
-from __future__ import annotations
-
 import dataclasses
 import sys
 from collections.abc import Mapping, Sequence
