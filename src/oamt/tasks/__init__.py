@@ -22,18 +22,6 @@ gym.register(
     },
 )
 
-for _phase in ("WorldModel", "Imagination"):
-    gym.register(
-        id=f"Oamt-Velocity-Flat-AnymalD-{_phase}",
-        entry_point="isaaclab.envs:ManagerBasedRLEnv",
-        disable_env_checker=True,
-        kwargs={
-            "default_agent": "rsl_rl",
-            "env_cfg_entry_point": f"{_RWM}:AnymalDFlat{_phase}EnvCfg",
-            "rsl_rl_cfg_entry_point": f"{_RWM}:AnymalDFlat{_phase}RunnerCfg",
-        },
-    )
-
 gym.register(
     id="Oamt-Velocity-Flat-G1",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
@@ -45,17 +33,24 @@ gym.register(
     },
 )
 
-for _phase in ("WorldModel", "Imagination"):
-    gym.register(
-        id=f"Oamt-Velocity-Flat-G1-{_phase}",
-        entry_point="isaaclab.envs:ManagerBasedRLEnv",
-        disable_env_checker=True,
-        kwargs={
-            "default_agent": "rsl_rl",
-            "env_cfg_entry_point": f"{_G1}:G1Flat{_phase}EnvCfg",
-            "rsl_rl_cfg_entry_point": f"{_G1}:G1Flat{_phase}RunnerCfg",
-        },
-    )
+for _robot, _module in (("AnymalD", _RWM), ("G1", _G1)):
+    for _phase in ("WorldModel", "Imagination"):
+        gym.register(
+            id=f"Oamt-Velocity-Flat-{_robot}-{_phase}",
+            entry_point="isaaclab.envs:ManagerBasedRLEnv",
+            disable_env_checker=True,
+            kwargs={
+                "default_agent": "rsl_rl",
+                "env_cfg_entry_point": f"{_module}:{_robot}Flat{_phase}EnvCfg",
+                "rsl_rl_cfg_entry_point": f"{_module}:{_robot}Flat{_phase}RunnerCfg",
+                # RWM-U offline (`oamt-rwm offline`) reads the Imagination task's env config
+                **(
+                    {"rsl_rl_offline_cfg_entry_point": f"{_module}:{_robot}FlatOfflineRunnerCfg"}
+                    if _phase == "Imagination"
+                    else {}
+                ),
+            },
+        )
 
 for _module, _variant, _runner in [
     (_BENCH, "Flat", "FlatPPORunner"),

@@ -1,7 +1,12 @@
-"""The flat RWM tasks: plain PPO, phase 1 (PPO with the world model fitted alongside), phase 2 (imagination).
+"""The flat ANYmal-D RWM tasks: plain PPO, phase 1, phase 2 and RWM-U offline.
+
+Phase 1 is PPO with the world model fitted alongside, phase 2 PPO in imagination, and RWM-U offline phase 2 on a
+recorded dataset.
 
 Upstream: robotic_world_model `tasks/velocity/config/anymal_d/` (1a603a1).
 """
+
+from dataclasses import MISSING
 
 from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import RslRlMLPModelCfg
@@ -136,3 +141,34 @@ class AnymalDFlatImaginationRunnerCfg(AnymalDFlatWorldModelRunnerCfg):
         self.algorithm.horizon = 24
         self.algorithm.max_imagined_episode_length = 64
         self.algorithm.load_policy = False
+
+
+@configclass
+class AnymalDFlatOfflineRunnerCfg(AnymalDFlatImaginationRunnerCfg):
+    """RWM-U offline: phase 2 on a recorded dataset with a fixed ensemble of five, without a simulator.
+
+    Imagined rollouts start from the dataset's states, and their rewards are penalized with the ensemble's
+    disagreement. `oamt-rwm offline` sets the dataset and the ensemble.
+    """
+
+    max_iterations = 8000
+    run_name = "offline"
+
+    dataset_path: str = MISSING
+    """CSV file or directory of CSV files with one recorded step per row (`oamt-rwm record`)."""
+
+    num_dataset_envs: int = 100
+    """Number of dataset segments replayed in parallel."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.obs_groups["prev_action"] = ["prev_action"]
+        self.algorithm.uncertainty_penalty_weight = -0.02
+        self.algorithm.use_real_rollouts = False
+        self.algorithm.world_model_cfg.model.ensemble_size = 5
+        self.algorithm.world_model_cfg.num_updates = 0
+        self.algorithm.world_model_cfg.replay_buffer_capacity = 10000
+        # the dataset covers a narrower range of states than a run with a simulator
+        self.algorithm.world_model_cfg.state_bound_margin = 5.0
+        # upstream: with the 64-step imagined episodes of phase 2 the policy falls more often
+        self.algorithm.max_imagined_episode_length = 256

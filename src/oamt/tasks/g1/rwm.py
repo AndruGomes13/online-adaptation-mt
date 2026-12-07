@@ -1,8 +1,10 @@
-"""The flat G1 RWM tasks: plain PPO, phase 1 (PPO with the world model fitted alongside), phase 2 (imagination).
+"""The flat G1 RWM tasks: plain PPO, phase 1, phase 2 and RWM-U offline (as for ANYmal-D).
 
 Isaac Lab's G1 flat task as it is, on its default backend (Newton MuJoCo-Warp), as upstream trains it.
 Upstream: robotic_world_model `tasks/velocity/config/g1/` (1a603a1).
 """
+
+from dataclasses import MISSING
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
@@ -297,3 +299,37 @@ class G1FlatImaginationRunnerCfg(G1FlatWorldModelRunnerCfg):
         # grows until the simulation diverges
         self.actor.distribution_cfg.init_std = 0.2
         self.algorithm.entropy_coef = 0.002
+
+
+@configclass
+class G1FlatOfflineRunnerCfg(G1FlatImaginationRunnerCfg):
+    """RWM-U offline: phase 2 on a recorded dataset with a fixed ensemble of five, without a simulator.
+
+    Imagined rollouts start from the dataset's states, and their rewards are penalized with the ensemble's
+    disagreement. `oamt-rwm offline` sets the dataset and the ensemble.
+    """
+
+    max_iterations = 5000
+    run_name = "offline"
+
+    dataset_path: str = MISSING
+    """CSV file or directory of CSV files with one recorded step per row (`oamt-rwm record`)."""
+
+    num_dataset_envs: int = 100
+    """Number of dataset segments replayed in parallel."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.obs_groups["prev_action"] = ["prev_action"]
+        self.algorithm.uncertainty_penalty_weight = -0.001
+        self.algorithm.use_real_rollouts = False
+        self.algorithm.world_model_cfg.model.ensemble_size = 5
+        self.algorithm.world_model_cfg.num_updates = 0
+        self.algorithm.world_model_cfg.replay_buffer_capacity = 10000
+        # upstream: phase 1's action noise and entropy bonus, and the default limit on the imagined states
+        self.actor.distribution_cfg.init_std = 1.0
+        self.algorithm.entropy_coef = 0.008
+        self.algorithm.world_model_cfg.state_bound_margin = 0.5
+        # upstream: one command per imagined episode, which reduces the falls of the resulting policy
+        assert isinstance(self.algorithm.task_cfg, VelocityTrackingTaskCfg)
+        self.algorithm.task_cfg.command_resampling_time_range = (5.0, 6.0)

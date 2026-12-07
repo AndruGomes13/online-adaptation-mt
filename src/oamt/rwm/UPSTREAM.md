@@ -16,7 +16,10 @@ unchanged. The files are ruff-formatted, so compare with `diff -w` or format ups
 | `cfg.py` | `robotic_world_model` `rsl_rl/rwm_cfg.py`, `tasks/velocity/rwm_cfg.py` | class names fully qualified; no `final_obs_every_step` |
 | `oamt/tasks/anymal_d/{common,rwm}.py` | `robotic_world_model` `tasks/velocity/config/anymal_d/` | joints pinned by name (`common.JOINT_NAMES`) instead of `joint_ordering="physx"`, the same order |
 | `oamt/tasks/g1/rwm.py` | `robotic_world_model` `tasks/velocity/config/g1/` | as upstream, on Isaac Lab 3.0's identical G1 asset and rewards |
-| (none) | `robotic_world_model` offline trainer, Visualize runner, pretrained models | not ported |
+| `env/dataset_env.py` | `robotic_world_model` `envs/dataset_env.py` | verbatim (import paths only) |
+| `oamt/cli/rwm.py` `offline` | `robotic_world_model` `scripts/train_offline.py` | a cyclopts command; dataset and ensemble are arguments |
+| `oamt/cli/rwm.py` `record` | (none: upstream ships its datasets) | writes upstream's CSV format, below |
+| (none) | `robotic_world_model` Visualize runner, pretrained models and datasets | not ported |
 
 ## Adaptations in `algorithms/mbpo_ppo.py`
 
@@ -45,3 +48,11 @@ unchanged. The files are ruff-formatted, so compare with `diff -w` or format ups
 The Imagination runner config has `load_policy=False`, so loading a checkpoint through it loads no policy. Play or
 evaluate a phase-2 policy through any other task (`Oamt-Velocity-Flat-AnymalD-WorldModel`, `Oamt-Velocity-Flat-G1`,
 the bench tasks).
+
+## RWM-U offline data
+
+Upstream ships one dataset per robot (10000 steps of one robot under a phase-1 policy, recorded on Newton) and no
+recorder. `oamt-rwm record` writes the same format from any checkpoint on a `-WorldModel` task: a row per control
+step holding the state, the policy action that led to it and the labels observed with it. Episodes are given a time
+limit beyond the recording, so the only breaks are falls, whose row is the state and labels before the reset (the
+same reset-only `final_obs` as above); `DatasetEnv` ends a segment there.

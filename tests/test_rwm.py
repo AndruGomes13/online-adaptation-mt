@@ -93,7 +93,12 @@ class ResetOnlyFinalObsEnv(VecEnv):
             self.episode_length_buf[dones] = 0
         rewards = 1 - self.position[:, 0].square()
         self.extras["time_outs"] = torch.zeros_like(dones)
-        return self.get_observations(), rewards, dones, self.extras
+        return (
+            self.get_observations(),
+            rewards,
+            dones.long(),
+            self.extras,
+        )  # long, as RslRlVecEnvWrapper's
 
 
 def _cfg(**algorithm: object) -> dict[str, object]:
@@ -177,3 +182,17 @@ def test_checkpoint_loads_through_the_ppo_selection_of_the_train_cli() -> None:
         assert torch.equal(value, source.dynamics.world_model.state_dict()[name])
     for name, value in alg.actor.state_dict().items():
         assert torch.equal(value, actor[name])
+
+
+def test_recorder_takes_a_fall_from_the_observations_before_the_reset() -> None:
+    from oamt.cli.rwm import _rollout  # noqa: PLC0415  # the CLI imports Isaac Lab's task registry
+
+    data = _rollout(ResetOnlyFinalObsEnv(), lambda obs: torch.ones(4, 1), 2 * EPISODE_LENGTH)
+    state, action, label = data.unbind(-1)
+    ended = label.bool()
+    assert ended.sum(-1).eq(2).all()
+    # 0.1 per step since the reset (0 after it); the first episodes are staggered by one step per env
+    first = 0.1 * (EPISODE_LENGTH - torch.arange(4.0))
+    expected = torch.stack((first, torch.full((4,), 0.1 * EPISODE_LENGTH)), -1)
+    assert torch.allclose(state[ended].view(4, 2), expected)
+    assert action.eq(1).all()
