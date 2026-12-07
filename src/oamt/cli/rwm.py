@@ -107,7 +107,8 @@ def record(
             clip_actions=agent_cfg.clip_actions,
         )
         runner = create_rsl_rl_runner(env, agent_cfg)
-        runner.load(str(checkpoint), map_location=device)
+        # the policy only: the checkpoint's world model may have another ensemble size than the task's
+        runner.load(str(checkpoint), {"actor": True, "world_model": False}, map_location=device)
         torch.manual_seed(seed)
         env.reset()
         data = _rollout(env, runner.get_inference_policy(device), num_steps).cpu().numpy()
