@@ -1,6 +1,6 @@
 """The flat RWM tasks: plain PPO, phase 1 (PPO with the world model fitted alongside), phase 2 (imagination).
 
-Upstream: robotic_world_model `tasks/velocity/config/anymal_d/` (rwm-v2.0).
+Upstream: robotic_world_model `tasks/velocity/config/anymal_d/` (1a603a1).
 """
 
 from isaaclab.utils import configclass

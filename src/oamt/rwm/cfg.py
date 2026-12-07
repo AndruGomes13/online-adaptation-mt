@@ -1,6 +1,6 @@
 """Typed configuration for model-based learning with a robotic world model.
 
-Upstream: robotic_world_model `rsl_rl/rwm_cfg.py` and `tasks/velocity/rwm_cfg.py` (rwm-v2.0).
+Upstream: robotic_world_model `rsl_rl/rwm_cfg.py` and `tasks/velocity/rwm_cfg.py` (1a603a1).
 """
 
 from dataclasses import MISSING

@@ -1,6 +1,6 @@
 """ANYmal-D pieces shared by every task: the pinned joint order, the training rewards, the world model's observation groups.
 
-Upstream: robotic_world_model `tasks/velocity/config/anymal_d/flat_env_cfg.py` (rwm-v2.0).
+Upstream: robotic_world_model `tasks/velocity/config/anymal_d/flat_env_cfg.py` (1a603a1).
 """
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
@@ -52,7 +52,7 @@ class RewardsCfgTrain(RewardsCfg):
 
 @configclass
 class ObservationsCfgRwm(ObservationsCfg):
-    """The policy observations plus the world model's state, goal and labels (upstream rwm-v2.0 layout)."""
+    """The policy observations plus the world model's state, goal and labels (upstream's layout)."""
 
     @configclass
     class StateCfg(ObsGroup):

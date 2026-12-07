@@ -1,10 +1,10 @@
 # Upstream provenance and deviations
 
-Ported from upstream's v2.0 release: `leggedrobotics/rsl_rl_rwm` tag `rwm-v2.0` (56a06d5) and
-`leggedrobotics/robotic_world_model` 1a603a1 (2026-12-06), onto `rsl-rl-lib` 6.0.0 and Isaac Lab 3.0.0. Upstream ships
-the algorithm inside a fork of rsl_rl (`rsl-rl-lib-extras`); here the four files it adds are vendored, and the stock
-rsl_rl 6.0.0 `OnPolicyRunner`, `PPO` and `RolloutStorage` run them unchanged. The files are ruff-formatted, so compare
-with `diff -w` or format upstream first.
+Ported from upstream's v2.0 release of 2026-12-06, `leggedrobotics/rsl_rl_rwm` 56a06d5 and
+`leggedrobotics/robotic_world_model` 1a603a1 (cited by commit: upstream moves its release tags), onto `rsl-rl-lib`
+6.0.0 and Isaac Lab 3.0.0. Upstream ships the algorithm inside a fork of rsl_rl (`rsl-rl-lib-extras`); here the four
+files it adds are vendored, and the stock rsl_rl 6.0.0 `OnPolicyRunner`, `PPO` and `RolloutStorage` run them
+unchanged. The files are ruff-formatted, so compare with `diff -w` or format upstream first.
 
 | here | upstream | status |
 |---|---|---|
