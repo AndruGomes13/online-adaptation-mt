@@ -30,7 +30,7 @@ def _rotation_matrix(axis: Axis | None, angle: float) -> np.ndarray:
     return np.eye(3)
 
 
-# (pit depth, end ramp length) [m] per ground: the course's, the material tasks' and experiments/material_suite.py's
+# (pit depth, end ramp length) [m] per ground
 PITS: dict[str, tuple[float, float]] = {
     "gravel": (0.05, 0.0),  # a stone deep
     "foam": (0.10, 0.0),
@@ -40,7 +40,7 @@ PITS: dict[str, tuple[float, float]] = {
     "snow": (0.25, 0.0),
     "mud": (0.15, 0.0),
 }
-# the material strip around a ground's pit: its task's and the material suite's
+# the strip around a material's pit
 MATERIAL_STRIP: dict[str, float | bool] = {
     "pit_length": 2.0,
     "pit_width": 2.0,

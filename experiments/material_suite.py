@@ -1,7 +1,5 @@
 """The material strip: each fast ground (no MPM) in a 2 m x 2 m pit, straight-walled except for the water's ramps.
 
-The pits and the strip around them are the material tasks' (`PITS`, `MATERIAL_STRIP`).
-
 Run: `uv run experiments/material_suite.py <run>/model_1499.pt ppo_flat [--task <the policy's training task>]`
 """
 

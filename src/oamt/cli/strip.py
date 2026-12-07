@@ -53,7 +53,7 @@ def run(
     output: Path,
     *,
     task: str = STRIP_TASK,
-    physics: str = "newton_mjwarp",
+    physics: str | None = None,
     speeds: Annotated[tuple[float, ...], cyclopts.Parameter(consume_multiple=True)] = (
         0.25,
         0.5,
@@ -70,12 +70,15 @@ def run(
 
     The strip and its ground are the task's config: set them with `--overrides env.strip.<field>=<value>` (repeat
     the flag), e.g. `env.strip.ground=sand`. Crossings run in batches of up to `num_envs` parallel envs. A `task`
-    other than a strip task puts its own observations, actions and agent on the strip.
+    other than a strip task puts its own observations, actions and agent on the strip. `physics` names a backend
+    preset, e.g. `ovphysx`; without it the task's own runs.
     """
     env_task = strip_task(task)
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
     env_cfg, agent_cfg = resolve_task_config(
-        env_task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}", *overrides]
+        env_task,
+        "rsl_rl_cfg_entry_point",
+        overrides=[*([f"physics={physics}"] if physics is not None else []), *overrides],
     )
     strip = cast(StripEnvCfg, env_cfg).strip
     crossing_speeds = [speed for speed in speeds for _ in range(repeats)]

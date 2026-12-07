@@ -197,7 +197,7 @@ class StripEnvCfg(Strip, BenchFlatEnvCfg):
 
 
 def material_env_cfg(ground: str) -> StripEnvCfg:
-    """The material strip with `ground` in its pit (`experiments/material_suite.py`); gravel on PhysX, where its stones hold."""
+    """The material suite's strip with `ground` in its pit; gravel on PhysX, where its stones hold."""
     cfg = StripEnvCfg()
     depth, ramp = PITS[ground]
     for field, value in {
