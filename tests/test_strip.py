@@ -206,6 +206,16 @@ def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> 
     )
 
 
+def test_play_mode_works_on_the_strip_and_course() -> None:
+    from oamt.course.env import CourseEnvCfg  # noqa: PLC0415
+    from oamt.strip.env import StripEnvCfg  # noqa: PLC0415
+
+    for cfg in (StripEnvCfg(), CourseEnvCfg()):
+        cfg.play_mode()
+        assert cfg.scene.num_envs <= 50
+        assert not cfg.observations.policy.enable_corruption
+
+
 def test_dug_sand_adds_no_rigid_body_to_the_strip() -> None:  # the benchmark suite's scene
     from isaaclab.assets import RigidObjectCfg  # noqa: PLC0415
 
