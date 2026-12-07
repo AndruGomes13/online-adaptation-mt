@@ -16,6 +16,9 @@ uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Imagination --checkpoint <ph
 # RWM-U: both phases with an ensemble, phase 2 with an uncertainty penalty. Evaluate phase-2 policies through any task but Imagination
 uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-WorldModel --num_envs 4096 agent.algorithm.world_model_cfg.model.ensemble_size=5
 uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Imagination --checkpoint <phase1>/model_1999.pt agent.algorithm.world_model_cfg.model.ensemble_size=5 agent.algorithm.uncertainty_penalty_weight=-0.02
+# G1 (flat, Newton MuJoCo-Warp as upstream): Oamt-Velocity-Flat-G1 (PPO), -G1-WorldModel and -G1-Imagination as above
+uv run oamt-train --task Oamt-Velocity-Flat-G1-WorldModel --num_envs 4096
+uv run oamt-train --task Oamt-Velocity-Flat-G1-Imagination --checkpoint <phase1>/model_1999.pt
 # Benchmark grounds: Oamt-Bench-{Flat,Compliant,Compliant-Hard,Compliant-Soft,Rough,Mixed}-AnymalD; eval on one stiffness
 uv run oamt-train --task Oamt-Bench-Compliant-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --overrides "env.scene.terrain.stiffness=[2500.0]" --overrides "env.scene.terrain.damping=[106.0]"

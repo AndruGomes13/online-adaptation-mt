@@ -7,6 +7,7 @@ import gymnasium as gym
 from oamt.strip.layout import PITS
 
 _RWM = "oamt.tasks.anymal_d.rwm"
+_G1 = "oamt.tasks.g1.rwm"
 _BENCH = "oamt.tasks.anymal_d.bench"
 _RMA = "oamt.tasks.anymal_d.rma"
 
@@ -30,6 +31,29 @@ for _phase in ("WorldModel", "Imagination"):
             "default_agent": "rsl_rl",
             "env_cfg_entry_point": f"{_RWM}:AnymalDFlat{_phase}EnvCfg",
             "rsl_rl_cfg_entry_point": f"{_RWM}:AnymalDFlat{_phase}RunnerCfg",
+        },
+    )
+
+gym.register(
+    id="Oamt-Velocity-Flat-G1",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "default_agent": "rsl_rl",
+        "env_cfg_entry_point": f"{_G1}:G1FlatEnvCfg",
+        "rsl_rl_cfg_entry_point": "isaaclab_tasks.core.velocity.config.g1.agents.rsl_rl_ppo_cfg:G1FlatPPORunnerCfg",
+    },
+)
+
+for _phase in ("WorldModel", "Imagination"):
+    gym.register(
+        id=f"Oamt-Velocity-Flat-G1-{_phase}",
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        disable_env_checker=True,
+        kwargs={
+            "default_agent": "rsl_rl",
+            "env_cfg_entry_point": f"{_G1}:G1Flat{_phase}EnvCfg",
+            "rsl_rl_cfg_entry_point": f"{_G1}:G1Flat{_phase}RunnerCfg",
         },
     )
 

@@ -15,6 +15,7 @@ unchanged. The files are ruff-formatted, so compare with `diff -w` or format ups
 | `velocity.py` | `robotic_world_model` `tasks/velocity/rwm.py` | plus the `joint_pos_stand_still` reward, below |
 | `cfg.py` | `robotic_world_model` `rsl_rl/rwm_cfg.py`, `tasks/velocity/rwm_cfg.py` | class names fully qualified; no `final_obs_every_step` |
 | `oamt/tasks/anymal_d/{common,rwm}.py` | `robotic_world_model` `tasks/velocity/config/anymal_d/` | joints pinned by name (`common.JOINT_NAMES`) instead of `joint_ordering="physx"`, the same order |
+| `oamt/tasks/g1/rwm.py` | `robotic_world_model` `tasks/velocity/config/g1/` | as upstream, on Isaac Lab 3.0's identical G1 asset and rewards |
 | (none) | `robotic_world_model` offline trainer, Visualize runner, pretrained models | not ported |
 
 ## Adaptations in `algorithms/mbpo_ppo.py`
@@ -42,4 +43,5 @@ unchanged. The files are ruff-formatted, so compare with `diff -w` or format ups
 ## Using a phase-2 checkpoint
 
 The Imagination runner config has `load_policy=False`, so loading a checkpoint through it loads no policy. Play or
-evaluate a phase-2 policy through any other task (`Oamt-Velocity-Flat-AnymalD-WorldModel`, the bench tasks).
+evaluate a phase-2 policy through any other task (`Oamt-Velocity-Flat-AnymalD-WorldModel`, `Oamt-Velocity-Flat-G1`,
+the bench tasks).
