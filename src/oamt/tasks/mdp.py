@@ -30,6 +30,12 @@ def body_contact(
     )
 
 
+def body_planar_speed(env: ManagerBasedEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:
+    """Horizontal speed [m/s] of the selected bodies in the world frame, one per body."""
+    asset = cast(Articulation, env.scene[asset_cfg.name])
+    return torch.linalg.norm(asset.data.body_lin_vel_w.torch[:, asset_cfg.body_ids, :2], dim=-1)
+
+
 def joint_pos_stand_still(
     env: ManagerBasedRLEnv,
     command_name: str,
