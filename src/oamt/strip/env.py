@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import gymnasium as gym
 import torch
@@ -25,7 +25,7 @@ from isaaclab_tasks.core.velocity.velocity_env_cfg import EventsCfg, RoughPhysic
 from oamt.grounds.base import GroundsTerm
 from oamt.sand.mdp import reset_sand_history
 from oamt.strip import mdp
-from oamt.strip.layout import MATERIAL_STRIP, PITS, StripLayout
+from oamt.strip.layout import LONG_STRIP, MATERIAL_STRIP, PITS, StripLayout
 from oamt.strip.scene import Ground
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 
@@ -201,12 +201,17 @@ class StripEnvCfg(Strip, BenchFlatEnvCfg):
     """The flat benchmark task on the strip."""
 
 
-def material_env_cfg(ground: str) -> StripEnvCfg:
-    """The material suite's strip with `ground` in its pit; gravel on PhysX, where its stones hold."""
+def material_env_cfg(ground: str, long: bool = False) -> StripEnvCfg:
+    """The material suite's strip with `ground` in its pit, or with `long` the long strip at 1 m/s.
+
+    Gravel runs on PhysX, where its stones hold.
+    """
     cfg = StripEnvCfg()
     depth, ramp = PITS[ground]
+    if long:
+        cast(StripVelocityCommandCfg, cfg.commands.base_velocity).speeds = [1.0]
     for field, value in {
-        **MATERIAL_STRIP,
+        **(LONG_STRIP if long else MATERIAL_STRIP),
         "ground": ground,
         "pit_depth": depth,
         "ramp_length": ramp,

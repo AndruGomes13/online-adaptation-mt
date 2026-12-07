@@ -100,6 +100,7 @@ def run(
         runner.load(str(checkpoint), map_location=device)
         policy = runner.get_inference_policy(device)
         records: list[dict[str, object]] = []
+        curve_x = cast("StripEnv", env.unwrapped).tracker.curve_x.tolist()
         for b, start in enumerate(range(0, len(crossing_speeds), batch)):
             chunk = crossing_speeds[start : start + batch]
             # the last batch fills its spare envs with copies, then drops them
@@ -123,6 +124,7 @@ def run(
         "seed": seed,
         "commit": _commit(),
         "created": datetime.now().isoformat(timespec="seconds"),
+        "speed_error_curve_x_m": curve_x,  # left edges of the curve's distance bins
         "aggregate": rows,
         "records": records,
     }

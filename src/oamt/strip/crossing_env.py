@@ -62,6 +62,7 @@ class StripEnv(ManagerBasedRLEnv):
             self.episode_length_buf * self.step_dt,
             data.root_pos_w.torch - origins,
             data.root_lin_vel_b.torch,
+            data.root_ang_vel_b.torch,
             data.projected_gravity_b.torch,
             data.body_pos_w.torch[:, self._feet] - origins[:, None],
             (data.applied_torque.torch * data.joint_vel.torch).abs().sum(dim=1),
