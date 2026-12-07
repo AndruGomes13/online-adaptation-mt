@@ -1,6 +1,6 @@
-"""ANYmal-D pieces shared by every task: the pinned joint order, the training rewards, the RWM observation groups.
+"""ANYmal-D pieces shared by every task: the pinned joint order, the training rewards, the world model's observation groups.
 
-Upstream: robotic_world_model `config/anymal_d/flat_env_cfg.py` (82147f9).
+Upstream: robotic_world_model `tasks/velocity/config/anymal_d/flat_env_cfg.py` (1a603a1).
 """
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
@@ -51,47 +51,36 @@ class RewardsCfgTrain(RewardsCfg):
 
 
 @configclass
-class ObservationsCfgPretrain(ObservationsCfg):
-    """The policy observations plus the dynamics model's inputs and output heads (order preserved)."""
+class ObservationsCfgRwm(ObservationsCfg):
+    """The policy observations plus the world model's state, goal and labels (upstream's layout)."""
 
     @configclass
-    class SystemStateCfg(ObsGroup):
+    class StateCfg(ObsGroup):
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
         projected_gravity = ObsTerm(func=mdp.projected_gravity)
         joint_pos = ObsTerm(func=mdp.joint_pos_rel, params={"asset_cfg": _joints()})
         joint_vel = ObsTerm(func=mdp.joint_vel_rel, params={"asset_cfg": _joints()})
-        joint_torque = ObsTerm(func=mdp.joint_effort, params={"asset_cfg": _joints()})
-
-        def __post_init__(self) -> None:
-            self.enable_corruption = False
-            self.concatenate_terms = True
+        joint_effort = ObsTerm(func=mdp.joint_effort, params={"asset_cfg": _joints()})
 
     @configclass
-    class SystemActionCfg(ObsGroup):
-        pred_actions = ObsTerm(func=mdp.last_action)
-
-        def __post_init__(self) -> None:
-            self.enable_corruption = False
-            self.concatenate_terms = True
+    class GoalCfg(ObsGroup):
+        velocity_commands = ObsTerm(
+            func=mdp.generated_commands, params={"command_name": "base_velocity"}
+        )
 
     @configclass
-    class SystemContactCfg(ObsGroup):
-        thigh_contact = ObsTerm(
+    class LabelsCfg(ObsGroup):
+        """Contacts counted by the contact rewards, then the base contact that ends the episode."""
+
+        undesired_contacts = ObsTerm(
             func=oamt_mdp.body_contact,
             params={"sensor_cfg": _contacts(THIGH_NAMES), "threshold": 1.0},
         )
-        foot_contact = ObsTerm(
+        feet_contacts = ObsTerm(
             func=oamt_mdp.body_contact,
             params={"sensor_cfg": _contacts(FOOT_NAMES), "threshold": 1.0},
         )
-
-        def __post_init__(self) -> None:
-            self.enable_corruption = False
-            self.concatenate_terms = True
-
-    @configclass
-    class SystemTerminationCfg(ObsGroup):
         base_contact = ObsTerm(
             func=oamt_mdp.body_contact,
             params={
@@ -100,11 +89,6 @@ class ObservationsCfgPretrain(ObservationsCfg):
             },
         )
 
-        def __post_init__(self) -> None:
-            self.enable_corruption = False
-            self.concatenate_terms = True
-
-    system_state: SystemStateCfg = SystemStateCfg()
-    system_action: SystemActionCfg = SystemActionCfg()
-    system_contact: SystemContactCfg = SystemContactCfg()
-    system_termination: SystemTerminationCfg = SystemTerminationCfg()
+    state: StateCfg = StateCfg()
+    goal: GoalCfg = GoalCfg()
+    labels: LabelsCfg = LabelsCfg()

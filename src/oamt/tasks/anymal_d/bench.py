@@ -15,7 +15,7 @@ from isaaclab_tasks.core.velocity.config.anymal_d.rough_env_cfg import AnymalDRo
 from isaaclab_tasks.core.velocity.velocity_env_cfg import EventsCfg, RoughPhysicsCfg
 
 from oamt.tasks import mdp as oamt_mdp
-from oamt.tasks.anymal_d.common import ObservationsCfgPretrain, RewardsCfgTrain, pin_joint_order
+from oamt.tasks.anymal_d.common import ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
 from oamt.terrain.mixed import COMPLIANT_TILE, MixedTerrainImporterCfg, SunkenFlatTerrainCfg
 from oamt.terrain.tiles import TileTerrainImporterCfg
 
@@ -30,7 +30,7 @@ DR_DAMPING = [SOFT_DAMPING * (k / SOFT_STIFFNESS) ** 0.5 if k > 0.0 else 0.0 for
 class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
     """Benchmark base: the rough task with the blind flat observation and the rough rewards."""
 
-    observations: ObservationsCfgPretrain = ObservationsCfgPretrain()
+    observations: ObservationsCfgRwm = ObservationsCfgRwm()
     rewards: RewardsCfgTrain = RewardsCfgTrain()
 
     def __post_init__(self) -> None:

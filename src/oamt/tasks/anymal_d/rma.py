@@ -11,7 +11,7 @@ from isaaclab_rl.rsl_rl import RslRlDistillationRunnerCfg, RslRlMLPModelCfg
 from oamt.rma.cfg import RslRlRmaActorCfg, RslRlRmaAdaptationAlgorithmCfg, RslRlRmaStudentCfg
 from oamt.tasks import mdp as oamt_mdp
 from oamt.tasks.anymal_d.bench import BenchCompliantEnvCfg, BenchCompliantPPORunnerCfg
-from oamt.tasks.anymal_d.common import FOOT_NAMES, ObservationsCfgPretrain
+from oamt.tasks.anymal_d.common import FOOT_NAMES, ObservationsCfgRwm
 
 HISTORY_LENGTH = 50  # steps, as in the paper; 1 s at the 50 Hz control rate here
 
@@ -33,7 +33,7 @@ class EnvFactorsCfg(ObsGroup):
 
 
 @configclass
-class ObservationsCfgRma(ObservationsCfgPretrain):
+class ObservationsCfgRma(ObservationsCfgRwm):
     env_factors: EnvFactorsCfg = EnvFactorsCfg()
     history: ObsGroup | None = None
 

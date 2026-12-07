@@ -1,91 +1,179 @@
-"""Checks on the pieces of the RWM port that are easy to get subtly wrong: sequence sampling across resets, and the combined real + imagination batches."""
+"""Checks on the two places the RWM port departs from upstream.
+
+The world model learns from Isaac Lab 3.0's reset-only `final_obs`, and a checkpoint loads through Isaac Lab 3.0's
+PPO load selection.
+"""
+
+import copy
 
 import torch
-from rsl_rl.storage import RolloutStorage
+from rsl_rl.env import VecEnv
+from rsl_rl.runners import OnPolicyRunner
 from tensordict import TensorDict
 
-from oamt.rwm.algorithms.mbpo_ppo import _CombinedStorage
-from oamt.rwm.storage import ReplayBuffer
+from oamt.rwm.algorithms.mbpo_ppo import MBPOPPO
+from oamt.rwm.env.differentiable_task import DifferentiableTask, EuclideanStateRepresentation, State
+
+EPISODE_LENGTH = 5
 
 
-def test_replay_sequences_never_cross_a_reset() -> None:
-    num_envs, steps, seq = 3, 50, 8
-    buffer = ReplayBuffer([2, 1, 0, 0, 1], 64, "cpu")
-    terminations = torch.zeros(num_envs, steps, 1)
-    terminations[:, 20] = 1.0  # every env resets after step 20
-    state = (
-        torch.arange(steps, dtype=torch.float)
-        .view(1, steps, 1)
-        .expand(num_envs, steps, 1)
-        .repeat(1, 1, 2)
-    )
-    for t in range(steps):
-        buffer.insert(
-            [
-                state[:, t : t + 1],
-                torch.zeros(num_envs, 1, 1),
-                None,
-                None,
-                terminations[:, t : t + 1],
-            ]
+class ScalarTask(DifferentiableTask):
+    num_labels = 1
+    action_history_length = 1
+
+    def __init__(self, env: VecEnv, device: str) -> None:
+        self.representation = EuclideanStateRepresentation(1)
+
+    def actor_obs(
+        self, state: State, goal: torch.Tensor, context: torch.Tensor, prev_actions: torch.Tensor
+    ) -> TensorDict:
+        frame = torch.cat((state[0], prev_actions[..., -1, :]), -1)
+        return TensorDict({"policy": frame}, batch_size=frame.shape[:-1])
+
+    def advance(
+        self, next_state: State, goal: torch.Tensor, context: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        return goal, context
+
+    def reward(
+        self,
+        state: State,
+        actions: torch.Tensor,
+        next_state: State,
+        goal: torch.Tensor,
+        prev_actions: torch.Tensor,
+        labels: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        return 1 - next_state[0].square().squeeze(-1)
+
+    def termination_prob(
+        self, next_state: State, goal: torch.Tensor, labels: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        return torch.zeros_like(next_state[0][..., 0]) if labels is None else labels[..., 0]
+
+
+class ResetOnlyFinalObsEnv(VecEnv):
+    """Like Isaac Lab 3.0's ManagerBasedRLEnv: `final_obs` for every env on steps with a reset, stale otherwise.
+
+    The label is set on the last step of an episode and cleared by the reset, as a contact sensor's history is.
+    """
+
+    def __init__(self) -> None:
+        self.num_envs, self.num_actions, self.device, self.cfg = 4, 1, "cpu", {}
+        self.max_episode_length = EPISODE_LENGTH
+        self.episode_length_buf = torch.arange(4)  # staggered resets
+        self.position = torch.zeros(4, 1)
+        self.previous = torch.zeros(4, 1)
+        self.extras: dict[str, object] = {}
+
+    def get_observations(self) -> TensorDict:
+        frame = torch.cat((self.position, self.previous), dim=-1)
+        ended = (self.episode_length_buf >= EPISODE_LENGTH).float().unsqueeze(-1)
+        return TensorDict(
+            {
+                "policy": frame,
+                "state": self.position.clone(),
+                "goal": torch.zeros(4, 0),
+                "labels": ended,
+            },
+            batch_size=[4],
         )
+
+    def step(
+        self, actions: torch.Tensor
+    ) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict[str, object]]:
+        self.position.add_(0.1 * actions.clamp(-1, 1))
+        self.previous.copy_(actions)
+        self.episode_length_buf += 1
+        dones = self.episode_length_buf >= EPISODE_LENGTH
+        if dones.any():
+            self.extras["final_obs"] = dict(self.get_observations().items())
+            self.position[dones] = 0.0
+            self.previous[dones] = 0.0
+            self.episode_length_buf[dones] = 0
+        rewards = 1 - self.position[:, 0].square()
+        self.extras["time_outs"] = torch.zeros_like(dones)
+        return self.get_observations(), rewards, dones, self.extras
+
+
+def _cfg(**algorithm: object) -> dict[str, object]:
+    return {
+        "algorithm": {
+            "class_name": "oamt.rwm.algorithms.mbpo_ppo:MBPOPPO",
+            "task_cfg": {"class_name": ScalarTask},
+            "world_model_cfg": {
+                "model": {
+                    "class_name": "oamt.rwm.extensions.recurrent_dynamics:RecurrentWorldModel",
+                    "ensemble_size": 2,
+                    "rnn_hidden_dim": 8,
+                    "rnn_num_layers": 1,
+                    "hidden_dims": (8,),
+                    "label_hidden_dims": (8,),
+                },
+                "history_length": 2,
+                "window_length": 2,
+                "num_updates": 1,
+                "batch_size": 8,
+                "replay_buffer_capacity": 64,
+                "eval_trajectory_length": 2,
+                "eval_interval": 1,
+            },
+            "num_imagined_envs": 8,
+            "horizon": 3,
+            "max_imagined_episode_length": 4,
+            "num_learning_epochs": 1,
+            "num_mini_batches": 2,
+            **algorithm,
+        },
+        "num_steps_per_env": 6,
+        "save_interval": 100,
+        "multi_gpu": None,
+        "obs_groups": {
+            "actor": ["policy"],
+            "critic": ["policy"],
+            "state": ["state"],
+            "goal": ["goal"],
+            "labels": ["labels"],
+        },
+        "actor": {
+            "class_name": "MLPModel",
+            "hidden_dims": (8,),
+            "distribution_cfg": {"class_name": "GaussianDistribution", "init_std": 1.0},
+        },
+        "critic": {"class_name": "MLPModel", "hidden_dims": (8,)},
+    }
+
+
+def test_world_model_learns_labels_from_the_observations_before_a_reset() -> None:
     torch.manual_seed(0)
-    for state_batch, _, _, _, termination_batch in buffer.mini_batch_generator(seq, 5, 64):
-        assert state_batch.shape == (64, seq, 2)
-        # a reset may only sit on the last step of a sampled window
-        assert not termination_batch[:, :-1].any()
-        # windows are contiguous in time
-        assert torch.equal(state_batch[:, 1:, 0] - state_batch[:, :-1, 0], torch.ones(64, seq - 1))
+    runner = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg())
+    runner.learn(2)
+    assert isinstance(runner.alg, MBPOPPO)
+    replay = runner.alg.dynamics.storage
+    assert replay.transitions is not None
+    stored = replay.transitions[: replay.num_steps]
+    # each episode ends with its label set; nothing else carries it, so a stale or post-reset obs would show
+    assert torch.equal(stored["labels"][..., 0].bool(), stored["dones"])
+    assert stored["dones"].any() and not stored["window_break"].any()
 
 
-def _storage(num_envs: int, steps: int, keys: list[str]) -> RolloutStorage:
-    obs = TensorDict({k: torch.zeros(num_envs, 4) for k in keys}, batch_size=[num_envs])
-    storage = RolloutStorage("rl", num_envs, steps, obs, [2], "cpu")
-    transition = RolloutStorage.Transition()
-    for t in range(steps):
-        transition.observations = TensorDict(
-            {k: torch.full((num_envs, 4), float(t)) for k in keys}, batch_size=[num_envs]
-        )
-        transition.actions = torch.zeros(num_envs, 2)
-        transition.rewards = torch.zeros(num_envs)
-        transition.dones = torch.zeros(num_envs)
-        transition.values = torch.zeros(num_envs, 1)
-        transition.actions_log_prob = torch.zeros(num_envs)
-        transition.distribution_params = (torch.zeros(num_envs, 2), torch.ones(num_envs, 2))
-        storage.add_transition(transition)
-    return storage
-
-
-def test_combined_batches_concatenate_real_and_imagination() -> None:
-    real = _storage(num_envs=4, steps=6, keys=["policy", "system_state"])
-    imagination = _storage(num_envs=8, steps=3, keys=["policy"])
-    batches = list(
-        _CombinedStorage(real, imagination).mini_batch_generator(num_mini_batches=2, num_epochs=1)
-    )
-    assert len(batches) == 2
-    for batch in batches:
-        assert batch.observations is not None and batch.actions is not None
-        assert batch.advantages is not None and batch.old_distribution_params is not None
-        assert set(batch.observations.keys()) == {"policy"}  # only the groups imagination provides
-        assert batch.observations.batch_size[0] == (4 * 6 + 8 * 3) // 2
-        assert (
-            batch.actions.shape[0]
-            == batch.advantages.shape[0]
-            == batch.old_distribution_params[0].shape[0]
-            == batch.observations.batch_size[0]
-        )
-
-
-def test_replay_windows_stay_in_order_once_the_ring_has_wrapped() -> None:
-    num_envs, steps, size, seq = 2, 100, 64, 8
-    buffer = ReplayBuffer([1, 1, 0, 0, 1], size, "cpu")
-    for t in range(steps):
-        state = torch.full((num_envs, 1, 1), float(t))
-        buffer.insert([state, torch.zeros(num_envs, 1, 1), None, None, torch.zeros(num_envs, 1, 1)])
+def test_checkpoint_loads_through_the_ppo_selection_of_the_train_cli() -> None:
     torch.manual_seed(0)
-    for state_batch, *_ in buffer.mini_batch_generator(seq, 10, 64):
-        steps_in_window = state_batch[:, :, 0]
-        assert torch.equal(
-            steps_in_window[:, 1:] - steps_in_window[:, :-1], torch.ones(64, seq - 1)
-        )
-        assert steps_in_window.min() >= steps - size  # only the newest `size` steps are in the ring
+    source = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg()).alg
+    assert isinstance(source, MBPOPPO)
+    alg = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg(load_policy=False)).alg
+    assert isinstance(alg, MBPOPPO)
+    actor = copy.deepcopy(alg.actor.state_dict())
+    # what Isaac Lab 3.0's `checkpoint_load_cfg` passes without --resume_optimizer_state
+    ppo_selection = {
+        "actor": True,
+        "critic": True,
+        "optimizer": False,
+        "iteration": True,
+        "rnd": True,
+    }
+    assert not alg.load(source.save(), ppo_selection, True)
+    for name, value in alg.dynamics.world_model.state_dict().items():
+        assert torch.equal(value, source.dynamics.world_model.state_dict()[name])
+    for name, value in alg.actor.state_dict().items():
+        assert torch.equal(value, actor[name])

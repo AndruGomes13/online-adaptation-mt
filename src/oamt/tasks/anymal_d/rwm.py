@@ -1,26 +1,23 @@
-"""The flat RWM tasks: plain PPO, pretraining (PPO + dynamics model), finetuning in imagination.
+"""The flat RWM tasks: plain PPO, phase 1 (PPO with the world model fitted alongside), phase 2 (imagination).
 
-Upstream: robotic_world_model `config/anymal_d/flat_env_cfg.py`, `agents/rsl_rl_ppo_cfg.py` (82147f9).
+Upstream: robotic_world_model `tasks/velocity/config/anymal_d/` (1a603a1).
 """
 
 from isaaclab.utils import configclass
-from isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg import (
-    AnymalDFlatPPORunnerCfg,
-)
+from isaaclab_rl.rsl_rl import RslRlMLPModelCfg
 from isaaclab_tasks.core.velocity.config.anymal_d.flat_env_cfg import (
     AnymalDFlatEnvCfg as IsaacLabAnymalDFlatEnvCfg,
 )
 from isaaclab_tasks.core.velocity.velocity_env_cfg import RoughPhysicsCfg
 
 from oamt.rwm.cfg import (
-    RslRlMbrlImaginationCfg,
-    RslRlMbrlOnPolicyRunnerCfg,
-    RslRlMbrlPpoAlgorithmCfg,
-    RslRlNormalizerCfg,
-    RslRlSystemDynamicsCfg,
+    RslRlMbpoPpoAlgorithmCfg,
+    RslRlMbpoPpoRunnerCfg,
+    RslRlRecurrentDynamicsCfg,
+    RslRlRecurrentWorldModelCfg,
+    VelocityTrackingTaskCfg,
 )
-from oamt.tasks import mdp as oamt_mdp
-from oamt.tasks.anymal_d.common import ObservationsCfgPretrain, RewardsCfgTrain, pin_joint_order
+from oamt.tasks.anymal_d.common import ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
 
 
 @configclass
@@ -37,21 +34,26 @@ class AnymalDFlatEnvCfg(IsaacLabAnymalDFlatEnvCfg):
 
 
 @configclass
-class AnymalDFlatPretrainEnvCfg(AnymalDFlatEnvCfg):
-    observations: ObservationsCfgPretrain = ObservationsCfgPretrain()
+class AnymalDFlatWorldModelEnvCfg(AnymalDFlatEnvCfg):
+    observations: ObservationsCfgRwm = ObservationsCfgRwm()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
+        self.compute_final_obs = True
 
 
 @configclass
-class AnymalDFlatFinetuneEnvCfg(AnymalDFlatPretrainEnvCfg):
+class AnymalDFlatImaginationEnvCfg(AnymalDFlatWorldModelEnvCfg):
+    """The few real envs that ground policy optimization in imagination."""
+
     def __post_init__(self) -> None:
         super().__post_init__()
         self.scene.num_envs = 10
-        self.scene.env_spacing = 2.5
-        self.observations.policy.enable_corruption = False
-        self.commands.base_velocity.class_type = oamt_mdp.SampleUniformVelocityCommand
 
 
-# Normalizers of the dynamics model state ([lin vel, ang vel, gravity, 12 joint pos, 12 joint vel, 12 torques]) and action.
+# Normalizers of the world-model state: base lin vel [m/s], base ang vel [rad/s], projected gravity, joint pos [rad],
+# joint vel [rad/s], joint efforts [N m], joints in `common.JOINT_NAMES` order (LF, LH, RF, RH for HAA, HFE, KFE).
 STATE_MEAN = (
     [0.0] * 8
     + [-1.0]
@@ -69,36 +71,31 @@ STATE_STD = (
 
 
 @configclass
-class AnymalDFlatPPOPretrainRunnerCfg(AnymalDFlatPPORunnerCfg, RslRlMbrlOnPolicyRunnerCfg):
-    # configclass resolves the stock base's default first, so the runner class is named again here
-    class_name = "oamt.rwm.runners.mbpo_on_policy_runner:MBPOOnPolicyRunner"
-    run_name = "pretrain"
-    system_dynamics = RslRlSystemDynamicsCfg(
-        ensemble_size=1,
-        history_horizon=32,
-        architecture_config={
-            "type": "rnn",
-            "rnn_type": "gru",
-            "rnn_num_layers": 2,
-            "rnn_hidden_size": 256,
-            "state_mean_shape": [128],
-            "state_logstd_shape": [128],
-            "extension_shape": [128],
-            "contact_shape": [128],
-            "termination_shape": [128],
-        },
-        freeze_auxiliary=False,
+class AnymalDFlatWorldModelRunnerCfg(RslRlMbpoPpoRunnerCfg):
+    """Phase 1: PPO on simulator rollouts, with the world model fitted to their experience."""
+
+    num_steps_per_env = 24
+    max_iterations = 2000
+    save_interval = 50
+    experiment_name = "anymal_d_flat"
+    run_name = "world_model"
+    obs_groups = {
+        "actor": ["policy"],
+        "critic": ["policy"],
+        "state": ["state"],
+        "goal": ["goal"],
+        "labels": ["labels"],
+    }
+    actor = RslRlMLPModelCfg(
+        hidden_dims=[128, 128, 128],
+        activation="elu",
+        obs_normalization=False,
+        distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=1.0),
     )
-    imagination = RslRlMbrlImaginationCfg(
-        num_envs=0,
-        num_steps_per_env=0,
-        max_episode_length=0,
-        command_resample_interval_range=None,
-        uncertainty_penalty_weight=0.0,
-        state_normalizer=RslRlNormalizerCfg(mean=STATE_MEAN, std=STATE_STD),
-        action_normalizer=RslRlNormalizerCfg(mean=[0.0] * 12, std=[1.0] * 12),
+    critic = RslRlMLPModelCfg(
+        hidden_dims=[128, 128, 128], activation="elu", obs_normalization=False
     )
-    algorithm = RslRlMbrlPpoAlgorithmCfg(
+    algorithm = RslRlMbpoPpoAlgorithmCfg(
         value_loss_coef=1.0,
         use_clipped_value_loss=True,
         clip_param=0.2,
@@ -106,45 +103,36 @@ class AnymalDFlatPPOPretrainRunnerCfg(AnymalDFlatPPORunnerCfg, RslRlMbrlOnPolicy
         num_learning_epochs=5,
         num_mini_batches=4,
         learning_rate=1.0e-3,
-        system_dynamics_learning_rate=1.0e-3,
-        system_dynamics_weight_decay=0.0,
         schedule="adaptive",
         gamma=0.99,
         lam=0.95,
         desired_kl=0.01,
         max_grad_norm=1.0,
-        system_dynamics_forecast_horizon=8,
-        system_dynamics_loss_weights={
-            "state": 1.0,
-            "sequence": 1.0,
-            "bound": 1.0,
-            "kl": 0.1,
-            "extension": 1.0,
-            "contact": 1.0,
-            "termination": 1.0,
-        },
-        system_dynamics_num_mini_batches=20,
-        system_dynamics_mini_batch_size=5000,
-        system_dynamics_replay_buffer_size=1000,
-        system_dynamics_num_eval_trajectories=100,
-        system_dynamics_len_eval_trajectory=400,
-        system_dynamics_eval_traj_noise_scale=[0.1, 0.2, 0.4, 0.5, 0.8],
+        task_cfg=VelocityTrackingTaskCfg(),
+        world_model_cfg=RslRlRecurrentDynamicsCfg(
+            model=RslRlRecurrentWorldModelCfg(state_mean=STATE_MEAN, state_std=STATE_STD),
+            history_length=32,
+            window_length=8,
+            label_lookahead=64,
+            num_updates=20,
+            batch_size=5000,
+            replay_buffer_capacity=1000 * 4096,
+        ),
     )
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        self.max_iterations = 2000
 
 
 @configclass
-class AnymalDFlatPPOFinetuneRunnerCfg(AnymalDFlatPPOPretrainRunnerCfg):
-    run_name = "finetune"
-    load_system_dynamics = True
-    system_dynamics_warmup_iterations = 500
+class AnymalDFlatImaginationRunnerCfg(AnymalDFlatWorldModelRunnerCfg):
+    """Phase 2: PPO mostly on imagined rollouts, the world model still fitted to the few real envs.
+
+    The checkpoint given to the run provides the world model; the policy starts from scratch unless `load_policy`.
+    """
+
+    run_name = "imagination"
 
     def __post_init__(self) -> None:
-        super().__post_init__()
-        self.imagination.num_envs = 8192
-        self.imagination.num_steps_per_env = 24
-        self.imagination.max_episode_length = 256
-        self.imagination.command_resample_interval_range = [100, 120]
+        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        self.algorithm.num_imagined_envs = 8192
+        self.algorithm.horizon = 24
+        self.algorithm.max_imagined_episode_length = 64
+        self.algorithm.load_policy = False
