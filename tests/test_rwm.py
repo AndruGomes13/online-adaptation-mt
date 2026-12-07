@@ -93,7 +93,12 @@ class ResetOnlyFinalObsEnv(VecEnv):
             self.episode_length_buf[dones] = 0
         rewards = 1 - self.position[:, 0].square()
         self.extras["time_outs"] = torch.zeros_like(dones)
-        return self.get_observations(), rewards, dones, self.extras
+        return (
+            self.get_observations(),
+            rewards,
+            dones.long(),
+            self.extras,
+        )  # long, as RslRlVecEnvWrapper's
 
 
 def _cfg(**algorithm: object) -> dict[str, object]:

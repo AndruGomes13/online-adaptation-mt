@@ -1,6 +1,6 @@
 """RWM-U offline: record a dataset with a policy in simulation, then train a policy on it without a simulator.
 
-Upstream: robotic_world_model `scripts/train_offline.py` (rwm-v2.0); upstream ships its datasets and has no recorder.
+Upstream: robotic_world_model `scripts/train_offline.py` (1a603a1); upstream ships its datasets and has no recorder.
 """
 
 from collections.abc import Callable
@@ -57,9 +57,9 @@ def _rollout(
         seen = obs.select("state", "labels")
         # Isaac Lab 3.0 fills final_obs only on steps with a reset: a fall's row is the state before the reset
         if dones.any():
-            final = extras["final_obs"]
+            final, done = extras["final_obs"], dones.bool()[:, None]  # the wrapper's dones are long
             for group in ("state", "labels"):
-                seen[group] = torch.where(dones[:, None], final[group], seen[group])
+                seen[group] = torch.where(done, final[group], seen[group])
         rows.append(torch.cat((seen["state"], actions, seen["labels"]), dim=-1))
     return torch.stack(rows, dim=1)
 
