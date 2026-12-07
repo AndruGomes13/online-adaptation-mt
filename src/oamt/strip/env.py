@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 import gymnasium as gym
 import torch
+from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg
@@ -170,6 +171,10 @@ class Walk(_VelocityEnvCfg):
         for name in list(vars(self.rewards)):
             setattr(self.rewards, name, None)
         self.curriculum.terrain_levels = None
+
+    def play_mode(self) -> None:
+        # the velocity task's also edits the terrain, which the env builds instead; pushes are already off
+        ManagerBasedRLEnvCfg.play_mode(self)
 
     def walk(self, spawn_x: float, length: float, margin: float) -> None:
         """Spawn the robot at `spawn_x` on `length` [m] of ground; it collides with the grounds' contact `margin`."""
