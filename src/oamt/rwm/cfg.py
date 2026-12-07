@@ -1,4 +1,7 @@
-"""Runner and algorithm configs for MBPO-PPO (upstream `mbrl/rl/rsl_rl/rl_cfg.py`, on rsl_rl 6 config classes)."""
+"""Typed configuration for model-based learning with a robotic world model.
+
+Upstream: robotic_world_model `rsl_rl/rwm_cfg.py` and `tasks/velocity/rwm_cfg.py` (rwm-v2.0).
+"""
 
 from dataclasses import MISSING
 
@@ -7,51 +10,179 @@ from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
 
 
 @configclass
-class RslRlSystemDynamicsCfg:
-    ensemble_size: int = MISSING
-    history_horizon: int = MISSING
-    architecture_config: dict = MISSING
-    freeze_auxiliary: bool = MISSING
+class RslRlRwmTaskCfg:
+    """Task-owned imagined observations, rewards and terminations."""
+
+    class_name: str = MISSING
+    """The task class resolved by RSL-RL."""
 
 
 @configclass
-class RslRlNormalizerCfg:
-    mean: list[float] = MISSING
-    std: list[float] = MISSING
+class VelocityTrackingTaskCfg(RslRlRwmTaskCfg):
+    """Imagined velocity-tracking task of a legged robot."""
+
+    class_name: str = "oamt.rwm.velocity:VelocityTrackingTask"
+
+    num_feet: int = 4
+    """Number of feet with a contact label."""
+
+    num_undesired_contacts: int = 4
+    """Number of undesired-contact bodies with a contact label."""
+
+    joint_names: list[str] | None = None
+    """Names of the joints in the order of the state. Rewards on a selection of joints need them."""
+
+    soft_joint_pos_limits: dict[str, tuple[float, float]] | None = None
+    """Soft position limits [rad] relative to the default positions, by joint name expression. The joint limit
+    reward needs them."""
+
+    command_resampling_time_range: tuple[float, float] | None = (2.0, 2.4)
+    """Range of the time [s] between imagined command resamples. None uses the range of the environment's command."""
+
+    push_interval_time_range: tuple[float, float] | None = None
+    """Range of the time [s] between imagined pushes. None uses the interval of the environment's push event."""
 
 
 @configclass
-class RslRlMbrlImaginationCfg:
-    num_envs: int = MISSING
-    num_steps_per_env: int = MISSING
-    max_episode_length: int = MISSING
-    command_resample_interval_range: list[int] | None = MISSING
-    uncertainty_penalty_weight: float = MISSING
-    state_normalizer: RslRlNormalizerCfg = MISSING
-    action_normalizer: RslRlNormalizerCfg = MISSING
+class RslRlRecurrentWorldModelCfg:
+    """Recurrent ensemble predictions of the next state and optional event labels."""
+
+    class_name: str = "oamt.rwm.extensions.recurrent_dynamics:RecurrentWorldModel"
+    """The world-model class resolved by RSL-RL."""
+
+    ensemble_size: int = 1
+    """Number of prediction heads whose disagreement measures the epistemic uncertainty."""
+
+    rnn_type: str = "gru"
+    """Type of the recurrent networks, ``"gru"`` or ``"lstm"``."""
+
+    rnn_hidden_dim: int = 256
+    """Hidden width of the recurrent networks."""
+
+    rnn_num_layers: int = 2
+    """Number of layers of the recurrent networks."""
+
+    hidden_dims: tuple[int, ...] = (128,)
+    """Hidden widths of the state mean and standard deviation heads."""
+
+    label_hidden_dims: tuple[int, ...] = (128,)
+    """Hidden widths of the event-label heads."""
+
+    activation: str = "relu"
+    """Activation of the heads."""
+
+    state_mean: list[float] | None = None
+    """Mean of each state dimension used to normalize the states. None uses zero."""
+
+    state_std: list[float] | None = None
+    """Standard deviation of each state dimension used to normalize the states. None uses one."""
+
+    action_mean: list[float] | None = None
+    """Mean of each action dimension used to normalize the actions. None uses zero."""
+
+    action_std: list[float] | None = None
+    """Standard deviation of each action dimension used to normalize the actions. None uses one."""
 
 
 @configclass
-class RslRlMbrlPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
+class RslRlRecurrentDynamicsCfg:
+    """Replay and training settings for the learned recurrent dynamics."""
+
+    model: RslRlRecurrentWorldModelCfg = RslRlRecurrentWorldModelCfg()
+    """Predictor trained on physical transitions."""
+
+    history_length: int = 32
+    """Number of steps that condition a prediction."""
+
+    window_length: int = 8
+    """Autoregressive dynamics fitting horizon."""
+
+    label_lookahead: int = 1
+    """Number of steps, starting at the predicted one, whose labels the task turns into the label targets of a
+    step. Above one, the task implements ``label_targets``."""
+
+    num_warmup_iterations: int = 0
+    """Learner iterations of a run fitting only dynamics."""
+
+    num_updates: int = 20
+    """Dynamics optimizer steps per learner iteration. Zero keeps the dynamics fixed."""
+
+    batch_size: int = 5000
+    """Replay windows per ensemble member and dynamics optimizer step."""
+
+    loss_weights: dict[str, float] = {"state": 1.0, "bound": 1.0, "label": 1.0}
+    """Weights of the state, standard-deviation bound and event-label losses."""
+
+    state_bound_margin: float | None = 0.5
+    """Fraction of the range of the replayed states by which an imagined state may leave that range before its
+    rollout terminates. None never terminates a rollout for leaving the range."""
+
+    replay_buffer_capacity: int = 1_000_000
+    """Replay capacity in transitions across all environments."""
+
+    max_replay_memory_fraction: float | None = None
+    """Optional fraction of free CUDA memory available to replay at first insertion."""
+
+    num_eval_trajectories: int = 100
+    """Replayed action sequences along which autoregressive forecasts are evaluated."""
+
+    eval_trajectory_length: int = 400
+    """Number of steps of the evaluated forecasts."""
+
+    eval_interval: int = 50
+    """Learner iterations between forecast evaluations."""
+
+    load_path: str | None = None
+    """Checkpoint from which the world model is initialized. A checkpoint given to the run then does not provide
+    the world model."""
+
+
+@configclass
+class RslRlMbpoPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
+    """PPO updates on simulated rollouts and on rollouts imagined with learned dynamics."""
+
     class_name: str = "oamt.rwm.algorithms.mbpo_ppo:MBPOPPO"
-    system_dynamics_learning_rate: float = MISSING
-    system_dynamics_weight_decay: float = MISSING
-    system_dynamics_forecast_horizon: int = MISSING
-    system_dynamics_loss_weights: dict[str, float] = MISSING
-    system_dynamics_num_mini_batches: int = MISSING
-    system_dynamics_mini_batch_size: int = MISSING
-    system_dynamics_replay_buffer_size: int = MISSING
-    system_dynamics_num_eval_trajectories: int = MISSING
-    system_dynamics_len_eval_trajectory: int = MISSING
-    system_dynamics_eval_traj_noise_scale: list[float] = MISSING
+    """The algorithm class resolved by RSL-RL."""
+
+    task_cfg: RslRlRwmTaskCfg = MISSING
+    """Imagined task configured by the environment owner."""
+
+    world_model_cfg: RslRlRecurrentDynamicsCfg = RslRlRecurrentDynamicsCfg()
+    """Learned dynamics configuration."""
+
+    num_imagined_envs: int = 0
+    """Number of imagined environments. Zero disables imagination."""
+
+    horizon: int = 24
+    """Number of imagined policy steps per learner iteration."""
+
+    max_imagined_episode_length: int = 256
+    """Number of steps after which an imagined episode restarts from replay."""
+
+    uncertainty_penalty_weight: float = 0.0
+    """Weight of the epistemic uncertainty added to the reward of each imagined step."""
+
+    use_real_rollouts: bool = True
+    """Whether the policy is also updated on the simulated rollouts."""
+
+    world_model_learning_rate: float = 1.0e-3
+    """Learning rate of the world model."""
+
+    world_model_weight_decay: float = 0.0
+    """Weight decay of the world model."""
+
+    load_policy: bool = True
+    """Whether a checkpoint given to the run also provides the policy and its training state. False trains the
+    policy from scratch."""
+
+    load_world_model: bool = True
+    """Whether a checkpoint given to the run also provides the world model. A world model with its own
+    ``load_path`` is never taken from that checkpoint, and False fits the world model from scratch."""
 
 
 @configclass
-class RslRlMbrlOnPolicyRunnerCfg(RslRlOnPolicyRunnerCfg):
-    class_name: str = "oamt.rwm.runners.mbpo_on_policy_runner:MBPOOnPolicyRunner"
-    algorithm: RslRlMbrlPpoAlgorithmCfg = MISSING
-    system_dynamics: RslRlSystemDynamicsCfg = MISSING
-    imagination: RslRlMbrlImaginationCfg = MISSING
-    load_system_dynamics: bool = False
-    system_dynamics_load_path: str | None = None
-    system_dynamics_warmup_iterations: int = 0
+class RslRlMbpoPpoRunnerCfg(RslRlOnPolicyRunnerCfg):
+    """Stock on-policy runner with the MBPO-PPO algorithm. The env must set ``compute_final_obs``."""
+
+    algorithm: RslRlMbpoPpoAlgorithmCfg = MISSING
+    """MBPO-PPO learning, task and replay configuration."""

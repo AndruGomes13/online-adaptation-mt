@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 from isaaclab.assets import Articulation
-from isaaclab.envs.mdp.commands.velocity_command import UniformVelocityCommand
 from isaaclab.managers import ManagerTermBase, ObservationTermCfg, SceneEntityCfg
 from isaaclab.sensors import ContactSensor
 
@@ -43,18 +42,6 @@ def joint_pos_stand_still(
     joint_pos = cast(torch.Tensor, asset.data.joint_pos.torch)
     default_joint_pos = cast(torch.Tensor, asset.data.default_joint_pos.torch)
     return torch.sum(torch.abs(joint_pos - default_joint_pos), dim=1) * (command < threshold)
-
-
-class SampleUniformVelocityCommand(UniformVelocityCommand):
-    """Velocity command that can also sample commands for imagination envs, which have no simulator state."""
-
-    def sample_command(self, num_envs: int) -> torch.Tensor:
-        r = torch.empty(num_envs, device=self.device)
-        vel_command_b = torch.zeros(num_envs, 3, device=self.device)
-        vel_command_b[:, 0] = r.uniform_(*self.cfg.ranges.lin_vel_x)
-        vel_command_b[:, 1] = r.uniform_(*self.cfg.ranges.lin_vel_y)
-        vel_command_b[:, 2] = r.uniform_(*self.cfg.ranges.ang_vel_z)
-        return vel_command_b
 
 
 def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor | None) -> None:

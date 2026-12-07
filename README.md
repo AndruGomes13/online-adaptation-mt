@@ -10,9 +10,12 @@ uv run oamt-train --task Oamt-Velocity-Flat-AnymalD --num_envs 4096 --max_iterat
 uv run oamt-train --task Oamt-Velocity-Flat-AnymalD physics=newton_mjwarp --video --viz newton_rtx
 uv run oamt-play --task Oamt-Velocity-Flat-AnymalD --checkpoint logs/rsl_rl/anymal_d_flat/<run>/model_1999.pt
 uv run oamt-eval Oamt-Velocity-Flat-AnymalD ppo=logs/rsl_rl/anymal_d_flat/<run>/model_1999.pt
-# RWM: pretrain policy + dynamics ensemble, then fine-tune the policy in imagination (RWM-U: uncertainty penalty < 0)
-uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Pretrain --num_envs 4096 --max_iterations 2000 agent.system_dynamics.ensemble_size=5
-uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Finetune --max_iterations 2000 --checkpoint <pretrain>/model_1999.pt agent.system_dynamics.ensemble_size=5 agent.imagination.uncertainty_penalty_weight=-1.0
+# RWM (upstream v2.0): phase 1 PPO with the world model fitted alongside; phase 2 a policy from scratch in imagination
+uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-WorldModel --num_envs 4096
+uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Imagination --checkpoint <phase1>/model_1999.pt
+# RWM-U: both phases with an ensemble, phase 2 with an uncertainty penalty. Evaluate phase-2 policies through any task but Imagination
+uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-WorldModel --num_envs 4096 agent.algorithm.world_model_cfg.model.ensemble_size=5
+uv run oamt-train --task Oamt-Velocity-Flat-AnymalD-Imagination --checkpoint <phase1>/model_1999.pt agent.algorithm.world_model_cfg.model.ensemble_size=5 agent.algorithm.uncertainty_penalty_weight=-0.02
 # Benchmark grounds: Oamt-Bench-{Flat,Compliant,Compliant-Hard,Compliant-Soft,Rough,Mixed}-AnymalD; eval on one stiffness
 uv run oamt-train --task Oamt-Bench-Compliant-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --overrides "env.scene.terrain.stiffness=[2500.0]" --overrides "env.scene.terrain.damping=[106.0]"

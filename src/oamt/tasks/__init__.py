@@ -21,27 +21,17 @@ gym.register(
     },
 )
 
-gym.register(
-    id="Oamt-Velocity-Flat-AnymalD-Pretrain",
-    entry_point="isaaclab.envs:ManagerBasedRLEnv",
-    disable_env_checker=True,
-    kwargs={
-        "default_agent": "rsl_rl",
-        "env_cfg_entry_point": f"{_RWM}:AnymalDFlatPretrainEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{_RWM}:AnymalDFlatPPOPretrainRunnerCfg",
-    },
-)
-
-gym.register(
-    id="Oamt-Velocity-Flat-AnymalD-Finetune",
-    entry_point="oamt.rwm.envs.anymal_d_manager_based_mbrl_env:ANYmalDManagerBasedMBRLEnv",
-    disable_env_checker=True,
-    kwargs={
-        "default_agent": "rsl_rl",
-        "env_cfg_entry_point": f"{_RWM}:AnymalDFlatFinetuneEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{_RWM}:AnymalDFlatPPOFinetuneRunnerCfg",
-    },
-)
+for _phase in ("WorldModel", "Imagination"):
+    gym.register(
+        id=f"Oamt-Velocity-Flat-AnymalD-{_phase}",
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        disable_env_checker=True,
+        kwargs={
+            "default_agent": "rsl_rl",
+            "env_cfg_entry_point": f"{_RWM}:AnymalDFlat{_phase}EnvCfg",
+            "rsl_rl_cfg_entry_point": f"{_RWM}:AnymalDFlat{_phase}RunnerCfg",
+        },
+    )
 
 for _module, _variant, _runner in [
     (_BENCH, "Flat", "FlatPPORunner"),
