@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import dataclasses
+import sys
 from collections.abc import Mapping, Sequence
 
 from isaaclab.utils import to_dict
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
+from isaaclab_tasks.utils import resolve_task_config
 from rsl_rl.env import VecEnv
 from rsl_rl.runners import OnPolicyRunner
 from rsl_rl.utils import resolve_callable
@@ -35,6 +37,15 @@ def check_overrides(env_cfg: object, agent_cfg: object, overrides: Sequence[str]
             f.name for f in dataclasses.fields(node)
         }:
             raise ValueError(f"unknown config field in override {override!r}")
+
+
+def resolve_checked(
+    task: str, agent_entry: str | None, play_mode: bool = False
+) -> tuple[object, object]:
+    """`resolve_task_config` on the overrides in `sys.argv`, as Isaac Lab's train and play call it, checked."""
+    env_cfg, agent_cfg = resolve_task_config(task, agent_entry, play_mode=play_mode)
+    check_overrides(env_cfg, agent_cfg, sys.argv[1:])
+    return env_cfg, agent_cfg
 
 
 def create_rsl_rl_runner(
