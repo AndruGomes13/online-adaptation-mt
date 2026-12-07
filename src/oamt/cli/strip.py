@@ -109,7 +109,12 @@ def run(
         env.close()
 
     rows = aggregate(records)
-    columns = ["speed", *(f"{o}_rate" for o in OUTCOMES), *METRICS]
+    # the other steady_* metrics are in the JSON
+    shown = [m for m in METRICS if not m.startswith("steady_")] + [
+        "steady_reached",
+        "steady_speed_error_mps",
+    ]
+    columns = ["speed", *(f"{o}_rate" for o in OUTCOMES), *shown]
     widths = [max(12, len(c)) for c in columns]
     print("  ".join(f"{c:>{w}}" for c, w in zip(columns, widths, strict=True)))  # noqa: T201  # CLI report
     for row in rows:

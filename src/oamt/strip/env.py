@@ -202,7 +202,7 @@ class StripEnvCfg(Strip, BenchFlatEnvCfg):
 
 
 def material_env_cfg(ground: str, long: bool = False) -> StripEnvCfg:
-    """The material suite's strip with `ground` in its pit; `long`: the 8 m pit at 1 m/s.
+    """The material suite's strip with `ground` in its pit; `long`: the long pit at 1 m/s.
 
     Gravel runs on PhysX, where its stones hold.
     """

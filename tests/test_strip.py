@@ -194,7 +194,7 @@ def test_entry_steady_state_and_curve_split_a_long_crossing_by_distance() -> Non
     layout = StripLayout(pit_length=8.0, pit_width=2.0, pit_depth=0.2, ramp_length=0.6)
     tracker = CrossingTracker(layout, 1, 0.02, 50.0)
     tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([30.0]))
-    # positions off the window and bin edges
+    # 5 mm off the grid, so no step lands on a window or bin edge
     for i, x in enumerate(torch.arange(-1.505, 8.6, 0.02).tolist()):
         step = _step(torch.tensor([[x, 0.0, 0.45]]))
         # 0.5 m/s in the entry, then 0.8 m/s; 0.1 m/s sideways throughout
