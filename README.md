@@ -31,6 +31,9 @@ uv run experiments/strip_suite.py <run>/model_1499.pt ppo_flat
 uv run experiments/material_suite.py <run>/model_1499.pt ppo_flat
 # One task per material, its material-suite strip: Oamt-Strip-{Gravel,Foam,MemoryFoam,Ice,Water,Snow,Mud}-AnymalD
 uv run oamt-eval Oamt-Strip-Snow-AnymalD dev=<run>/model_1499.pt --num-envs 4 --episodes-per-env 1
+# Long strip, 8 m pit at 1 m/s: entry, steady-state (Crossing/steady_*) and, in oamt-strip run's JSON, the speed error by distance
+uv run oamt-eval Oamt-Strip-Long-Water-AnymalD a=<run>/model_1499.pt b=<other>/model_1499.pt --num-envs 4 --episodes-per-env 1
+uv run oamt-strip run <run>/model_1499.pt water.json --task Oamt-Strip-Long-Water-AnymalD --speeds 1.0 --repeats 4 --num-envs 4
 # Quick sand check (~12 min): 20 s of 2 envs that reset on their own; its falls count falls, veers and blow-ups
 uv run oamt-eval Oamt-Strip-AnymalD dev=<run>/model_1499.pt --physics newton_mjwarp --num-envs 2 --episodes-per-env 1 --overrides env.strip.ground=firm_sand --overrides env.strip.pit_depth=0.2 --overrides "env.commands.base_velocity.speeds=[0.5,1.0]" --overrides env.strip.max_time=15
 # Course: several grounds in a row, each in its own pit (default foam, memory foam, ice, water, snow and mud; pick with "env.course.grounds=['foam','ice']")

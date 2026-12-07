@@ -100,6 +100,7 @@ def run(
         runner.load(str(checkpoint), map_location=device)
         policy = runner.get_inference_policy(device)
         records: list[dict[str, object]] = []
+        curve_x = cast("StripEnv", env.unwrapped).tracker.curve_x.tolist()
         for b, start in enumerate(range(0, len(crossing_speeds), batch)):
             chunk = crossing_speeds[start : start + batch]
             # the last batch fills its spare envs with copies, then drops them
@@ -108,7 +109,12 @@ def run(
         env.close()
 
     rows = aggregate(records)
-    columns = ["speed", *(f"{o}_rate" for o in OUTCOMES), *METRICS]
+    # the other steady_* metrics are in the JSON
+    shown = [m for m in METRICS if not m.startswith("steady_")] + [
+        "steady_reached",
+        "steady_speed_error_mps",
+    ]
+    columns = ["speed", *(f"{o}_rate" for o in OUTCOMES), *shown]
     widths = [max(12, len(c)) for c in columns]
     print("  ".join(f"{c:>{w}}" for c, w in zip(columns, widths, strict=True)))  # noqa: T201  # CLI report
     for row in rows:
@@ -123,6 +129,7 @@ def run(
         "seed": seed,
         "commit": _commit(),
         "created": datetime.now().isoformat(timespec="seconds"),
+        "speed_error_curve_x_m": curve_x,
         "aggregate": rows,
         "records": records,
     }

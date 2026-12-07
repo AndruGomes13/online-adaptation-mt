@@ -13,7 +13,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 from oamt.grounds.sand import MPMSandCfg
 from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.metrics import CrossingTracker
+from oamt.strip.metrics import CURVE, CrossingTracker
 from oamt.strip.scene import GROUNDS, Ground, add_strip, pit_z
 
 LAYOUT = StripLayout(
@@ -138,6 +138,7 @@ def _step(pos: torch.Tensor) -> dict[str, torch.Tensor]:
     return dict(
         pos=pos,
         lin_vel_b=torch.zeros(n, 3),
+        ang_vel_b=torch.zeros(n, 3),
         gravity_b=torch.tensor([[0.0, 0.0, -1.0]] * n),
         foot_pos=torch.zeros(n, 4, 3),
         power=torch.zeros(n),
@@ -178,6 +179,7 @@ def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
     tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([2.0]))
     restarted, ongoing = tracker.records()
     fresh = {**_tracker(LAYOUT, pit_z=None, n=1).records()[0], "speed": 1.0}
+    assert restarted.pop(CURVE) == pytest.approx(fresh.pop(CURVE), nan_ok=True)
     assert restarted == pytest.approx(fresh, nan_ok=True)  # every field back to its start
     assert ongoing["pit_progress_m"] == pytest.approx(1.0)  # untouched
     tracker.update(
@@ -185,6 +187,33 @@ def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
     )
     # its own 2 s timeout
     assert [r["outcome"] for r in tracker.records(torch.tensor([0]))] == ["stuck"]
+
+
+def test_entry_steady_state_and_curve_split_a_long_crossing_by_distance() -> None:
+    # water's long pit: the steady state runs from 2.6 m to 6.65 m
+    layout = StripLayout(pit_length=8.0, pit_width=2.0, pit_depth=0.2, ramp_length=0.6)
+    tracker = CrossingTracker(layout, 1, 0.02, 50.0)
+    tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([30.0]))
+    # 5 mm off the grid, so no step lands on a window or bin edge
+    for i, x in enumerate(torch.arange(-1.505, 8.6, 0.02).tolist()):
+        step = _step(torch.tensor([[x, 0.0, 0.45]]))
+        # 0.5 m/s in the entry, then 0.8 m/s; 0.1 m/s sideways throughout
+        step["lin_vel_b"] = torch.tensor([[0.5 if x < 2.6 else 0.8, 0.1, 0.0]])
+        tracker.update(torch.full((1,), 0.02 * (i + 1)), **step)
+    (record,) = tracker.records()
+    assert record["outcome"] == "crossed"
+    assert record["entry_speed_error_mps"] == pytest.approx(0.5, abs=1e-5)
+    assert record["steady_reached"] == 1.0
+    assert record["steady_speed_mps"] == pytest.approx(0.8, abs=1e-5)
+    assert record["steady_speed_error_mps"] == pytest.approx(0.2, abs=1e-5)
+    assert record["steady_lateral_speed_mps"] == pytest.approx(0.1, abs=1e-5)
+    curve, x = cast(list[float], record[CURVE]), tracker.curve_x.tolist()
+    assert len(curve) == 36
+    assert curve[x.index(2.0)] == pytest.approx(0.5, abs=1e-5)
+    assert curve[x.index(7.75)] == pytest.approx(0.2, abs=1e-5)
+    short = _tracker(LAYOUT, pit_z=None, n=1)
+    short.update(torch.full((1,), 0.02), **_step(torch.tensor([[1.0, 0.0, 0.45]])))
+    assert math.isnan(cast(float, short.records()[0]["steady_reached"]))  # no steady state on 2 m
 
 
 def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> None:

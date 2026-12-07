@@ -50,6 +50,8 @@ MATERIAL_STRIP: dict[str, float | bool] = {
     "max_time": 30.0,
     "elevated": False,
 }
+# the long strip: room for a steady state after the entry (`oamt.strip.metrics`)
+LONG_STRIP = MATERIAL_STRIP | {"pit_length": 8.0, "max_time": 40.0}
 
 
 @dataclass(frozen=True)

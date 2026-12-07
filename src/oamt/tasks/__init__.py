@@ -96,23 +96,24 @@ gym.register(
 )
 
 
-def _material_cfg(ground: str) -> Callable[[], object]:
+def _material_cfg(ground: str, long: bool) -> Callable[[], object]:
     def cfg() -> object:
         from oamt.strip.env import material_env_cfg  # noqa: PLC0415  # loads the configs only when used
 
-        return material_env_cfg(ground)
+        return material_env_cfg(ground, long)
 
     return cfg
 
 
 for _ground in PITS:
-    gym.register(
-        id=f"Oamt-Strip-{_ground.title().replace('_', '')}-AnymalD",
-        entry_point="oamt.strip.crossing_env:StripEnv",
-        disable_env_checker=True,
-        kwargs={
-            "default_agent": "rsl_rl",
-            "env_cfg_entry_point": _material_cfg(_ground),
-            "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
-        },
-    )
+    for _long in (False, True):
+        gym.register(
+            id=f"Oamt-Strip-{'Long-' if _long else ''}{_ground.title().replace('_', '')}-AnymalD",
+            entry_point="oamt.strip.crossing_env:StripEnv",
+            disable_env_checker=True,
+            kwargs={
+                "default_agent": "rsl_rl",
+                "env_cfg_entry_point": _material_cfg(_ground, _long),
+                "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
+            },
+        )
