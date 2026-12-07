@@ -1,7 +1,7 @@
 """The flat G1 RWM tasks: plain PPO, phase 1 (PPO with the world model fitted alongside), phase 2 (imagination).
 
 Isaac Lab's G1 flat task as it is, on its default backend (Newton MuJoCo-Warp), as upstream trains it.
-Upstream: robotic_world_model `tasks/velocity/config/g1/` (rwm-v2.0).
+Upstream: robotic_world_model `tasks/velocity/config/g1/` (1a603a1).
 """
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
