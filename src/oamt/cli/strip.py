@@ -164,7 +164,7 @@ def _run_crossings(
     with torch.inference_mode():
         for _ in range(steps):
             obs, _, _, extras = env.step(policy(obs))
-            for crossing in extras.get("crossings", []):
+            for crossing in extras.get("episodes", []):
                 first.setdefault(cast(int, crossing["env"]), crossing)
             if len(first) == len(speeds):
                 break

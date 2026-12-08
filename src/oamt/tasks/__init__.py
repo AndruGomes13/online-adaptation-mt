@@ -75,6 +75,18 @@ for _module, _variant, _runner in [
         },
     )
 
+# every benchmark policy on every Mixed tile under fixed commands; also the sim-to-sim check under each backend
+gym.register(
+    id="Oamt-Bench-Mixed-Tiles-AnymalD",
+    entry_point="oamt.mixed_tiles.tiles_env:TilesEnv",
+    disable_env_checker=True,
+    kwargs={
+        "default_agent": "rsl_rl",
+        "env_cfg_entry_point": "oamt.mixed_tiles.env:MixedTilesEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchMixedPPORunnerCfg",
+    },
+)
+
 gym.register(
     id="Oamt-Strip-AnymalD",
     entry_point="oamt.strip.crossing_env:StripEnv",

@@ -31,7 +31,6 @@ from rsl_rl.models import MLPModel  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner  # noqa: E402
-from oamt.strip.metrics import episode_log  # noqa: E402
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
 
 REWARD = "Episode_Reward/"
@@ -41,11 +40,11 @@ app = cyclopts.App(help=__doc__)
 class EpisodeMeans:
     """Means over the finished episodes of an env's `extras["log"]`, whose entries are means over a step's resets.
 
-    Skipped: entries about every env (`Episode_Termination/`, `Curriculum/`), the strip's `Crossing/` (taken from
-    its crossing records instead), non-scalars, and NaNs (undefined for every reset).
+    Skipped: entries about every env (`Episode_Termination/`, `Curriculum/`), non-scalars, and NaNs (undefined for
+    every reset). An env that reports its episodes (`episode_log`) has its entries taken from those instead.
     """
 
-    SKIPPED = ("Episode_Termination/", "Curriculum/", "Crossing/")
+    SKIPPED = ("Episode_Termination/", "Curriculum/")
 
     def __init__(self) -> None:
         self.sums: defaultdict[str, float] = defaultdict(float)
@@ -84,7 +83,8 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
     ended_by = dict.fromkeys(terms, 0)
     lin_err = ang_err = 0.0
     episodes = EpisodeMeans()
-    crossings: list[dict[str, object]] = []  # the strip's, one record per finished crossing
+    # one record per finished episode, from envs that report them (strip crossings, Mixed tiles)
+    records: list[dict[str, object]] = []
     for _ in range(num_steps):
         command = base.command_manager.get_command("base_velocity")
         lin_err += (
@@ -106,11 +106,12 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
         ep_return[done_ids] = 0.0
         ep_length[done_ids] = 0.0
         episodes.add(extras.get("log", {}), len(done_ids))
-        crossings.extend(extras.get("crossings", []))
+        records.extend(extras.get("episodes", []))
     n = max(len(returns), 1)
     samples = num_steps * num_envs
     returns_t = torch.tensor(returns) if returns else torch.zeros(1)
-    means = episodes.means() | (episode_log(crossings) if crossings else {})
+    episode_log = getattr(base, "episode_log", None)
+    means = episodes.means() | (episode_log(records) if records and episode_log else {})
     return {
         "num_episodes": len(returns),
         "mean_return": returns_t.mean().item(),
