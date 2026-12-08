@@ -54,5 +54,5 @@ def test_strip_and_course_keep_the_rma_history() -> None:
     for cfg in (StripEnvCfg(), CourseEnvCfg()):
         groups = {n for n, g in vars(cfg.observations).items() if g is not None}
         assert groups == {"policy", "history"}
-        history = getattr(cfg.observations, "history")  # noqa: B009  # added by the strip, undeclared
+        history = cfg.observations.history  # ty: ignore[missing-attribute]  # added by `Walk`
         assert history.history_length == HISTORY_LENGTH and history.velocity_commands is None

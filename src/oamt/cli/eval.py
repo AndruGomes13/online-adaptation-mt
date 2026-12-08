@@ -19,7 +19,7 @@ wp.config.enable_backward = False
 
 import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
-from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
+from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg  # noqa: E402
 from isaaclab_rl.rsl_rl import (  # noqa: E402
     RslRlOnPolicyRunnerCfg,
     RslRlVecEnvWrapper,
@@ -67,9 +67,24 @@ class EpisodeMeans:
         return {key: self.sums[key] / self.counts[key] for key in sorted(self.sums)}
 
 
+class ExportedPolicy:
+    """A TorchScript policy (`oamt-eval export`), fed the observation groups its inputs name; "obs" is `policy`."""
+
+    def __init__(self, module: torch.jit.ScriptModule) -> None:
+        self.module = module.eval()
+        names: list[str] = getattr(module, "input_names", ["obs"])
+        self.groups = ["policy" if name == "obs" else name for name in names]
+
+    def __call__(self, obs: TensorDict) -> torch.Tensor:
+        return self.module(*(obs[group] for group in self.groups))
+
+    def reset(self, dones: torch.Tensor | None = None) -> None:
+        pass
+
+
 @torch.inference_mode()
 def rollout(
-    env: RslRlVecEnvWrapper, policy: "MLPModel | ExportedPolicy", num_steps: int
+    env: RslRlVecEnvWrapper, policy: MLPModel | ExportedPolicy, num_steps: int
 ) -> dict[str, object]:
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
@@ -130,36 +145,41 @@ def rollout(
     }
 
 
-class ExportedPolicy:
-    """A TorchScript policy (`oamt-eval export`), fed the observation groups its inputs name; "obs" is `policy`."""
-
-    def __init__(self, module: torch.jit.ScriptModule) -> None:
-        self.module = module.eval()
-        names: list[str] = getattr(module, "input_names", ["obs"])
-        self.groups = ["policy" if name == "obs" else name for name in names]
-
-    def __call__(self, obs: TensorDict) -> torch.Tensor:
-        return self.module(*(obs[group] for group in self.groups))
-
-    def reset(self, dones: torch.Tensor | None = None) -> None:
-        pass
-
-
 def load_policy(
     env: RslRlVecEnvWrapper, agent_cfg: RslRlOnPolicyRunnerCfg, path: str, device: str
-) -> "MLPModel | ExportedPolicy":
+) -> MLPModel | ExportedPolicy:
     """A TorchScript export as it is, any other checkpoint through the eval task's runner."""
     try:
-        policy = ExportedPolicy(torch.jit.load(path, map_location=device))
+        module = torch.jit.load(path, map_location=device)
     except RuntimeError:  # not TorchScript: a training checkpoint
         runner = create_rsl_rl_runner(env, agent_cfg)
         runner.load(path, map_location=device)
         return runner.get_inference_policy(device)
+    policy = ExportedPolicy(module)
     if missing := set(policy.groups) - set(env.get_observations().keys()):
         raise ValueError(
             f"{path} reads the observation groups {sorted(missing)}, which the env lacks."
         )
     return policy
+
+
+def _task_cfgs(
+    task: str, physics: str | None, device: str, overrides: tuple[str, ...]
+) -> tuple[ManagerBasedRLEnvCfg, RslRlOnPolicyRunnerCfg]:
+    # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
+    env_cfg, agent_cfg = resolve_task_config(
+        task,
+        "rsl_rl_cfg_entry_point",
+        overrides=[*([f"physics={physics}"] if physics is not None else []), *overrides],
+    )
+    check_overrides(env_cfg, agent_cfg, overrides)
+    # Isaac Lab 3.0.0 writes rsl_rl 5 model configs; this rewrites them for the installed rsl_rl 6.
+    agent_cfg = cast(
+        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
+    )
+    env_cfg.sim.device = device
+    agent_cfg.device = device  # the runner is built on this; keep it with the env
+    return env_cfg, agent_cfg
 
 
 @app.default
@@ -189,21 +209,9 @@ def main(
         output: JSON file for the results.
         overrides: Extra `key=value` config overrides; repeat the flag.
     """
-    # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
-    env_cfg, agent_cfg = resolve_task_config(
-        task,
-        "rsl_rl_cfg_entry_point",
-        overrides=[*([f"physics={physics}"] if physics is not None else []), *overrides],
-    )
-    check_overrides(env_cfg, agent_cfg, overrides)
-    # Isaac Lab 3.0.0 writes rsl_rl 5 model configs; this rewrites them for the installed rsl_rl 6.
-    agent_cfg = cast(
-        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
-    )
+    env_cfg, agent_cfg = _task_cfgs(task, physics, device, overrides)
     env_cfg.scene.num_envs = num_envs
     env_cfg.seed = seed
-    env_cfg.sim.device = device
-    agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(
             cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)),
@@ -255,9 +263,7 @@ def export(
 ) -> None:
     """Export `checkpoint`'s policy as TorchScript, `<run>/exported/<checkpoint name>`, through `task`'s runner.
 
-    The export takes only the observation groups the policy acts on, so it runs in envs whose runner could not
-    build it: RMA phase 2 needs `policy` and `history`, while its runner also builds the phase-1 encoder on
-    `env_factors`, which strip grounds do not define.
+    The export reads only the observation groups the policy acts on (RMA phase 2: `policy` and `history`).
 
     Args:
         task: The checkpoint's training task, whose runner loads it.
@@ -266,18 +272,8 @@ def export(
         device: Simulation device.
         overrides: Extra `key=value` config overrides; repeat the flag.
     """
-    env_cfg, agent_cfg = resolve_task_config(
-        task,
-        "rsl_rl_cfg_entry_point",
-        overrides=[*([f"physics={physics}"] if physics is not None else []), *overrides],
-    )
-    check_overrides(env_cfg, agent_cfg, overrides)
-    agent_cfg = cast(
-        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
-    )
+    env_cfg, agent_cfg = _task_cfgs(task, physics, device, overrides)
     env_cfg.scene.num_envs = 1
-    env_cfg.sim.device = device
-    agent_cfg.device = device
     out = checkpoint.parent / "exported" / checkpoint.name
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)))

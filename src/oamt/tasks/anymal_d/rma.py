@@ -79,7 +79,7 @@ def add_history(observations: ObservationsCfg) -> None:
     history.velocity_commands = None
     history.history_length = HISTORY_LENGTH
     history.flatten_history_dim = False  # (num_envs, time, features) for the 1-D CNN
-    setattr(observations, "history", history)  # noqa: B010  # not every observations cfg declares it
+    observations.history = history  # ty: ignore[missing-attribute]  # not every observations cfg declares it
 
 
 def _ground_scanner(size: list[float], resolution: float) -> MultiMeshRayCasterCfg:
