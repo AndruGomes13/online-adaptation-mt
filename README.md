@@ -41,6 +41,9 @@ uv run oamt-eval Oamt-Course-AnymalD dev=<run>/model_1499.pt --physics newton_mj
 # RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
+# RMA on the Mixed terrain: env factors also hold a height patch under the body; the critic also gets the forward scan
+uv run oamt-train --task Oamt-Bench-Mixed-Rma-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
 # 3D-RFT sand on PhysX: calibrate against Newton MPM sand (record on Newton, fit the replay)
 uv run oamt-calibrate record logs/sand/newton_mu0.6.json --friction 0.6
 uv run oamt-calibrate fit assets/sand/newton_g1_mu0.6.json
