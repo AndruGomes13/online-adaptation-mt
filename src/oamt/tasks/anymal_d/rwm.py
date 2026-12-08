@@ -110,7 +110,7 @@ WORLD_MODEL_ALGORITHM = RslRlMbpoPpoAlgorithmCfg(
 
 
 def _imagine(algorithm: RslRlMbpoPpoAlgorithmCfg) -> None:
-    """Phase 2: PPO mostly on imagined rollouts, the world model still fitted to the few real envs."""
+    """The phase-2 settings; the policy starts from scratch."""
     algorithm.num_imagined_envs = 8192
     algorithm.horizon = 24
     algorithm.max_imagined_episode_length = 64
@@ -209,9 +209,8 @@ class BenchMixedRwmImaginationEnvCfg(BenchMixedRwmEnvCfg):
         self.scene.num_envs = generator.num_cols
 
 
-# Mixed: the std of 128k recorded steps of the Mixed PPO policy, rounded per joint type as the flat values are; the
-# terrain widens base tilt ~6x, joint positions 2-5x and efforts ~1.7x. The means stay flat's (offsets < 0.7 std).
-MIXED_STATE_MEAN = STATE_MEAN
+# The std of 128k recorded steps of the Mixed PPO policy, rounded; same layout as STATE_STD. The terrain widens the
+# projected gravity 4-8x, joint positions 2-5x and efforts ~1.7x; the means stay STATE_MEAN's (offsets < 0.7 std).
 MIXED_STATE_STD = (
     [0.5, 0.5, 0.15, 0.6, 0.5, 0.35, 0.15, 0.15, 0.15]
     + [0.4] * 4
@@ -234,8 +233,7 @@ class BenchMixedRwmRunnerCfg(BenchMixedPPORunnerCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
-        model = self.algorithm.world_model_cfg.model
-        model.state_mean, model.state_std = list(MIXED_STATE_MEAN), list(MIXED_STATE_STD)
+        self.algorithm.world_model_cfg.model.state_std = list(MIXED_STATE_STD)
 
 
 @configclass
