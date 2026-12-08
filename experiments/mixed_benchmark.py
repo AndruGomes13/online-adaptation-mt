@@ -3,8 +3,8 @@
 Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ...
 [--tiles-only oracle=<rma phase-1 run>/model_1499.pt]`
 
-The tiles run on PhysX (the training simulator) and on Newton (the strips' and course's), which separates the
-simulator change from the new grounds. Each condition is one `oamt-eval` run of every policy, in its own process,
+The tiles run on PhysX (the training simulator) and on Newton (the course's and every strip's but gravel's),
+which separates the simulator change from the new grounds. Each condition is one `oamt-eval` run of every policy, in its own process,
 saved as `<out>/<condition>.json`; `<out>` defaults to `logs/mixed_benchmark/<hash of conditions and policies>`,
 and a condition whose file exists is skipped, so a crashed run resumes. RMA checkpoints are evaluated through an
 export (`oamt-eval export`), made here.
@@ -12,6 +12,7 @@ export (`oamt-eval export`), made here.
 
 import hashlib
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ from pathlib import Path
 import cyclopts
 
 from oamt.strip.layout import PITS
+from oamt.tasks import material_task
 
 TILES = "Oamt-Bench-Mixed-Tiles-AnymalD"
 TILE_ARGS = ["--num-envs", "800", "--episodes-per-env", "1"]
@@ -28,15 +30,11 @@ STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"
 LONG_ARGS = ["--num-envs", "4", "--episodes-per-env", "1"]
 
 
-def _strip(ground: str, long: bool = False) -> str:
-    return f"Oamt-Strip-{'Long-' if long else ''}{ground.title().replace('_', '')}-AnymalD"
-
-
 CONDITIONS: dict[str, tuple[str, list[str]]] = {
     "tiles_ovphysx": (TILES, [*TILE_ARGS, "--physics", "ovphysx"]),
     "tiles_newton": (TILES, [*TILE_ARGS, "--physics", "newton_mjwarp"]),
-    **{f"strip_{g}": (_strip(g), STRIP_ARGS) for g in PITS},
-    **{f"long_{g}": (_strip(g, long=True), LONG_ARGS) for g in PITS},
+    **{f"strip_{g}": (material_task(g), STRIP_ARGS) for g in PITS},
+    **{f"long_{g}": (material_task(g, long=True), LONG_ARGS) for g in PITS},
     "course": ("Oamt-Course-AnymalD", ["--num-envs", "8", "--episodes-per-env", "1"]),
 }
 
@@ -101,7 +99,13 @@ def summarize(out: Path) -> None:
     physx, newton = _metrics(out, "tiles_ovphysx"), _metrics(out, "tiles_newton")
     groups = sorted(
         {k.split("/")[1] for m in physx.values() for k in m if k.startswith("Tiles/")},
-        key=lambda g: (g == "all", g),
+        # terrain types, then the compliant tiles by stiffness (rigid last), then "all"
+        key=lambda g: (
+            g == "all",
+            g.startswith("compliant"),
+            float(g.split("=")[1]) if "=" in g else math.inf,
+            g,
+        ),
     )
 
     def tile(m: dict[str, float], group: str) -> str:

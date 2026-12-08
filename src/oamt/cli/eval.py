@@ -105,12 +105,16 @@ def rollout(
     # one record per finished episode, from envs that report them (strip crossings, Mixed tiles)
     records: list[dict[str, object]] = []
     finished = torch.zeros(num_envs, dtype=torch.long, device=base.device)
+    samples = 0
     for _ in range(num_steps):
+        live = finished < episodes_per_env  # in a counted episode
         command = base.command_manager.get_command("base_velocity")
-        lin_err += (
-            torch.norm(command[:, :2] - robot.data.root_lin_vel_b.torch[:, :2], dim=1).sum().item()
+        lin = torch.norm(command[:, :2] - robot.data.root_lin_vel_b.torch[:, :2], dim=1)
+        lin_err += (lin * live).sum().item()
+        ang_err += (
+            (torch.abs(command[:, 2] - robot.data.root_ang_vel_b.torch[:, 2]) * live).sum().item()
         )
-        ang_err += torch.abs(command[:, 2] - robot.data.root_ang_vel_b.torch[:, 2]).sum().item()
+        samples += int(live.sum().item())
         obs, rewards, dones, extras = env.step(policy(obs))
         policy.reset(dones)
         ep_return += rewards
@@ -132,7 +136,6 @@ def rollout(
         counted = set(ids.tolist())
         records.extend(r for r in extras.get("episodes", []) if r["env"] in counted)
     n = max(len(returns), 1)
-    samples = num_steps * num_envs
     returns_t = torch.tensor(returns) if returns else torch.zeros(1)
     episode_log = getattr(base, "episode_log", None)
     means = episodes.means() | (episode_log(records) if records and episode_log else {})
@@ -142,8 +145,8 @@ def rollout(
         "std_return": returns_t.std().item() if len(returns) > 1 else 0.0,
         "mean_episode_length_s": sum(lengths) / n * base.step_dt,
         "fall_rate": falls / n,
-        "lin_vel_xy_tracking_error_mps": lin_err / samples,
-        "ang_vel_z_tracking_error_radps": ang_err / samples,
+        "lin_vel_xy_tracking_error_mps": lin_err / max(samples, 1),
+        "ang_vel_z_tracking_error_radps": ang_err / max(samples, 1),
         "episode_reward_terms": {
             k.removeprefix(REWARD): v for k, v in means.items() if k.startswith(REWARD)
         },
