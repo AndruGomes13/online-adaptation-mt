@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from oamt.course.env import CourseCfg, CourseEnvCfg, diverged, fell
+from oamt.course.env import CourseCfg, CourseEnvCfg, diverged, episode_log, fell
 from oamt.strip.layout import PITS
 
 
@@ -101,3 +101,23 @@ def test_a_fall_is_a_tilt_or_a_low_base_over_what_the_robot_walks_on() -> None:
     )
     assert fell(env).tolist() == [False, True, False, True, True, False, True]
     assert diverged(env).tolist() == [False] * 5 + [True, False]
+
+
+def test_episode_log_shares_outcomes_and_averages_progress() -> None:
+    records = [
+        {"outcome": "done", "progress_m": 17.0, "pits_cleared": 6},
+        {"outcome": "fell", "progress_m": 4.0, "pits_cleared": 1},
+        {"outcome": "time_out", "progress_m": 13.0, "pits_cleared": 4},
+        {"outcome": "fell", "progress_m": 2.0, "pits_cleared": 0},
+    ]
+    log = episode_log(records)
+    assert log == pytest.approx(
+        {
+            "Course/diverged": 0.0,
+            "Course/fell": 0.5,
+            "Course/done": 0.25,
+            "Course/time_out": 0.25,
+            "Course/progress_m": 9.0,
+            "Course/pits_cleared": 2.75,
+        }
+    )

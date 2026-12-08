@@ -1,33 +1,41 @@
 """The Mixed benchmark: every policy on the Mixed tiles, the material and long strips, and the course.
 
 Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ...
-[--tiles-only oracle=<rma phase-1 run>/model_1499.pt]`
+[--tiles-only oracle=<rma phase-1 run>/model_1499.pt]`; a label given several times (one checkpoint per training
+seed) is one method, its seeds pooled.
 
 The tiles run on PhysX (the training simulator) and on Newton (the course's and every strip's but gravel's),
 which separates the simulator change from the new grounds. Each condition is one `oamt-eval` run of every policy,
 in its own process, saved as `<out>/<condition>.json`; `<out>` defaults to `logs/mixed_benchmark/<hash of
-conditions and policies>`, and a condition whose file exists is skipped, so a crashed run resumes. RMA checkpoints
-are evaluated through an export (`oamt-eval export`), made here.
+conditions, policies and seed>`, and a condition whose file exists is skipped, so a crashed run resumes. RMA
+checkpoints are evaluated through an export (`oamt-eval export`), made here. Every value comes with a 95% bootstrap
+interval over the episodes and, for a method with several seeds, over its seeds.
 """
 
 import hashlib
+import importlib
 import json
 import math
 import subprocess
 import sys
+from collections import defaultdict
+from math import nan
 from pathlib import Path
 
 import cyclopts
+import gymnasium as gym
 
+from oamt.course.env import OUTCOMES as COURSE_OUTCOMES
+from oamt.stats import bootstrap_interval
 from oamt.strip.layout import PITS
 from oamt.tasks import material_task
 
 TILES = "Oamt-Bench-Mixed-Tiles-AnymalD"
 TILE_ARGS = ["--num-envs", "800", "--episodes-per-env", "1"]
-# one crossing per env, the material suite's speeds cycled over the envs
-STRIP_ARGS = ["--num-envs", "12", "--episodes-per-env", "1"]
+# one crossing per env, the material suite's speeds cycled over the envs: 32 crossings each
+STRIP_ARGS = ["--num-envs", "96", "--episodes-per-env", "1"]
 STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"]
-LONG_ARGS = ["--num-envs", "4", "--episodes-per-env", "1"]
+LONG_ARGS = ["--num-envs", "32", "--episodes-per-env", "1"]
 
 
 CONDITIONS: dict[str, tuple[str, list[str]]] = {
@@ -35,15 +43,14 @@ CONDITIONS: dict[str, tuple[str, list[str]]] = {
     "tiles_newton": (TILES, [*TILE_ARGS, "--physics", "newton_mjwarp"]),
     **{f"strip_{g}": (material_task(g), STRIP_ARGS) for g in PITS},
     **{f"long_{g}": (material_task(g, long=True), LONG_ARGS) for g in PITS},
-    "course": ("Oamt-Course-AnymalD", ["--num-envs", "8", "--episodes-per-env", "1"]),
+    "course": ("Oamt-Course-AnymalD", ["--num-envs", "64", "--episodes-per-env", "1"]),
 }
 
 app = cyclopts.App(help=__doc__)
 
 
-def _policy(spec: str) -> str:
+def _policy(label: str, path: str) -> str:
     """`label=path` as `oamt-eval` takes it; an RMA checkpoint becomes its export."""
-    label, path = spec.split("=", 1)
     checkpoint = Path(path).resolve()
     run = checkpoint.parent
     if "oamt.rma" not in (run / "params" / "agent.yaml").read_text():
@@ -56,32 +63,75 @@ def _policy(spec: str) -> str:
     return f"{label}={exported}"
 
 
+def _policies(specs: list[str] | tuple[str, ...]) -> list[str]:
+    """`label=path` specs for `oamt-eval`; a label given several times becomes `label/0`, `label/1`, ..."""
+    pairs = [spec.split("=", 1) for spec in specs]
+    seeds = defaultdict(list)
+    for label, path in pairs:
+        seeds[label].append(path)
+    return [
+        _policy(label if len(paths) == 1 else f"{label}/{i}", path)
+        for label, paths in seeds.items()
+        for i, path in enumerate(paths)
+    ]
+
+
 @app.default
-def main(policies: list[str], *, tiles_only: tuple[str, ...] = (), out: Path | None = None) -> None:
+def main(
+    policies: list[str],
+    *,
+    tiles_only: tuple[str, ...] = (),
+    seed: int = 42,
+    out: Path | None = None,
+) -> None:
     """Run every condition on `policies`, then print the summary tables.
 
     Args:
-        policies: `label=path`, one per policy.
+        policies: `label=path`, one per checkpoint; repeat a label for a method's seeds.
         tiles_only: `label=path` of policies that read Mixed-only groups (the RMA oracle reads `env_factors`).
+        seed: Evaluation seed (`oamt-eval --seed`).
         out: Results directory.
     """
-    specs, tile_specs = [_policy(p) for p in policies], [_policy(p) for p in tiles_only]
+    specs, tile_specs = _policies(policies), _policies(tiles_only)
     spelled = json.dumps(
-        {"conditions": CONDITIONS, "policies": [specs, tile_specs]}, sort_keys=True
+        {"conditions": CONDITIONS, "policies": [specs, tile_specs], "seed": seed}, sort_keys=True
     )
     out = out or Path("logs/mixed_benchmark") / hashlib.sha1(spelled.encode()).hexdigest()[:8]
     for name, (task, args) in CONDITIONS.items():
         path = out / f"{name}.json"
         if not path.exists():
             run = [*specs, *tile_specs] if task == TILES else specs
-            cmd = [sys.executable, "-m", "oamt.cli.eval", task, *run, *args, "--output", str(path)]
-            subprocess.run(cmd, check=True)
+            cmd = [sys.executable, "-m", "oamt.cli.eval", task, *run, *args]
+            subprocess.run([*cmd, "--seed", str(seed), "--output", str(path)], check=True)
     summarize(out)
 
 
-def _metrics(out: Path, condition: str) -> dict[str, dict[str, float]]:
-    results = json.loads((out / f"{condition}.json").read_text())["results"]
-    return {label: r["episode_metrics"] for label, r in results.items()}
+Estimate = tuple[float, float, float]  # value, 95% interval
+
+
+def _estimates(out: Path, condition: str) -> dict[str, dict[str, Estimate]]:
+    """Per method, its env's episode summary with bootstrap intervals, the method's seeds pooled."""
+    data = json.loads((out / f"{condition}.json").read_text())
+    entry_point = gym.spec(data["task"]).entry_point
+    assert isinstance(entry_point, str)
+    module, name = entry_point.split(":")
+    summary = getattr(importlib.import_module(module), name).episode_log
+    seeds: defaultdict[str, list[list[dict[str, object]]]] = defaultdict(list)
+    for label, result in data["results"].items():
+        seeds[label.split("/")[0]].append(result["episodes"])
+    estimates = {}
+    for method, groups in seeds.items():
+        intervals = bootstrap_interval(summary, groups)
+        values = summary([r for g in groups for r in g])
+        estimates[method] = {k: (v, *intervals.get(k, (nan, nan))) for k, v in values.items()}
+    return estimates
+
+
+def _cell(estimate: Estimate | None, digits: int) -> str:
+    if estimate is None:
+        return "-"
+    v, lo, hi = estimate
+    return f"{v:.{digits}f} [{lo:.{digits}f},{hi:.{digits}f}]"
 
 
 def _table(title: str, rows: dict[str, dict[str, str]]) -> str:
@@ -95,10 +145,13 @@ def _table(title: str, rows: dict[str, dict[str, str]]) -> str:
 
 
 def summarize(out: Path) -> None:
-    """Fall rate / lin error per tile group, the simulator change, and the strip and course outcomes."""
-    physx, newton = _metrics(out, "tiles_ovphysx"), _metrics(out, "tiles_newton")
+    """Tile groups, the simulator change, the strip and course outcomes; each value with its 95% interval.
+
+    Printed and written to `<out>/summary.txt`.
+    """
+    physx, newton = _estimates(out, "tiles_ovphysx"), _estimates(out, "tiles_newton")
     groups = sorted(
-        {k.split("/")[1] for m in physx.values() for k in m if k.startswith("Tiles/")},
+        {k.split("/")[1] for m in physx.values() for k in m},
         # terrain types, then the compliant tiles by stiffness (rigid last), then "all"
         key=lambda g: (
             g == "all",
@@ -108,48 +161,65 @@ def summarize(out: Path) -> None:
         ),
     )
 
-    def tile(m: dict[str, float], group: str) -> str:
-        return f"{m[f'Tiles/{group}/fell']:.2f}/{m[f'Tiles/{group}/lin_vel_err']:.3f}"
+    def table(
+        title: str, ests: dict[str, dict[str, Estimate]], keys: dict[str, str], digits: int
+    ) -> str:
+        """One row per `keys` entry (row name -> summary key), one column per method."""
+        return _table(
+            title,
+            {
+                row: {m: _cell(e.get(key), digits) for m, e in ests.items()}
+                for row, key in keys.items()
+            },
+        )
 
     tables = [
-        _table(
-            "Mixed tiles on PhysX: fell / lin err [m/s] (robots that did not fall)",
-            {g: {label: tile(m, g) for label, m in physx.items()} for g in groups},
+        table("Mixed tiles on PhysX: fell", physx, {g: f"Tiles/{g}/fell" for g in groups}, 2),
+        table(
+            "Mixed tiles on PhysX: lin err [m/s] (robots that did not fall)",
+            physx,
+            {g: f"Tiles/{g}/lin_vel_err" for g in groups},
+            3,
         ),
-        _table(
-            "Simulator change, all tiles: PhysX -> Newton",
-            {
-                stat: {
-                    label: f"{physx[label][f'Tiles/all/{stat}']:.3f}->{newton[label][f'Tiles/all/{stat}']:.3f}"
-                    for label in physx
-                }
-                for stat in ("fell", "lin_vel_err")
-            },
+        *(
+            table(
+                f"Simulator change, all tiles: {stat}",
+                {
+                    m: {
+                        "PhysX": physx[m][f"Tiles/all/{stat}"],
+                        "Newton": newton[m][f"Tiles/all/{stat}"],
+                    }
+                    for m in physx
+                },
+                {"PhysX": "PhysX", "Newton": "Newton"},
+                3,
+            )
+            for stat in ("fell", "lin_vel_err")
         ),
     ]
-    strips = [c for c in CONDITIONS if c.startswith(("strip_", "long_"))]
-    strip_metrics = {c: _metrics(out, c) for c in strips}
+    strips = {c: _estimates(out, c) for c in CONDITIONS if c.startswith(("strip_", "long_"))}
     for outcome in ("crossed", "fell"):
         tables.append(
             _table(
                 f"Strips: Crossing/{outcome}",
                 {
-                    c: {label: f"{m[f'Crossing/{outcome}']:.2f}" for label, m in ms.items()}
-                    for c, ms in strip_metrics.items()
+                    c: {m: _cell(e.get(f"Crossing/{outcome}"), 2) for m, e in ests.items()}
+                    for c, ests in strips.items()
                 },
             )
         )
-    course = _metrics(out, "course")
+    course = _estimates(out, "course")
     tables.append(
-        _table(
-            "Course: share of episodes ended by",
-            {
-                term: {label: f"{m[f'Termination/{term}']:.2f}" for label, m in course.items()}
-                for term in ("done", "fell", "diverged", "time_out")
-            },
+        table(
+            "Course: share of episodes ended by, pits cleared (of 6), progress [m]",
+            course,
+            {key: f"Course/{key}" for key in (*COURSE_OUTCOMES, "pits_cleared", "progress_m")},
+            2,
         )
     )
-    print("\n\n".join(tables))  # noqa: T201  # experiment report
+    report = "\n\n".join(tables)
+    (out / "summary.txt").write_text(report + "\n")
+    print(report)  # noqa: T201  # experiment report
 
 
 if __name__ == "__main__":

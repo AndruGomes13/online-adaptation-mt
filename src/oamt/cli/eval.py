@@ -1,12 +1,14 @@
 """Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, episode means.
 
 The default command rolls out any registered task. Envs that report their episodes (strip crossings, the Mixed
-tiles) add their own summary of them. `export` writes a policy as TorchScript, for policies the eval task's runner
+tiles, the course) add their own summary of them, with a 95% bootstrap interval, and are saved with the results.
+`export` writes a policy as TorchScript, for policies the eval task's runner
 cannot build (RMA). Strip crossings per speed are `oamt-strip`.
 """
 
 import json
 import math
+import subprocess
 from collections import defaultdict
 from pathlib import Path
 from typing import cast
@@ -32,6 +34,7 @@ from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner  # noqa: E402
+from oamt.stats import bootstrap_interval  # noqa: E402
 
 REWARD = "Episode_Reward/"
 app = cyclopts.App(help=__doc__)
@@ -102,7 +105,7 @@ def rollout(
     ended_by = dict.fromkeys(terms, 0)
     lin_err = ang_err = 0.0
     episodes = EpisodeMeans()
-    # one record per finished episode, from envs that report them (strip crossings, Mixed tiles)
+    # one record per finished episode, from envs that report them (strip crossings, Mixed tiles, the course)
     records: list[dict[str, object]] = []
     finished = torch.zeros(num_envs, dtype=torch.long, device=base.device)
     samples = 0
@@ -140,7 +143,8 @@ def rollout(
     n = max(len(returns), 1)
     returns_t = torch.tensor(returns) if returns else torch.zeros(1)
     episode_log = getattr(base, "episode_log", None)
-    means = episodes.means() | (episode_log(records) if records and episode_log else {})
+    reported = bool(records) and episode_log is not None
+    means = episodes.means() | (episode_log(records) if reported else {})
     return {
         "num_episodes": len(returns),
         "mean_return": returns_t.mean().item(),
@@ -154,6 +158,8 @@ def rollout(
         },
         "episode_metrics": {k: v for k, v in means.items() if not k.startswith(REWARD)}
         | {f"Termination/{term}": count / n for term, count in ended_by.items()},
+        "episode_metrics_ci": bootstrap_interval(episode_log, [records]) if reported else {},
+        "episodes": records,
     }
 
 
@@ -252,7 +258,12 @@ def main(
     lines.append("")
     for label, r in results.items():
         metrics = cast("dict[str, float]", r["episode_metrics"])
-        lines.extend(f"{label:<16}{value:>10.3f}  {key}" for key, value in metrics.items())
+        cis = cast("dict[str, tuple[float, float]]", r["episode_metrics_ci"])
+        lines.extend(
+            f"{label:<16}{value:>10.3f}  {key}"
+            + (f"  [{cis[key][0]:.3f}, {cis[key][1]:.3f}]" if key in cis else "")
+            for key, value in metrics.items()
+        )
     print("\n".join(lines))  # noqa: T201  # CLI report
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -262,11 +273,23 @@ def main(
                     "task": task,
                     "num_envs": num_envs,
                     "episodes_per_env": episodes_per_env,
+                    "seed": seed,
+                    "physics": physics,
+                    "overrides": list(overrides),
+                    "commit": _commit(),
                     "results": results,
                 },
                 indent=2,
             )
         )
+
+
+def _commit() -> str:
+    """The checkout's commit, `-dirty` if it has changes."""
+    cmd = ["git", "describe", "--always", "--dirty"]
+    return subprocess.run(
+        cmd, cwd=Path(__file__).parent, capture_output=True, text=True
+    ).stdout.strip()
 
 
 @app.command

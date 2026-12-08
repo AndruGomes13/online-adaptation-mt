@@ -1,10 +1,14 @@
-"""The course task's env: builds the course of `CourseEnvCfg.course` and runs its grounds."""
+"""The course task's env: builds the course of `CourseEnvCfg.course`, runs its grounds and reports each episode."""
 
 from __future__ import annotations
 
-from isaaclab.envs import ManagerBasedRLEnv
+import math
 
-from oamt.course.env import CourseEnvCfg
+import torch
+from isaaclab.envs import ManagerBasedRLEnv
+from isaaclab.envs.common import VecEnvStepReturn
+
+from oamt.course.env import OUTCOMES, CourseEnvCfg, episode_log
 from oamt.grounds.base import immovable_apart, newton_hooks, on_newton
 from oamt.sand.mpm import kinematic_box_cfg
 from oamt.strip.layout import PITS
@@ -12,7 +16,15 @@ from oamt.strip.scene import ground_cfg
 
 
 class CourseEnv(ManagerBasedRLEnv):
+    """Reports each episode: its outcome, time, progress and the pits it got past.
+
+    A step's finished episodes come out as `extras["episodes"]`, one record per episode with its env index;
+    `progress_m` is how far the base got past the start of the first pit and `blocked_by` the first pit it did not get
+    past (None: it got past all). Their summary is in `extras["log"]["Course/..."]`.
+    """
+
     cfg: CourseEnvCfg
+    episode_log = staticmethod(episode_log)
 
     def __init__(self, cfg: CourseEnvCfg, render_mode: str | None = None, **kwargs: object) -> None:
         course, newton = cfg.course, on_newton(cfg)
@@ -50,5 +62,52 @@ class CourseEnv(ManagerBasedRLEnv):
             if newton
             else []
         )
+        # furthest base x of each env's episode (env frame: the first pit starts at 0)
+        self._max_x = torch.full((cfg.scene.num_envs,), -math.inf, device=cfg.sim.device)
         with newton_hooks(*hooks):
             super().__init__(cfg, render_mode, **kwargs)
+
+    def _x(self) -> torch.Tensor:
+        return self.scene["robot"].data.root_pos_w.torch[:, 0] - self.scene.env_origins[:, 0]
+
+    def step(self, action: torch.Tensor) -> VecEnvStepReturn:
+        self.extras["episodes"] = []  # filled by this step's resets
+        self._max_x = torch.maximum(self._max_x, self._x())
+        return super().step(action)
+
+    def _reset_idx(self, env_ids: torch.Tensor | slice) -> None:
+        ids = torch.arange(self.num_envs, device=self.device)[env_ids]
+        ended = ids[self.episode_length_buf[ids] > 0]  # the first reset ends no episode
+        course = self.cfg.course
+        # the state the episode ended in, not yet reset
+        progress = torch.maximum(self._max_x[ended], self._x()[ended]).clamp(0.0, course.length)
+        ends = torch.tensor(
+            [course.pit_x(i) + course.pit_length for i in range(len(course.grounds))]
+        )
+        cleared = (progress[:, None].cpu() >= ends).sum(dim=1).tolist()
+        fired = {o: self.termination_manager.get_term(o)[ended].tolist() for o in OUTCOMES}
+        # none fired: `env.reset()` cut the episode, whose record the next step drops
+        outcome = [next((o for o in OUTCOMES if fired[o][k]), "cut") for k in range(len(ended))]
+        finished = [
+            {
+                "env": i,
+                "outcome": o,
+                "time_s": t,
+                "progress_m": p,
+                "pits_cleared": c,
+                "blocked_by": course.grounds[c] if c < len(course.grounds) else None,
+            }
+            for i, o, t, p, c in zip(
+                ended.tolist(),
+                outcome,
+                (self.episode_length_buf[ended] * self.step_dt).tolist(),
+                progress.tolist(),
+                cleared,
+                strict=True,
+            )
+        ]
+        super()._reset_idx(env_ids)  # starts a fresh episode log
+        self._max_x[ids] = -math.inf
+        if finished:
+            self.extras.setdefault("episodes", []).extend(finished)
+            self.extras["log"].update(episode_log(finished))
