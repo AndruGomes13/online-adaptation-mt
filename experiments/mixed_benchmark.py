@@ -1,11 +1,13 @@
 """The Mixed benchmark: every policy on the Mixed tiles, the material and long strips, and the course.
 
-Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ...`
+Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ...
+[--tiles-only oracle=<rma phase-1 run>/model_1499.pt]`
 
 The tiles run on PhysX (the training simulator) and on Newton (the strips' and course's), which separates the
-simulator change from the new grounds. Each condition is one `oamt-eval` run of every policy, in its own process, saved as `<out>/<condition>.json`;
-`<out>` defaults to `logs/mixed_benchmark/<hash of conditions and policies>`, and a condition whose file exists is
-skipped, so a crashed run resumes. RMA checkpoints are evaluated through an export (`oamt-eval export`), made here.
+simulator change from the new grounds. Each condition is one `oamt-eval` run of every policy, in its own process,
+saved as `<out>/<condition>.json`; `<out>` defaults to `logs/mixed_benchmark/<hash of conditions and policies>`,
+and a condition whose file exists is skipped, so a crashed run resumes. RMA checkpoints are evaluated through an
+export (`oamt-eval export`), made here.
 """
 
 import hashlib
@@ -57,24 +59,24 @@ def _policy(spec: str) -> str:
 
 
 @app.default
-def main(policies: list[str], *, out: Path | None = None) -> None:
-    """Run every condition on `policies` (`label=path`), then print the summary tables."""
-    specs = [_policy(spec) for spec in policies]
-    spelled = json.dumps({"conditions": CONDITIONS, "policies": specs}, sort_keys=True)
+def main(policies: list[str], *, tiles_only: tuple[str, ...] = (), out: Path | None = None) -> None:
+    """Run every condition on `policies`, then print the summary tables.
+
+    Args:
+        policies: `label=path`, one per policy.
+        tiles_only: `label=path` of policies that read Mixed-only groups (the RMA oracle reads `env_factors`).
+        out: Results directory.
+    """
+    specs, tile_specs = [_policy(p) for p in policies], [_policy(p) for p in tiles_only]
+    spelled = json.dumps(
+        {"conditions": CONDITIONS, "policies": [specs, tile_specs]}, sort_keys=True
+    )
     out = out or Path("logs/mixed_benchmark") / hashlib.sha1(spelled.encode()).hexdigest()[:8]
     for name, (task, args) in CONDITIONS.items():
         path = out / f"{name}.json"
         if not path.exists():
-            cmd = [
-                sys.executable,
-                "-m",
-                "oamt.cli.eval",
-                task,
-                *specs,
-                *args,
-                "--output",
-                str(path),
-            ]
+            run = [*specs, *tile_specs] if task == TILES else specs
+            cmd = [sys.executable, "-m", "oamt.cli.eval", task, *run, *args, "--output", str(path)]
             subprocess.run(cmd, check=True)
     summarize(out)
 
