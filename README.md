@@ -29,6 +29,8 @@ uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --over
 uv run oamt-strip run <run>/model_1499.pt out.json --overrides env.strip.ground=sand --overrides env.strip.pit_depth=0.2
 uv run experiments/strip_suite.py <run>/model_1499.pt ppo_flat
 uv run experiments/material_suite.py <run>/model_1499.pt ppo_flat
+# Mixed benchmark: every policy on the Mixed tiles (PhysX, Newton), the material and long strips, and the course; RMA exported on the way
+uv run experiments/mixed_benchmark.py ppo=<ppo>/model_1499.pt rma=<rma phase 2>/model_999.pt rwm=<rwm phase 2>/model_1499.pt
 # One task per material, its material-suite strip: Oamt-Strip-{Gravel,Foam,MemoryFoam,Ice,Water,Snow,Mud}-AnymalD
 uv run oamt-eval Oamt-Strip-Snow-AnymalD dev=<run>/model_1499.pt --num-envs 4 --episodes-per-env 1
 # Long strip, 8 m pit at 1 m/s: entry, steady-state (Crossing/steady_*) and, in oamt-strip run's JSON, the speed error by distance
