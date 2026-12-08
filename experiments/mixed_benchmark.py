@@ -4,10 +4,10 @@ Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2
 [--tiles-only oracle=<rma phase-1 run>/model_1499.pt]`
 
 The tiles run on PhysX (the training simulator) and on Newton (the course's and every strip's but gravel's),
-which separates the simulator change from the new grounds. Each condition is one `oamt-eval` run of every policy, in its own process,
-saved as `<out>/<condition>.json`; `<out>` defaults to `logs/mixed_benchmark/<hash of conditions and policies>`,
-and a condition whose file exists is skipped, so a crashed run resumes. RMA checkpoints are evaluated through an
-export (`oamt-eval export`), made here.
+which separates the simulator change from the new grounds. Each condition is one `oamt-eval` run of every policy,
+in its own process, saved as `<out>/<condition>.json`; `<out>` defaults to `logs/mixed_benchmark/<hash of
+conditions and policies>`, and a condition whose file exists is skipped, so a crashed run resumes. RMA checkpoints
+are evaluated through an export (`oamt-eval export`), made here.
 """
 
 import hashlib

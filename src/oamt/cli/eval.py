@@ -131,7 +131,9 @@ def rollout(
         lengths.extend(ep_length[ids].tolist())
         ep_return[done_ids] = 0.0
         ep_length[done_ids] = 0.0
-        if len(ids):  # the log's means also cover this step's uncounted resets
+        # the env's log averages over all of this step's resets, so its means (Episode_Reward/*, Metrics/*) also
+        # take in restarted episodes that ended here; the per-episode records below do not
+        if len(ids):
             episodes.add(extras.get("log", {}), len(ids))
         counted = set(ids.tolist())
         records.extend(r for r in extras.get("episodes", []) if r["env"] in counted)
