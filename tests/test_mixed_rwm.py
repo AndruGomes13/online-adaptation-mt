@@ -1,0 +1,56 @@
+"""The Mixed RWM tasks train like the Mixed PPO benchmark, and the RWM-U settings stay in their own configs."""
+
+from dataclasses import fields
+
+from isaaclab.utils import class_to_dict
+from isaaclab_rl.rsl_rl import RslRlPpoAlgorithmCfg
+
+from oamt.tasks.anymal_d.bench import BenchMixedPPORunnerCfg
+from oamt.tasks.anymal_d.rwm import (
+    AnymalDFlatWorldModelRunnerCfg,
+    BenchMixedRwmImaginationEnvCfg,
+    BenchMixedRwmImaginationRunnerCfg,
+    BenchMixedRwmRunnerCfg,
+    BenchMixedRwmUImaginationRunnerCfg,
+    BenchMixedRwmURunnerCfg,
+)
+
+
+def test_mixed_rwm_trains_like_the_ppo_benchmark() -> None:
+    ppo = BenchMixedPPORunnerCfg()
+    for cfg in (BenchMixedRwmRunnerCfg(), BenchMixedRwmUImaginationRunnerCfg()):
+        assert class_to_dict(cfg.actor) == class_to_dict(ppo.actor)
+        assert class_to_dict(cfg.critic) == class_to_dict(ppo.critic)
+        assert (cfg.max_iterations, cfg.num_steps_per_env) == (
+            ppo.max_iterations,
+            ppo.num_steps_per_env,
+        )
+        for f in fields(RslRlPpoAlgorithmCfg):
+            if f.name != "class_name":
+                assert getattr(cfg.algorithm, f.name) == getattr(ppo.algorithm, f.name), f.name
+
+
+def test_rwm_u_settings_stay_in_their_configs() -> None:
+    # the runners share one algorithm default; building RWM-U first must not leak into the others
+    rwm_u, rwm_u_imagined = BenchMixedRwmURunnerCfg(), BenchMixedRwmUImaginationRunnerCfg()
+    for cfg in (rwm_u, rwm_u_imagined):
+        assert cfg.algorithm.world_model_cfg.model.ensemble_size == 5
+    assert rwm_u.algorithm.uncertainty_penalty_weight == 0.0
+    assert rwm_u_imagined.algorithm.uncertainty_penalty_weight < 0.0
+    assert rwm_u.algorithm.num_imagined_envs == 0 < rwm_u_imagined.algorithm.num_imagined_envs
+    for cfg in (
+        BenchMixedRwmRunnerCfg(),
+        BenchMixedRwmImaginationRunnerCfg(),
+        AnymalDFlatWorldModelRunnerCfg(),
+    ):
+        assert cfg.algorithm.world_model_cfg.model.ensemble_size == 1
+        assert cfg.algorithm.uncertainty_penalty_weight == 0.0
+
+
+def test_mixed_imagination_has_a_real_env_on_every_column() -> None:
+    cfg = BenchMixedRwmImaginationEnvCfg()
+    generator = cfg.scene.terrain.terrain_generator
+    assert generator is not None
+    assert cfg.scene.num_envs == generator.num_cols
+    assert cfg.curriculum.terrain_levels is not None
+    assert cfg.compute_final_obs

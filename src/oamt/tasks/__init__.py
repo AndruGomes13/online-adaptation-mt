@@ -73,6 +73,20 @@ for _module, _variant, _runner in [
         },
     )
 
+# RWM and RWM-U on the Mixed terrain: phase 1 (`-Mixed-Rwm-`), phase 2 (`-Mixed-Rwm-Imagination-`)
+for _variant in ("Rwm", "RwmU"):
+    for _phase in ("", "Imagination"):
+        gym.register(
+            id=f"Oamt-Bench-Mixed-{_variant}{'-' if _phase else ''}{_phase}-AnymalD",
+            entry_point="isaaclab.envs:ManagerBasedRLEnv",
+            disable_env_checker=True,
+            kwargs={
+                "default_agent": "rsl_rl",
+                "env_cfg_entry_point": f"{_RWM}:BenchMixedRwm{_phase}EnvCfg",
+                "rsl_rl_cfg_entry_point": f"{_RWM}:BenchMixed{_variant}{_phase}RunnerCfg",
+            },
+        )
+
 gym.register(
     id="Oamt-Strip-AnymalD",
     entry_point="oamt.strip.crossing_env:StripEnv",
