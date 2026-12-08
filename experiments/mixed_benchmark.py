@@ -35,7 +35,8 @@ TILE_ARGS = ["--num-envs", "800", "--episodes-per-env", "1"]
 # one crossing per env, the material suite's speeds cycled over the envs: 32 crossings each
 STRIP_ARGS = ["--num-envs", "96", "--episodes-per-env", "1"]
 STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"]
-LONG_ARGS = ["--num-envs", "32", "--episodes-per-env", "1"]
+# 32 long crossings left intervals too narrow: a rerun fell outside them on 24% of entries
+LONG_ARGS = ["--num-envs", "64", "--episodes-per-env", "1"]
 
 
 CONDITIONS: dict[str, tuple[str, list[str]]] = {
