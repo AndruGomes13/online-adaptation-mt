@@ -7,6 +7,8 @@ from isaaclab_rl.rsl_rl import RslRlPpoAlgorithmCfg
 
 from oamt.tasks.anymal_d.bench import BenchMixedPPORunnerCfg
 from oamt.tasks.anymal_d.rwm import (
+    MIXED_STATE_STD,
+    STATE_STD,
     AnymalDFlatWorldModelRunnerCfg,
     BenchMixedRwmImaginationEnvCfg,
     BenchMixedRwmImaginationRunnerCfg,
@@ -45,6 +47,9 @@ def test_rwm_u_settings_stay_in_their_configs() -> None:
     ):
         assert cfg.algorithm.world_model_cfg.model.ensemble_size == 1
         assert cfg.algorithm.uncertainty_penalty_weight == 0.0
+    flat, mixed = AnymalDFlatWorldModelRunnerCfg(), BenchMixedRwmRunnerCfg()
+    assert flat.algorithm.world_model_cfg.model.state_std == list(STATE_STD)
+    assert mixed.algorithm.world_model_cfg.model.state_std == list(MIXED_STATE_STD)
 
 
 def test_mixed_imagination_has_a_real_env_on_every_column() -> None:

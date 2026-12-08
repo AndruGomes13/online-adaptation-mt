@@ -209,8 +209,18 @@ class BenchMixedRwmImaginationEnvCfg(BenchMixedRwmEnvCfg):
         self.scene.num_envs = generator.num_cols
 
 
-# Measured on Mixed under the Mixed PPO policy; same layout as STATE_MEAN / STATE_STD.
-MIXED_STATE_MEAN, MIXED_STATE_STD = STATE_MEAN, STATE_STD
+# Mixed: the std of 128k recorded steps of the Mixed PPO policy, rounded per joint type as the flat values are; the
+# terrain widens base tilt ~6x, joint positions 2-5x and efforts ~1.7x. The means stay flat's (offsets < 0.7 std).
+MIXED_STATE_MEAN = STATE_MEAN
+MIXED_STATE_STD = (
+    [0.5, 0.5, 0.15, 0.6, 0.5, 0.35, 0.15, 0.15, 0.15]
+    + [0.4] * 4
+    + [0.75] * 4
+    + [0.7] * 4
+    + [2.0] * 8
+    + [2.5] * 4
+    + [25.0] * 12
+)
 
 
 @configclass
