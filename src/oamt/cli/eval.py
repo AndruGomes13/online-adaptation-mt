@@ -1,14 +1,14 @@
 """Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, episode means.
 
-The default command rolls out any registered task; `sim2sim` runs the same Mixed-terrain protocol under one
-physics backend and compares with the other's results. Strip crossings are `oamt-strip`.
+The default command rolls out any registered task. Envs that report their episodes (strip crossings, the Mixed
+tiles) add their own summary of them. Strip crossings per speed are `oamt-strip`.
 """
 
 import json
 import math
 from collections import defaultdict
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
 import cyclopts
 import torch
@@ -19,7 +19,6 @@ wp.config.enable_backward = False
 import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
-from isaaclab.envs.mdp.commands.velocity_command import UniformVelocityCommand  # noqa: E402
 from isaaclab_rl.rsl_rl import (  # noqa: E402
     RslRlOnPolicyRunnerCfg,
     RslRlVecEnvWrapper,
@@ -31,7 +30,6 @@ from rsl_rl.models import MLPModel  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner  # noqa: E402
-from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains  # noqa: E402
 
 REWARD = "Episode_Reward/"
 app = cyclopts.App(help=__doc__)
@@ -208,193 +206,6 @@ def main(
                 indent=2,
             )
         )
-
-
-SIM2SIM_TASK = "Oamt-Bench-Mixed-AnymalD"
-# (vx [m/s], vy [m/s], yaw rate [rad/s]); at <= 0.6 m/s for the duration a robot stays on its 8 m tile
-SIM2SIM_COMMANDS = ((0.6, 0.0, 0.0), (-0.6, 0.0, 0.0), (0.0, 0.5, 0.0), (0.0, 0.0, 1.0))
-SIM2SIM_DURATION_S = 5.0
-# One coefficient per body and "max" combine on PhysX: PhysX otherwise multiplies the robot's 0.6 and the
-# ground's 1.0 while MuJoCo takes the larger of the two, a hidden 0.6 vs 1.0 difference.
-SIM2SIM_FRICTION = 0.6
-
-
-@app.command
-def sim2sim(
-    checkpoint: Path,
-    out: Path,
-    *,
-    physics: Literal["ovphysx", "newton_mjwarp"] = "ovphysx",
-    task: str = SIM2SIM_TASK,
-    terrain_seed: int = 0,
-    seed: int = 42,
-    device: str = "cuda:0",
-) -> None:
-    """Run `checkpoint` on every tile of the Mixed terrain with fixed commands under `physics`.
-
-    One robot per (tile, command), everything random off, fixed terrain seed. Writes `<out>/<physics>.json` and
-    prints the comparison against every other backend's file in `out`, per terrain type and stiffness level.
-    """
-    env_cfg, agent_cfg = resolve_task_config(
-        task, "rsl_rl_cfg_entry_point", overrides=[f"physics={physics}"]
-    )
-    agent_cfg = cast(
-        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
-    )
-    gen = env_cfg.scene.terrain.terrain_generator
-    gen.seed = terrain_seed
-    num_tiles = gen.num_rows * gen.num_cols
-    env_cfg.scene.num_envs = num_tiles * len(SIM2SIM_COMMANDS)
-    env_cfg.seed = seed
-    env_cfg.sim.device = device
-    agent_cfg.device = device  # the runner is built on this; keep it with the env
-    env_cfg.episode_length_s = SIM2SIM_DURATION_S + 1.0
-    # the generator keeps its curriculum layout; only the level moves stop
-    env_cfg.curriculum.terrain_levels = None
-    env_cfg.observations.policy.enable_corruption = False
-    material = env_cfg.scene.terrain.physics_material  # shared with the compliant tiles
-    material.static_friction = material.dynamic_friction = SIM2SIM_FRICTION
-    material.friction_combine_mode = "max"
-    env_cfg.sim.physics_material = material
-    events = env_cfg.events
-    events.physics_material.params["static_friction_range"] = (SIM2SIM_FRICTION, SIM2SIM_FRICTION)
-    events.physics_material.params["dynamic_friction_range"] = (SIM2SIM_FRICTION, SIM2SIM_FRICTION)
-    events.add_base_mass = events.base_com = events.base_external_force_torque = (
-        events.push_robot
-    ) = None
-    events.reset_base.params["pose_range"] = {}
-    events.reset_base.params["velocity_range"] = {}
-    events.reset_robot_joints.params["position_range"] = (1.0, 1.0)
-    command = env_cfg.commands.base_velocity
-    command.resampling_time_range = (1.0e6, 1.0e6)
-    command.heading_command = False
-    command.rel_standing_envs = command.rel_heading_envs = 0.0
-    for name in list(vars(env_cfg.rewards)):
-        setattr(env_cfg.rewards, name, None)
-
-    with launch_simulation(env_cfg, {"device": device}):
-        env = RslRlVecEnvWrapper(
-            cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)),
-            clip_actions=agent_cfg.clip_actions,
-        )
-        base = cast(ManagerBasedRLEnv, env.unwrapped)
-        terrain = cast(MixedTerrainImporter, base.scene.terrain)
-        robot = base.scene["robot"]
-        runner = create_rsl_rl_runner(env, agent_cfg)
-        runner.load(str(checkpoint), map_location=device)
-        policy = runner.get_inference_policy(device)
-
-        tile = torch.arange(base.num_envs, device=base.device) // len(SIM2SIM_COMMANDS)
-        rows, cols = tile // gen.num_cols, tile % gen.num_cols
-        assert terrain.terrain_origins is not None
-        terrain.terrain_levels[:], terrain.terrain_types[:] = rows, cols
-        terrain.env_origins[:] = terrain.terrain_origins[rows, cols]
-        commands = torch.tensor(SIM2SIM_COMMANDS, device=base.device).repeat(num_tiles, 1)
-        base.reset(seed=seed)
-        command_term = cast(UniformVelocityCommand, base.command_manager.get_term("base_velocity"))
-        command_term.vel_command_b[:] = commands
-        base.obs_buf = base.observation_manager.compute()  # the reset observed the random commands
-        obs = env.get_observations()
-        alive = torch.ones(base.num_envs, dtype=torch.bool, device=base.device)
-        fall_time = torch.full((base.num_envs,), math.nan, device=base.device)
-        lin_err = torch.zeros(base.num_envs, device=base.device)
-        yaw_err = torch.zeros(base.num_envs, device=base.device)
-        steps = torch.zeros(base.num_envs, device=base.device)
-        with torch.inference_mode():
-            for step in range(1, round(SIM2SIM_DURATION_S / base.step_dt) + 1):
-                obs, _, dones, extras = env.step(policy(obs))
-                terminated = dones.bool() & ~extras["time_outs"]
-                fall_time[alive & terminated] = step * base.step_dt
-                alive &= ~terminated
-                data = robot.data
-                lin_err += alive * (data.root_lin_vel_b.torch[:, :2] - commands[:, :2]).norm(dim=1)
-                yaw_err += alive * (data.root_ang_vel_b.torch[:, 2] - commands[:, 2]).abs()
-                steps += alive
-        compliant = {(r, c): k for r, c, k in terrain.compliant_tiles}
-        env.close()
-
-    names = column_sub_terrains(gen)
-    records = [
-        {
-            "row": r,
-            "col": c,
-            "terrain": names[c],
-            "stiffness": compliant.get((r, c)),
-            "command": list(SIM2SIM_COMMANDS[n % len(SIM2SIM_COMMANDS)]),
-            "fell": not math.isnan(t),
-            "fall_time_s": None if math.isnan(t) else t,
-            "lin_vel_err": e / max(s, 1.0),
-            "yaw_rate_err": y / max(s, 1.0),
-        }
-        for n, (r, c, t, e, y, s) in enumerate(
-            zip(
-                rows.tolist(), cols.tolist(), fall_time.tolist(), lin_err.tolist(), yaw_err.tolist(),
-                steps.tolist(), strict=True,
-            )
-        )
-    ]  # fmt: skip
-    result: dict[str, object] = {
-        "physics": physics,
-        "checkpoint": str(checkpoint.resolve()),
-        "protocol": {
-            "task": task,
-            "commands": SIM2SIM_COMMANDS,
-            "duration_s": SIM2SIM_DURATION_S,
-            "friction": SIM2SIM_FRICTION,
-            "terrain_seed": terrain_seed,
-            "seed": seed,
-        },
-        "records": records,
-    }
-    out.mkdir(parents=True, exist_ok=True)
-    (out / f"{physics}.json").write_text(json.dumps(result, indent=1))
-    saved = json.loads((out / f"{physics}.json").read_text())  # tuples became lists
-    for other in sorted(out.glob("*.json")):
-        if other.name == f"{physics}.json":
-            continue
-        theirs = json.loads(other.read_text())
-        if (theirs.get("checkpoint"), theirs.get("protocol")) != (
-            saved["checkpoint"],
-            saved["protocol"],
-        ):
-            print(f"skipping {other.name}: different checkpoint or protocol")  # noqa: T201  # CLI report
-            continue
-        _print_sim2sim(theirs, saved)
-
-
-def _sim2sim_group(record: dict[str, object]) -> str:
-    k = record["stiffness"]
-    if k is None:
-        return str(record["terrain"])
-    return f"compliant k={k:.0e}" if cast(float, k) > 0 else "compliant rigid"
-
-
-def _print_sim2sim(a: dict[str, object], b: dict[str, object]) -> None:
-    """Fall rate and mean tracking errors (over robots that did not fall) per group, `a` / `b`."""
-    groups: dict[str, tuple[list[dict[str, object]], list[dict[str, object]]]] = defaultdict(
-        lambda: ([], [])
-    )
-    for side, result in enumerate((a, b)):
-        for r in cast(list[dict[str, object]], result["records"]):
-            groups[_sim2sim_group(r)][side].append(r)
-            groups["all"][side].append(r)
-
-    def stats(records: list[dict[str, object]]) -> tuple[float, float, float]:
-        upright = [r for r in records if not r["fell"]]
-        lin = sum(cast(float, r["lin_vel_err"]) for r in upright) / max(len(upright), 1)
-        yaw = sum(cast(float, r["yaw_rate_err"]) for r in upright) / max(len(upright), 1)
-        return 1.0 - len(upright) / len(records), lin, yaw
-
-    lines = [
-        f"{a['physics']}/{b['physics']}; tracking errors over robots that did not fall",
-        f"{'group':>24} {'n':>4}   {'fell':>11}   {'lin err m/s':>11}   {'yaw err rad/s':>13}",
-    ]
-    for name, (p, q) in sorted(groups.items(), key=lambda item: (item[0] == "all", item[0])):
-        if not p or not q:
-            continue
-        cells = [f"{x:5.2f}/{y:<5.2f}" for x, y in zip(stats(p), stats(q), strict=True)]
-        lines.append(f"{name:>24} {len(p):>4}   {cells[0]:>11}   {cells[1]:>11}   {cells[2]:>13}")
-    print("\n".join(lines))  # noqa: T201  # CLI report
 
 
 if __name__ == "__main__":
