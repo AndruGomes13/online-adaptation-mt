@@ -72,7 +72,8 @@ class CourseEnv(ManagerBasedRLEnv):
 
     def step(self, action: torch.Tensor) -> VecEnvStepReturn:
         self.extras["episodes"] = []  # filled by this step's resets
-        self._max_x = torch.maximum(self._max_x, self._x())
+        # in place: a new tensor made under `oamt-eval`'s inference mode could not be reset outside it
+        torch.maximum(self._max_x, self._x(), out=self._max_x)
         return super().step(action)
 
     def _reset_idx(self, env_ids: torch.Tensor | slice) -> None:

@@ -38,12 +38,14 @@ def test_a_robot_past_the_finish_is_done_and_one_standing_still_times_out_blocke
             root_pose=pose, env_ids=torch.tensor([0], device=env.device)
         )
         records = []
-        for _ in range(int(env.max_episode_length)):
-            env.step(actions)
-            records += env.extras["episodes"]
+        with torch.inference_mode():  # as `oamt-eval` rolls out
+            for _ in range(int(env.max_episode_length)):
+                env.step(actions)
+                records += env.extras["episodes"]
         first = {cast(int, r["env"]): r for r in reversed(records)}
         assert first[0]["outcome"] == "done" and first[0]["pits_cleared"] == 2
         assert first[0]["progress_m"] == pytest.approx(course.length)
         assert first[1]["outcome"] == "time_out" and first[1]["blocked_by"] == "foam"
         assert first[1]["progress_m"] == 0.0
+        env.reset()  # `oamt-eval` resets between policies, outside inference mode
         env.close()
