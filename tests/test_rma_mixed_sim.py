@@ -44,7 +44,7 @@ def test_mixed_rma_scans_see_compliant_tops() -> None:
         factors, scan, history = (
             cast(torch.Tensor, obs[group]) for group in ("env_factors", "height_scan", "history")
         )
-        patch = factors[:, 12:]
+        patch = factors[:, 2 * 4 + 4 :]  # after 2 ground values x 4 feet and 4 body values
         assert patch.shape[-1] == 15 and scan.shape[-1] == 187
         for heights in (patch, scan):
             # scan = sensor_z - hit_z - 0.5: a ray through to the plane 2 m below clips to +1

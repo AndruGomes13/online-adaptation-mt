@@ -114,7 +114,7 @@ class BenchCompliantRmaAdaptEnvCfg(BenchCompliantRmaEnvCfg):
 
 @configclass
 class BenchMixedRmaEnvCfg(BenchMixedEnvCfg):
-    """Phase 1 on the Mixed terrain: env factors plus a 15-point patch under the body; critic also the 187-point scan."""
+    """Phase 1 on the Mixed terrain: the env factors add a 15-point height patch; the critic adds the 187-point scan."""
 
     observations: ObservationsCfgRmaMixed = ObservationsCfgRmaMixed()
 
