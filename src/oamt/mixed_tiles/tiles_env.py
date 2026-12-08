@@ -8,7 +8,7 @@ from typing import cast
 
 import torch
 from isaaclab.envs import ManagerBasedRLEnv
-from isaaclab.envs.common import VecEnvObs, VecEnvStepReturn
+from isaaclab.envs.common import VecEnvStepReturn
 
 from oamt.mixed_tiles.env import COMMANDS, MixedTilesEnvCfg
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains
@@ -23,9 +23,8 @@ def _tile_group(terrain: str, stiffness: float | None) -> str:
 class TilesEnv(ManagerBasedRLEnv):
     """Env i walks `COMMANDS[i % len(COMMANDS)]` on tile (i // len(COMMANDS)) % num_tiles, in row-major order.
 
-    Each robot's first episode after a reset of the env comes out as a record in `extras["episodes"]`, and as
-    the fall rate and tracking errors of its tile group in `extras["log"]["Tiles/..."]` (`episode_log`). Later
-    episodes of a robot that fell are not reported: they start mid-run and could only end in another fall.
+    A step's finished episodes come out as `extras["episodes"]` (one record per episode, with its env index) and as
+    their fall rate and tracking errors per tile group in `extras["log"]["Tiles/..."]` (`episode_log`).
     """
 
     cfg: MixedTilesEnvCfg
@@ -57,18 +56,6 @@ class TilesEnv(ManagerBasedRLEnv):
         self._lin_err = torch.zeros(self.num_envs, device=self.device)
         self._yaw_err = torch.zeros(self.num_envs, device=self.device)
         self._steps = torch.zeros(self.num_envs, device=self.device)
-        self._reported = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
-
-    def reset(
-        self,
-        env_ids: torch.Tensor | slice | None = slice(None),
-        *,
-        seed: int | None = None,
-        options: dict[str, object] | None = None,
-    ) -> tuple[VecEnvObs, dict[str, object]]:
-        out = super().reset(env_ids, seed=seed, options=options)
-        self._reported[slice(None) if env_ids is None else env_ids] = False
-        return out
 
     def step(self, action: torch.Tensor) -> VecEnvStepReturn:
         self.extras["episodes"] = []  # filled by this step's resets
@@ -84,8 +71,7 @@ class TilesEnv(ManagerBasedRLEnv):
 
     def _reset_idx(self, env_ids: torch.Tensor | slice) -> None:
         ids = torch.arange(self.num_envs, device=self.device)[env_ids]
-        ended = ids[(self.episode_length_buf[ids] > 0) & ~self._reported[ids]]
-        self._reported[ended] = True
+        ended = ids[self.episode_length_buf[ids] > 0]  # the first reset ends no episode
         lengths = (self.episode_length_buf[ended] * self.step_dt).tolist()
         steps = self._steps[ended].clamp(min=1.0)
         lin, yaw = (self._lin_err[ended] / steps).tolist(), (self._yaw_err[ended] / steps).tolist()
