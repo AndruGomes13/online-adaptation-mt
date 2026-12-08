@@ -78,6 +78,8 @@ STATE_STD = (
 
 RWM_OBS_GROUPS = {
     "actor": ["policy"],
+    # TODO: on Mixed, RMA phase 1's privileged critic groups (`env_factors`, `height_scan`), as for the Mixed PPO.
+    # Phase 1 only: imagination feeds the critic the world model's predictions, which hold no terrain.
     "critic": ["policy"],
     "state": ["state"],
     "goal": ["goal"],

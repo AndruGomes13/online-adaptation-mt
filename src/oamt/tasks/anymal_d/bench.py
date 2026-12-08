@@ -141,4 +141,6 @@ class BenchRoughPPORunnerCfg(BenchPPORunnerCfg):
 
 @configclass
 class BenchMixedPPORunnerCfg(BenchPPORunnerCfg):
+    # TODO: give the critic RMA phase 1's privileged groups (`env_factors`, `height_scan`; the env must build them, as
+    # BenchMixedRmaEnvCfg does), so that PPO vs RMA compares the actors and not the critics.
     experiment_name = "anymal_d_bench_mixed"
