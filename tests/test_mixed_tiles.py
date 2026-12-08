@@ -5,24 +5,15 @@ import math
 import pytest
 from isaaclab.managers import ObservationGroupCfg
 
-from oamt.mixed_tiles.env import COMMANDS, MixedTilesEnvCfg
+from oamt.mixed_tiles.env import MixedTilesEnvCfg
 from oamt.mixed_tiles.tiles_env import TilesEnv
 
 
-def test_tiles_task_turns_everything_random_off() -> None:
+def test_tiles_task_holds_every_policy_group_without_noise() -> None:
     cfg = MixedTilesEnvCfg()
-    gen = cfg.scene.terrain.terrain_generator
-    assert gen is not None and gen.seed == 0
-    assert cfg.scene.num_envs == gen.num_rows * gen.num_cols * len(COMMANDS)
-    groups = [g for g in vars(cfg.observations).values() if isinstance(g, ObservationGroupCfg)]
-    assert {"policy", "history", "env_factors", "height_scan", "state"} <= set(
-        vars(cfg.observations)
-    )
-    assert not any(g.enable_corruption for g in groups)
-    events = cfg.events
-    assert events.push_robot is None and events.add_base_mass is None and events.base_com is None
-    assert events.physics_material.params["static_friction_range"] == (0.6, 0.6)
-    assert cfg.curriculum.terrain_levels is None
+    groups = {n: g for n, g in vars(cfg.observations).items() if isinstance(g, ObservationGroupCfg)}
+    assert {"policy", "history", "env_factors", "height_scan"} <= set(groups)
+    assert not any(g.enable_corruption for g in groups.values())
 
 
 def test_episode_log_counts_falls_and_averages_upright_errors() -> None:

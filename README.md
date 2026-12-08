@@ -47,7 +47,7 @@ uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-AnymalD --num_envs 4096 --ch
 # 3D-RFT sand on PhysX: calibrate against Newton MPM sand (record on Newton, fit the replay)
 uv run oamt-calibrate record logs/sand/newton_mu0.6.json --friction 0.6
 uv run oamt-calibrate fit assets/sand/newton_g1_mu0.6.json
-# Mixed tiles: one robot per (tile, fixed command), randomization off; fall rate and tracking error per terrain type and stiffness (Tiles/*). Any benchmark policy; under each backend it is the sim-to-sim check
+# Mixed tiles: fall rate and tracking error per terrain type and stiffness; under each backend, the sim-to-sim check
 uv run oamt-eval Oamt-Bench-Mixed-Tiles-AnymalD ppo=<run>/model_1499.pt --num-envs 800 --episodes-per-env 1 --physics ovphysx --output logs/tiles/ovphysx.json
 uv run oamt-eval Oamt-Bench-Mixed-Tiles-AnymalD ppo=<run>/model_1499.pt --num-envs 800 --episodes-per-env 1 --physics newton_mjwarp --output logs/tiles/newton.json
 ```

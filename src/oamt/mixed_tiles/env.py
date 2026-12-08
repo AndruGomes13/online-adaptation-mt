@@ -1,10 +1,4 @@
-"""The Mixed per-tile protocol as a task config: one robot per (tile, command), everything random off.
-
-Each robot walks one of `COMMANDS` for `DURATION_S` with randomization and observation noise off, at a fixed terrain
-seed and friction; `oamt.mixed_tiles.tiles_env.TilesEnv` places the robots and reports one record per episode. The
-env is the RMA phase-2 Mixed env, so it holds every benchmark policy's observation groups, and the same task under
-`physics=ovphysx` and `physics=newton_mjwarp` is the sim-to-sim check.
-"""
+"""The Mixed per-tile task config: one robot per (tile, command) for `DURATION_S`, everything random off."""
 
 from __future__ import annotations
 
@@ -41,8 +35,6 @@ class FixedVelocityCommand(UniformVelocityCommand):
 
     def _resample_command(self, env_ids: Sequence[int]) -> None:
         self.vel_command_b[env_ids] = self.commands[env_ids]
-        self.is_heading_env[env_ids] = False
-        self.is_standing_env[env_ids] = False
 
 
 @configclass
@@ -52,6 +44,8 @@ class FixedVelocityCommandCfg(UniformVelocityCommandCfg):
 
 @configclass
 class MixedTilesEnvCfg(BenchMixedRmaAdaptEnvCfg):
+    """The RMA phase-2 Mixed env, which holds every benchmark policy's observation groups."""
+
     def __post_init__(self) -> None:
         super().__post_init__()
         gen = self.scene.terrain.terrain_generator

@@ -75,7 +75,6 @@ for _module, _variant, _runner in [
         },
     )
 
-# every benchmark policy on every Mixed tile under fixed commands; also the sim-to-sim check under each backend
 gym.register(
     id="Oamt-Bench-Mixed-Tiles-AnymalD",
     entry_point="oamt.mixed_tiles.tiles_env:TilesEnv",
