@@ -33,7 +33,7 @@ def test_envs_spread_evenly_over_levels() -> None:
 def test_tile_index_clamps_to_the_grid() -> None:
     # a 4x4 grid of 16 m tiles spans [-32, 32]
     pos = torch.tensor([[-24.0, 24.0, 0.0], [-1000.0, 1000.0, 0.0], [0.0, 0.0, 0.0]])
-    rows, cols = layout.tile_index(pos, 4, 4, 16.0)
+    rows, cols = layout.tile_index(pos, 4, 4, (16.0, 16.0))
     assert rows.tolist() == [0, 0, 2]
     assert cols.tolist() == [3, 3, 2]
 
@@ -68,3 +68,15 @@ def test_compliant_columns_are_sunken_in_the_generated_mesh() -> None:
             assert z == pytest.approx(-SunkenFlatTerrainCfg().depth, abs=1e-6)
         else:
             assert z > -0.5
+
+
+def test_generator_tiles_round_trip_through_tile_index() -> None:
+    gen = TerrainGenerator(replace(ROUGH_TERRAINS_CFG, seed=0, curriculum=True), device="cpu")
+    n_rows, n_cols, size = gen.cfg.num_rows, gen.cfg.num_cols, gen.cfg.size
+    origins = torch.as_tensor(gen.terrain_origins, dtype=torch.float)
+    rows, cols = layout.tile_index(origins, n_rows, n_cols, size)
+    assert rows.tolist() == [[i] * n_cols for i in range(n_rows)]
+    assert cols.tolist() == [list(range(n_cols))] * n_rows
+    # off the grid (on the border) clamps to the edge tile
+    far = torch.tensor([[1.0e3, -1.0e3, 0.0]])
+    assert [t.item() for t in layout.tile_index(far, n_rows, n_cols, size)] == [n_rows - 1, 0]
