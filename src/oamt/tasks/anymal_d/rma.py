@@ -10,6 +10,7 @@ from isaaclab.sensors import MultiMeshRayCasterCfg, patterns
 from isaaclab.utils import configclass, replace
 from isaaclab_rl.rsl_rl import RslRlDistillationRunnerCfg, RslRlMLPModelCfg
 from isaaclab_tasks.core.velocity import mdp
+from isaaclab_tasks.core.velocity.velocity_env_cfg import ObservationsCfg
 
 from oamt.rma.cfg import RslRlRmaActorCfg, RslRlRmaAdaptationAlgorithmCfg, RslRlRmaStudentCfg
 from oamt.tasks import mdp as oamt_mdp
@@ -72,13 +73,13 @@ class ObservationsCfgRmaMixed(ObservationsCfgRma):
     height_scan: HeightScanCfg = HeightScanCfg()
 
 
-def _add_history(cfg: "BenchCompliantRmaEnvCfg | BenchMixedRmaEnvCfg") -> None:
-    """`history`: the last policy observations without the command, oldest first."""
-    history = replace(cfg.observations.policy)
+def add_history(observations: ObservationsCfg) -> None:
+    """`history`: the last policy observations without the command, oldest first; RMA phase 2 acts on it."""
+    history = replace(observations.policy)
     history.velocity_commands = None
     history.history_length = HISTORY_LENGTH
     history.flatten_history_dim = False  # (num_envs, time, features) for the 1-D CNN
-    cfg.observations.history = history
+    setattr(observations, "history", history)  # noqa: B010  # not every observations cfg declares it
 
 
 def _ground_scanner(size: list[float], resolution: float) -> MultiMeshRayCasterCfg:
@@ -109,7 +110,7 @@ class BenchCompliantRmaAdaptEnvCfg(BenchCompliantRmaEnvCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        _add_history(self)
+        add_history(self.observations)
 
 
 @configclass
@@ -132,7 +133,7 @@ class BenchMixedRmaAdaptEnvCfg(BenchMixedRmaEnvCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        _add_history(self)
+        add_history(self.observations)
 
 
 RMA_OBS_GROUPS = {

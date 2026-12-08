@@ -1,7 +1,8 @@
 """Headless evaluation of locomotion policies: return, falls, episode length, tracking errors, episode means.
 
 The default command rolls out any registered task. Envs that report their episodes (strip crossings, the Mixed
-tiles) add their own summary of them. Strip crossings per speed are `oamt-strip`.
+tiles) add their own summary of them. `export` writes a policy as TorchScript, for policies the eval task's runner
+cannot build (RMA). Strip crossings per speed are `oamt-strip`.
 """
 
 import json
@@ -27,6 +28,7 @@ from isaaclab_rl.rsl_rl import (  # noqa: E402
 )
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 from rsl_rl.models import MLPModel  # noqa: E402
+from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner  # noqa: E402
@@ -66,7 +68,9 @@ class EpisodeMeans:
 
 
 @torch.inference_mode()
-def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[str, object]:
+def rollout(
+    env: RslRlVecEnvWrapper, policy: "MLPModel | ExportedPolicy", num_steps: int
+) -> dict[str, object]:
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
     num_envs = base.num_envs
@@ -126,6 +130,38 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, num_steps: int) -> dict[s
     }
 
 
+class ExportedPolicy:
+    """A TorchScript policy (`oamt-eval export`), fed the observation groups its inputs name; "obs" is `policy`."""
+
+    def __init__(self, module: torch.jit.ScriptModule) -> None:
+        self.module = module.eval()
+        names: list[str] = getattr(module, "input_names", ["obs"])
+        self.groups = ["policy" if name == "obs" else name for name in names]
+
+    def __call__(self, obs: TensorDict) -> torch.Tensor:
+        return self.module(*(obs[group] for group in self.groups))
+
+    def reset(self, dones: torch.Tensor | None = None) -> None:
+        pass
+
+
+def load_policy(
+    env: RslRlVecEnvWrapper, agent_cfg: RslRlOnPolicyRunnerCfg, path: str, device: str
+) -> "MLPModel | ExportedPolicy":
+    """A TorchScript export as it is, any other checkpoint through the eval task's runner."""
+    try:
+        policy = ExportedPolicy(torch.jit.load(path, map_location=device))
+    except RuntimeError:  # not TorchScript: a training checkpoint
+        runner = create_rsl_rl_runner(env, agent_cfg)
+        runner.load(path, map_location=device)
+        return runner.get_inference_policy(device)
+    if missing := set(policy.groups) - set(env.get_observations().keys()):
+        raise ValueError(
+            f"{path} reads the observation groups {sorted(missing)}, which the env lacks."
+        )
+    return policy
+
+
 @app.default
 def main(
     task: str,
@@ -143,7 +179,8 @@ def main(
 
     Args:
         task: Gym task id whose environment (terrain, rewards, randomization) is used.
-        policies: `label=path/to/model_N.pt`, one per policy.
+        policies: `label=path`, one per policy: a training checkpoint (`model_N.pt`), loaded through the task's
+            runner, or a TorchScript export (`oamt-eval export`) for policies that runner cannot build (RMA).
         num_envs: Parallel environments.
         episodes_per_env: Full-length episodes worth of steps per environment.
         seed: Environment and torch seed.
@@ -176,13 +213,12 @@ def main(
         results: dict[str, dict[str, object]] = {}
         for entry in policies:
             label, path = entry.split("=", 1)
-            runner = create_rsl_rl_runner(env, agent_cfg)
-            runner.load(path, map_location=device)
+            policy = load_policy(env, agent_cfg, path, device)
             torch.manual_seed(seed)
             env.reset()
             results[label] = {
                 "checkpoint": str(Path(path).resolve()),
-                **rollout(env, runner.get_inference_policy(device), num_steps),
+                **rollout(env, policy, num_steps),
             }
         env.close()
 
@@ -206,6 +242,50 @@ def main(
                 indent=2,
             )
         )
+
+
+@app.command
+def export(
+    task: str,
+    checkpoint: Path,
+    *,
+    physics: str | None = None,
+    device: str = "cuda:0",
+    overrides: tuple[str, ...] = (),
+) -> None:
+    """Export `checkpoint`'s policy as TorchScript, `<run>/exported/<checkpoint name>`, through `task`'s runner.
+
+    The export takes only the observation groups the policy acts on, so it runs in envs whose runner could not
+    build it: RMA phase 2 needs `policy` and `history`, while its runner also builds the phase-1 encoder on
+    `env_factors`, which strip grounds do not define.
+
+    Args:
+        task: The checkpoint's training task, whose runner loads it.
+        checkpoint: Training checkpoint (`model_N.pt`).
+        physics: Backend preset name; the task's own by default.
+        device: Simulation device.
+        overrides: Extra `key=value` config overrides; repeat the flag.
+    """
+    env_cfg, agent_cfg = resolve_task_config(
+        task,
+        "rsl_rl_cfg_entry_point",
+        overrides=[*([f"physics={physics}"] if physics is not None else []), *overrides],
+    )
+    check_overrides(env_cfg, agent_cfg, overrides)
+    agent_cfg = cast(
+        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
+    )
+    env_cfg.scene.num_envs = 1
+    env_cfg.sim.device = device
+    agent_cfg.device = device
+    out = checkpoint.parent / "exported" / checkpoint.name
+    with launch_simulation(env_cfg, {"device": device}):
+        env = RslRlVecEnvWrapper(cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)))
+        runner = create_rsl_rl_runner(env, agent_cfg)
+        runner.load(str(checkpoint), map_location=device)
+        runner.export_policy_to_jit(str(out.parent), out.name)
+        env.close()
+    print(out)  # noqa: T201  # CLI report
 
 
 if __name__ == "__main__":
