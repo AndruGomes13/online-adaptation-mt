@@ -28,8 +28,8 @@ def tile_levels(num_levels: int, num_rows: int, num_cols: int, seed: int) -> np.
     return level_ids.reshape(num_rows, num_cols)
 
 
-def grid_min(num_rows: int, num_cols: int, tile_size: float) -> tuple[float, float]:
-    return -0.5 * num_rows * tile_size, -0.5 * num_cols * tile_size
+def grid_min(num_rows: int, num_cols: int, tile_size: tuple[float, float]) -> tuple[float, float]:
+    return -0.5 * num_rows * tile_size[0], -0.5 * num_cols * tile_size[1]
 
 
 def tile_index(
@@ -37,7 +37,7 @@ def tile_index(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """(rows, cols) of the tile below world positions (..., 2|3); border positions map to the nearest tile."""
     size_x, size_y = tile_size
-    x_min, y_min = -0.5 * num_rows * size_x, -0.5 * num_cols * size_y
+    x_min, y_min = grid_min(num_rows, num_cols, tile_size)
     rows = ((positions_w[..., 0] - x_min) / size_x).floor().long().clamp(0, num_rows - 1)
     cols = ((positions_w[..., 1] - y_min) / size_y).floor().long().clamp(0, num_cols - 1)
     return rows, cols

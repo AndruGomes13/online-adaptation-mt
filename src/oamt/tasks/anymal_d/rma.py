@@ -1,6 +1,6 @@
 """RMA on the compliant and Mixed grounds: phase 1 (base policy + env-factor encoder), phase 2 (adaptation module).
 
-Upstream: robotic_world_model `config/anymal_d_ground/` (newton-eval, #25).
+Upstream: robotic_world_model `config/anymal_d_ground/` (newton-eval, #25), the compliant ground; Mixed is new here.
 """
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup

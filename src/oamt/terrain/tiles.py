@@ -106,7 +106,7 @@ class TileTerrainImporter(TerrainImporter):
         levels = layout.tile_levels(len(stiffness), cfg.num_rows, cfg.num_cols, cfg.layout_seed)
         self.tile_level = torch.tensor(levels, device=self.device)
         self.tile_stiffness = torch.tensor(stiffness[levels], device=self.device, dtype=torch.float)
-        x_min, y_min = layout.grid_min(cfg.num_rows, cfg.num_cols, cfg.tile_size)
+        x_min, y_min = layout.grid_min(cfg.num_rows, cfg.num_cols, (cfg.tile_size, cfg.tile_size))
         b, size = cfg.border_width, cfg.tile_size
         if len(stiffness) == 1:
             name = tile_prim_name(0, 0, stiffness[0])
