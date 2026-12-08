@@ -84,9 +84,11 @@ class ExportedPolicy:
 
 @torch.inference_mode()
 def rollout(
-    env: RslRlVecEnvWrapper, policy: MLPModel | ExportedPolicy, num_steps: int
+    env: RslRlVecEnvWrapper, policy: MLPModel | ExportedPolicy, episodes_per_env: int
 ) -> dict[str, object]:
+    """Each env's first `episodes_per_env` episodes; an env that finishes early starts more, which do not count."""
     base = cast(ManagerBasedRLEnv, env.unwrapped)
+    num_steps = int(base.max_episode_length) * episodes_per_env  # no episode is longer
     robot = base.scene["robot"]
     num_envs = base.num_envs
     obs = env.get_observations()
@@ -102,6 +104,7 @@ def rollout(
     episodes = EpisodeMeans()
     # one record per finished episode, from envs that report them (strip crossings, Mixed tiles)
     records: list[dict[str, object]] = []
+    finished = torch.zeros(num_envs, dtype=torch.long, device=base.device)
     for _ in range(num_steps):
         command = base.command_manager.get_command("base_velocity")
         lin_err += (
@@ -115,15 +118,19 @@ def rollout(
         done_ids = dones.nonzero(as_tuple=False).squeeze(-1)
         if len(done_ids) == 0:
             continue
-        falls += int((~extras["time_outs"][done_ids]).sum().item())
+        ids = done_ids[finished[done_ids] < episodes_per_env]
+        finished[done_ids] += 1
+        falls += int((~extras["time_outs"][ids]).sum().item())
         for term in terms:
-            ended_by[term] += int(base.termination_manager.get_term(term)[done_ids].sum().item())
-        returns.extend(ep_return[done_ids].tolist())
-        lengths.extend(ep_length[done_ids].tolist())
+            ended_by[term] += int(base.termination_manager.get_term(term)[ids].sum().item())
+        returns.extend(ep_return[ids].tolist())
+        lengths.extend(ep_length[ids].tolist())
         ep_return[done_ids] = 0.0
         ep_length[done_ids] = 0.0
-        episodes.add(extras.get("log", {}), len(done_ids))
-        records.extend(extras.get("episodes", []))
+        if len(ids):  # the log's means also cover this step's uncounted resets
+            episodes.add(extras.get("log", {}), len(ids))
+        counted = set(ids.tolist())
+        records.extend(r for r in extras.get("episodes", []) if r["env"] in counted)
     n = max(len(returns), 1)
     samples = num_steps * num_envs
     returns_t = torch.tensor(returns) if returns else torch.zeros(1)
@@ -202,7 +209,8 @@ def main(
         policies: `label=path`, one per policy: a training checkpoint (`model_N.pt`), loaded through the task's
             runner, or a TorchScript export (`oamt-eval export`) for policies that runner cannot build (RMA).
         num_envs: Parallel environments.
-        episodes_per_env: Full-length episodes worth of steps per environment.
+        episodes_per_env: Episodes each environment contributes, its first; the run lasts as many full-length
+            episodes.
         seed: Environment and torch seed.
         physics: Backend preset name, e.g. `ovphysx` or `newton_mjwarp`; the task's own by default.
         device: Simulation and policy device.
@@ -217,7 +225,6 @@ def main(
             cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)),
             clip_actions=agent_cfg.clip_actions,
         )
-        num_steps = int(env.unwrapped.max_episode_length) * episodes_per_env
         results: dict[str, dict[str, object]] = {}
         for entry in policies:
             label, path = entry.split("=", 1)
@@ -226,7 +233,7 @@ def main(
             env.reset()
             results[label] = {
                 "checkpoint": str(Path(path).resolve()),
-                **rollout(env, policy, num_steps),
+                **rollout(env, policy, episodes_per_env),
             }
         env.close()
 
@@ -246,7 +253,12 @@ def main(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(
             json.dumps(
-                {"task": task, "num_envs": num_envs, "num_steps": num_steps, "results": results},
+                {
+                    "task": task,
+                    "num_envs": num_envs,
+                    "episodes_per_env": episodes_per_env,
+                    "results": results,
+                },
                 indent=2,
             )
         )
