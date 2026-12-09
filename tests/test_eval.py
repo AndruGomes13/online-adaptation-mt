@@ -1,15 +1,19 @@
-"""`oamt-eval`: means of the episode log over finished episodes, exported policies, and the RMA history on the strip."""
+"""`oamt-eval`: means of the episode log over finished episodes, loading policies, and the RMA history on the strip."""
 
 import math
+from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
 import torch
+from isaaclab.utils.io import dump_yaml
+from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
+from rsl_rl.models import RNNModel
 from tensordict import TensorDict
 
-from oamt.cli.eval import EpisodeMeans, ExportedPolicy, _is_torchscript, rollout
+from oamt.cli.eval import EpisodeMeans, ExportedPolicy, _is_torchscript, load_policy, rollout
 from oamt.tasks.anymal_d.rma import HISTORY_LENGTH
 
 
@@ -101,6 +105,8 @@ class _FakeBase:
 
 
 class _FakeEnv:
+    num_actions = 1
+
     def __init__(self, num_envs: int) -> None:
         self.unwrapped = _FakeBase(num_envs)
 
@@ -147,3 +153,28 @@ def test_a_batched_rollout_gives_each_policy_what_it_gets_alone() -> None:
     assert metrics["Metrics/return"] == pytest.approx((6 * 2 + 9 * 2 + 9 * 4) / 8)
     assert metrics["Fake/return"] == pytest.approx(9.0)
     assert alone[1]["num_episodes"] == 12
+
+
+def test_a_checkpoint_gets_the_actor_its_run_trained(tmp_path: Path) -> None:
+    # as Isaac Lab saves a run: tuples tagged, the critic on a group the eval env lacks
+    actor = {"class_name": "RNNModel", "hidden_dims": (8,), "rnn_type": "gru", "rnn_hidden_dim": 4}
+    cfg = {"actor": actor, "obs_groups": {"actor": ["policy"], "critic": ["privileged"]}}
+    dump_yaml(str(tmp_path / "params" / "agent.yaml"), cfg)
+    obs = _FakeEnv(1).get_observations()
+    trained = RNNModel(
+        obs, {"actor": ["policy"]}, "actor", 1, hidden_dims=(8,), rnn_type="gru", rnn_hidden_dim=4
+    )
+    torch.save({"actor_state_dict": trained.state_dict()}, tmp_path / "model_1.pt")
+
+    env = _FakeEnv(6)
+    policy = load_policy(env, RslRlOnPolicyRunnerCfg(), str(tmp_path / "model_1.pt"), "cpu")
+    assert isinstance(policy, RNNModel)
+    assert torch.equal(policy(env.get_observations()), trained.eval()(env.get_observations()))
+    # each policy keeps its memory on its own envs
+    alone = rollout(_FakeEnv(6), [policy], episodes_per_env=2)
+    # and forgets it at each episode's end: episodes of one length (env i % 3) return the same
+    returns: dict[int, set[float]] = defaultdict(set)
+    for record in cast("list[dict[str, float]]", alone[0]["episodes"]):
+        returns[int(record["env"]) % 3].add(round(record["return"], 6))
+    assert all(len(values) == 1 for values in returns.values())
+    assert rollout(_FakeEnv(12), [policy, _Constant(3.0)], episodes_per_env=2)[0] == alone[0]

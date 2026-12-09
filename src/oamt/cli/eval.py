@@ -2,8 +2,8 @@
 
 The default command rolls out any registered task. Envs that report their episodes (strip crossings, the Mixed
 tiles, the course) add their own summary of them, with a 95% bootstrap interval, and are saved with the results.
-`export` writes a policy as TorchScript, for policies the eval task's runner
-cannot build (RMA). Strip crossings per speed are `oamt-strip`.
+`export` writes a policy as TorchScript, for policies whose
+runner cannot be built on the eval envs (RMA). Strip crossings per speed are `oamt-strip`.
 """
 
 import json
@@ -23,6 +23,8 @@ wp.config.enable_backward = False
 import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg  # noqa: E402
+from isaaclab.utils import to_dict  # noqa: E402
+from isaaclab.utils.io import load_yaml  # noqa: E402
 from isaaclab_rl.rsl_rl import (  # noqa: E402
     RslRlOnPolicyRunnerCfg,
     RslRlVecEnvWrapper,
@@ -31,6 +33,7 @@ from isaaclab_rl.rsl_rl import (  # noqa: E402
 )
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 from rsl_rl.models import MLPModel  # noqa: E402
+from rsl_rl.utils import resolve_class, resolve_obs_groups  # noqa: E402
 from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
@@ -118,6 +121,8 @@ def rollout(
             reset_idx(ids[ids // n == k])
             logs[k] = base.extras["log"]
 
+    for policy in policies:
+        policy.reset()  # a recurrent policy forgets earlier rollouts
     obs = env.get_observations()
     ep_return = torch.zeros(num_envs, device=base.device)
     ep_length = torch.zeros(num_envs, device=base.device)
@@ -234,17 +239,40 @@ def _is_torchscript(path: str) -> bool:
 def load_policy(
     env: RslRlVecEnvWrapper, agent_cfg: RslRlOnPolicyRunnerCfg, path: str, device: str
 ) -> Policy:
-    """A TorchScript export as it is, any other checkpoint through the eval task's runner."""
+    """A TorchScript export as it is, or a checkpoint's actor as its run built it.
+
+    The run's `params/agent.yaml` describes the actor; a checkpoint saved without one gets the eval task's.
+    """
     if not _is_torchscript(path):
-        runner = create_rsl_rl_runner(env, agent_cfg)
-        runner.load(path, map_location=device)
-        return runner.get_inference_policy(device)
+        saved = Path(path).parent / "params" / "agent.yaml"
+        cfg = load_yaml(str(saved)) if saved.exists() else to_dict(agent_cfg)
+        obs = env.get_observations()
+        return load_actor(obs, env.num_actions, cfg["actor"], cfg["obs_groups"], path, device)
     policy = ExportedPolicy(torch.jit.load(path, map_location=device))
     if missing := set(policy.groups) - set(env.get_observations().keys()):
         raise ValueError(
             f"{path} reads the observation groups {sorted(missing)}, which the env lacks."
         )
     return policy
+
+
+def load_actor(
+    obs: TensorDict,
+    num_actions: int,
+    actor: dict[str, object],
+    obs_groups: dict[str, list[str]],
+    path: str,
+    device: str,
+) -> MLPModel:
+    """The actor alone, so the eval envs need only the groups it reads (not the critic's or a world model's)."""
+    actor_class, actor_cfg = resolve_class(actor)
+    sets = {name: groups for name, groups in obs_groups.items() if name == "actor"}
+    model = actor_class(
+        obs, resolve_obs_groups(obs, sets, ["actor"]), "actor", num_actions, **actor_cfg
+    )
+    checkpoint = torch.load(path, map_location=device, weights_only=False)
+    model.load_state_dict(checkpoint["actor_state_dict"])
+    return model.to(device).eval()
 
 
 def task_cfgs(
@@ -285,8 +313,9 @@ def main(
 
     Args:
         task: Gym task id whose environment (terrain, rewards, randomization) is used.
-        policies: `label=path`, one per policy: a training checkpoint (`model_N.pt`), loaded through the task's
-            runner, or a TorchScript export (`oamt-eval export`) for policies that runner cannot build (RMA).
+        policies: `label=path`, one per policy: a training checkpoint (`model_N.pt`), whose actor is built as its
+            run's `params/agent.yaml` says (any rsl_rl model, recurrent ones too), or a TorchScript export
+            (`oamt-eval export`) for actors that need groups the eval envs lack (RMA phase 1's env factors).
         num_envs: Parallel environments, per policy; the task's own by default.
         episodes_per_env: Episodes each environment contributes, its first; the run lasts as many full-length
             episodes.
