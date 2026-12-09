@@ -78,8 +78,6 @@ STATE_STD = (
 
 RWM_OBS_GROUPS = {
     "actor": ["policy"],
-    # TODO: on Mixed, RMA phase 1's privileged critic groups (`env_factors`, `height_scan`), as for the Mixed PPO.
-    # Phase 1 only: imagination feeds the critic the world model's predictions, which hold no terrain.
     "critic": ["policy"],
     "state": ["state"],
     "goal": ["goal"],
@@ -212,7 +210,8 @@ class BenchMixedRwmImaginationEnvCfg(BenchMixedRwmEnvCfg):
 
 
 # The std of 128k recorded steps of the Mixed PPO policy, rounded; same layout as STATE_STD. The terrain widens the
-# projected gravity 4-8x, joint positions 2-5x and efforts ~1.7x; the means stay STATE_MEAN's (offsets < 0.7 std).
+# projected gravity 4-8x, joint positions 2-5x, roll and pitch rates ~2x, HAA and HFE velocities 2x and 1.3x and
+# efforts ~1.7x, and narrows the yaw rate (0.5 -> 0.35); the means stay STATE_MEAN's (offsets < 0.7 std).
 MIXED_STATE_STD = (
     [0.5, 0.5, 0.15, 0.6, 0.5, 0.35, 0.15, 0.15, 0.15]
     + [0.4] * 4
@@ -230,6 +229,8 @@ class BenchMixedRwmRunnerCfg(BenchMixedPPORunnerCfg):
 
     experiment_name = "anymal_d_bench_mixed_rwm"
     run_name = "world_model"
+    # TODO: the Mixed PPO's privileged critic groups (see BenchMixedPPORunnerCfg), in phase 1 only: imagination
+    # feeds the critic the world model's predictions, which hold no terrain.
     obs_groups = RWM_OBS_GROUPS
     algorithm: RslRlMbpoPpoAlgorithmCfg = WORLD_MODEL_ALGORITHM
 
