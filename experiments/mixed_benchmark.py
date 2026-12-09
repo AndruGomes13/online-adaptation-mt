@@ -46,6 +46,8 @@ def _policy(spec: str) -> str:
     label, path = spec.split("=", 1)
     checkpoint = Path(path).resolve()
     run = checkpoint.parent
+    # RMA runs name their models and algorithm by class path (`oamt.rma.models:RMAActor`, ...); their runner needs
+    # env_factors, which the eval envs lack, so they are evaluated through a TorchScript export
     if "oamt.rma" not in (run / "params" / "agent.yaml").read_text():
         return f"{label}={checkpoint}"
     exported = run / "exported" / checkpoint.name

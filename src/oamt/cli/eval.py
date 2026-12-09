@@ -132,12 +132,14 @@ def rollout(
         lengths.extend(ep_length[ids].tolist())
         ep_return[done_ids] = 0.0
         ep_length[done_ids] = 0.0
-        # the env's log averages over all of this step's resets, so its means (Episode_Reward/*, Metrics/*) also
-        # take in restarted episodes that ended here; the per-episode records below do not
-        if len(ids):
+        # the env's log averages over all of this step's resets: its means (Episode_Reward/*, Metrics/*) skip the
+        # steps where a restarted episode also ended; the per-episode records below take each counted episode
+        if len(ids) == len(done_ids):
             episodes.add(extras.get("log", {}), len(ids))
         counted = set(ids.tolist())
         records.extend(r for r in extras.get("episodes", []) if r["env"] in counted)
+        if (finished >= episodes_per_env).all():
+            break
     n = max(len(returns), 1)
     returns_t = torch.tensor(returns) if returns else torch.zeros(1)
     episode_log = getattr(base, "episode_log", None)
