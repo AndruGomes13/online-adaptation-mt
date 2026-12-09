@@ -6,10 +6,11 @@ seed) is one method, its seeds pooled.
 
 The tiles run on PhysX (the training simulator) and on Newton (the course's and every strip's but gravel's),
 which separates the simulator change from the new grounds. Each condition is one `oamt-eval` run of every policy,
-in its own process (all policies in one rollout, each on its own envs, but on gravel), saved as `<out>/<condition>.json`; `<out>` defaults to `logs/mixed_benchmark/<hash of
-conditions, policies and seed>`, and a condition whose file exists is skipped, so a crashed run resumes. RMA
-checkpoints are evaluated through an export (`oamt-eval export`), made here. Every value comes with a 95% bootstrap
-interval over the episodes and, for a method with several seeds, over its seeds.
+in its own process, saved as `<out>/<condition>.json`; `<out>` defaults to `logs/mixed_benchmark/<hash of
+conditions, policies and seed>`, and a condition whose file exists is skipped, so a crashed run resumes. The
+policies share one rollout, each on its own envs (`--batch`), except on gravel, whose scene takes superlinearly
+long to build. RMA checkpoints are evaluated through an export (`oamt-eval export`), made here. Every value comes
+with a 95% bootstrap interval over the episodes and, for a method with several seeds, over its seeds.
 """
 
 import hashlib
@@ -39,19 +40,18 @@ STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"
 LONG_ARGS = ["--num-envs", "64", "--episodes-per-env", "1"]
 
 
-# every policy in one rollout, each on its own envs; not gravel, whose scene takes superlinearly long to build
 BATCH = ["--batch"]
-
-
-def _batch(ground: str) -> list[str]:
-    return [] if ground == "gravel" else BATCH
-
-
 CONDITIONS: dict[str, tuple[str, list[str]]] = {
     "tiles_ovphysx": (TILES, [*TILE_ARGS, *BATCH, "--physics", "ovphysx"]),
     "tiles_newton": (TILES, [*TILE_ARGS, *BATCH, "--physics", "newton_mjwarp"]),
-    **{f"strip_{g}": (material_task(g), [*STRIP_ARGS, *_batch(g)]) for g in PITS},
-    **{f"long_{g}": (material_task(g, long=True), [*LONG_ARGS, *_batch(g)]) for g in PITS},
+    **{
+        f"strip_{g}": (material_task(g), [*STRIP_ARGS, *([] if g == "gravel" else BATCH)])
+        for g in PITS
+    },
+    **{
+        f"long_{g}": (material_task(g, long=True), [*LONG_ARGS, *([] if g == "gravel" else BATCH)])
+        for g in PITS
+    },
     "course": ("Oamt-Course-AnymalD", ["--num-envs", "64", "--episodes-per-env", "1", *BATCH]),
 }
 

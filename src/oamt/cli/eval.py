@@ -107,15 +107,17 @@ def rollout(
         raise ValueError(f"{num_envs} envs do not split into {blocks} equal blocks")
     n = num_envs // blocks
     logs: dict[int, dict[str, object]] = {}  # this step's `extras["log"]` per block
-    reset_idx = base._reset_idx  # noqa: SLF001  # Isaac Lab has no per-block log; wrapped below
+    reset_idx = base._reset_idx  # noqa: SLF001  # wrapped until the rollout ends: Isaac Lab logs no blocks
 
     def reset_by_block(env_ids: torch.Tensor | slice) -> None:
-        ids = torch.arange(num_envs, device=base.device)[env_ids]
+        dtype = (
+            env_ids.dtype if isinstance(env_ids, torch.Tensor) else torch.long
+        )  # step() passes int32
+        ids = torch.arange(num_envs, dtype=dtype, device=base.device)[env_ids]
         for k in (ids // n).unique().tolist():
             reset_idx(ids[ids // n == k])
             logs[k] = base.extras["log"]
 
-    base._reset_idx = reset_by_block  # noqa: SLF001  # undone below
     obs = env.get_observations()
     ep_return = torch.zeros(num_envs, device=base.device)
     ep_length = torch.zeros(num_envs, device=base.device)
@@ -132,6 +134,7 @@ def rollout(
     # one record per finished episode, from envs that report them (strip crossings, Mixed tiles, the course)
     records: list[list[dict[str, object]]] = [[] for _ in policies]
     finished = torch.zeros(num_envs, dtype=torch.long, device=base.device)
+    base._reset_idx = reset_by_block  # noqa: SLF001
     try:
         for _ in range(num_steps):
             live = finished < episodes_per_env  # in a counted episode
@@ -174,27 +177,31 @@ def rollout(
             if (finished >= episodes_per_env).all():
                 break
     finally:
-        del base._reset_idx  # noqa: SLF001  # the class's own again
+        del base._reset_idx  # noqa: SLF001
     table = torch.cat(ended) if ended else torch.zeros(0, 3, device=base.device)
     episode_log = getattr(base, "episode_log", None)
+
+    def per_block(per_env: torch.Tensor) -> torch.Tensor:  # the envs are laid out block after block
+        return per_env.view(*per_env.shape[:-1], blocks, n).sum(-1).double().cpu()
+
+    lin_errs, ang_errs, steps = per_block(lin_err), per_block(ang_err), per_block(samples)
+    fall_counts, term_counts = per_block(falls), per_block(ended_by)
     results: list[dict[str, object]] = []
     for k in range(blocks):
-        block = slice(k * n, (k + 1) * n)
         mine = table[(table[:, 0] // n) == k]
         returns, lengths = mine[:, 1].cpu(), mine[:, 2]
         count = max(len(mine), 1)
         reported = bool(records[k]) and episode_log is not None
         means = episodes[k].means() | (episode_log(records[k]) if reported else {})
-        steps = max(samples[block].sum().item(), 1.0)
         results.append(
             {
                 "num_episodes": len(mine),
                 "mean_return": returns.mean().item() if len(mine) else 0.0,
                 "std_return": returns.std().item() if len(mine) > 1 else 0.0,
                 "mean_episode_length_s": lengths.sum().item() / count * base.step_dt,
-                "fall_rate": falls[block].sum().item() / count,
-                "lin_vel_xy_tracking_error_mps": lin_err[block].sum().item() / steps,
-                "ang_vel_z_tracking_error_radps": ang_err[block].sum().item() / steps,
+                "fall_rate": fall_counts[k].item() / count,
+                "lin_vel_xy_tracking_error_mps": lin_errs[k].item() / max(steps[k].item(), 1.0),
+                "ang_vel_z_tracking_error_radps": ang_errs[k].item() / max(steps[k].item(), 1.0),
                 "episode_reward_terms": {
                     key.removeprefix(REWARD): v
                     for key, v in means.items()
@@ -204,7 +211,7 @@ def rollout(
                     key: v for key, v in means.items() if not key.startswith(REWARD)
                 }
                 | {
-                    f"Termination/{term}": ended_by[t, block].sum().item() / count
+                    f"Termination/{term}": term_counts[t, k].item() / count
                     for t, term in enumerate(terms)
                 },
                 "episode_metrics_ci": bootstrap_interval(episode_log, [records[k]])
@@ -274,7 +281,7 @@ def main(
     output: Path | None = None,
     overrides: tuple[str, ...] = (),
 ) -> None:
-    """Evaluate checkpoints in one task, same seed for every policy (or, with `--batch`, for all at once).
+    """Evaluate checkpoints in one task with the same seed: one after the other, or with `--batch` in one rollout.
 
     Args:
         task: Gym task id whose environment (terrain, rewards, randomization) is used.
@@ -305,16 +312,13 @@ def main(
             clip_actions=agent_cfg.clip_actions,
         )
         entries = [entry.split("=", 1) for entry in policies]
-        loaded = [load_policy(env, agent_cfg, path, device) for _, path in entries]
-        runs = [list(range(len(entries)))] if batch else [[i] for i in range(len(entries))]
+        pairs = [(entry, load_policy(env, agent_cfg, entry[1], device)) for entry in entries]
         results: dict[str, dict[str, object]] = {}
-        for run in runs:
+        for group in [pairs] if batch else [[pair] for pair in pairs]:
             torch.manual_seed(seed)
             env.reset()
-            for i, result in zip(
-                run, rollout(env, [loaded[i] for i in run], episodes_per_env), strict=True
-            ):
-                label, path = entries[i]
+            outcomes = rollout(env, [policy for _, policy in group], episodes_per_env)
+            for ((label, path), _), result in zip(group, outcomes, strict=True):
                 results[label] = {"checkpoint": str(Path(path).resolve()), **result}
         env.close()
 

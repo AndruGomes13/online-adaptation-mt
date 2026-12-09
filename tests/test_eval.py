@@ -141,8 +141,8 @@ def test_a_batched_rollout_gives_each_policy_what_it_gets_alone() -> None:
     alone = [rollout(_FakeEnv(6), [p], episodes_per_env=2)[0] for p in policies]
     together = rollout(_FakeEnv(12), policies, episodes_per_env=2)
     assert together == alone
-    # the 2-step envs finish twice before the 4-step ones: the env log skips the steps where a restarted episode
-    # ended (returns 6, 9 and 6 + 12, not the later 9 and 12); the records take every counted episode
+    # steps 2-4 count; steps 6 and 8 mix restarted and counted episodes, so the env log skips them; the records
+    # take every counted episode
     metrics = cast("dict[str, float]", alone[1]["episode_metrics"])
     assert metrics["Metrics/return"] == pytest.approx((6 * 2 + 9 * 2 + 9 * 4) / 8)
     assert metrics["Fake/return"] == pytest.approx(9.0)
