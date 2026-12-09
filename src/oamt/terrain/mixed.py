@@ -92,7 +92,10 @@ class MixedTerrainImporter(TerrainImporter):
             self.tile_stiffness[i, j] = k
 
     def stiffness_at(self, positions_w: torch.Tensor) -> torch.Tensor:
-        """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...)."""
+        """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...).
+
+        Positions on the rigid border read the nearest edge tile.
+        """
         gen = self.cfg.terrain_generator
         assert gen is not None
         return tile_value(self.tile_stiffness, positions_w, gen.size)

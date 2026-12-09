@@ -187,7 +187,7 @@ def main(
     task: str,
     policies: list[str],
     *,
-    num_envs: int = 1024,
+    num_envs: int | None = None,
     episodes_per_env: int = 2,
     seed: int = 42,
     physics: str | None = None,
@@ -201,7 +201,7 @@ def main(
         task: Gym task id whose environment (terrain, rewards, randomization) is used.
         policies: `label=path`, one per policy: a training checkpoint (`model_N.pt`), loaded through the task's
             runner, or a TorchScript export (`oamt-eval export`) for policies that runner cannot build (RMA).
-        num_envs: Parallel environments.
+        num_envs: Parallel environments; the task's own by default.
         episodes_per_env: Full-length episodes worth of steps per environment.
         seed: Environment and torch seed.
         physics: Backend preset name, e.g. `ovphysx` or `newton_mjwarp`; the task's own by default.
@@ -210,7 +210,8 @@ def main(
         overrides: Extra `key=value` config overrides; repeat the flag.
     """
     env_cfg, agent_cfg = _task_cfgs(task, physics, device, overrides)
-    env_cfg.scene.num_envs = num_envs
+    if num_envs is not None:
+        env_cfg.scene.num_envs = num_envs
     env_cfg.seed = seed
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(
@@ -246,7 +247,12 @@ def main(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(
             json.dumps(
-                {"task": task, "num_envs": num_envs, "num_steps": num_steps, "results": results},
+                {
+                    "task": task,
+                    "num_envs": env_cfg.scene.num_envs,
+                    "num_steps": num_steps,
+                    "results": results,
+                },
                 indent=2,
             )
         )
