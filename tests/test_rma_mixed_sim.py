@@ -26,9 +26,8 @@ TASK = "Oamt-Bench-Mixed-Rma-Adapt-AnymalD"
 def test_mixed_rma_scans_see_compliant_tops() -> None:
     env_cfg, _ = resolve_task_config(TASK, "rsl_rl_cfg_entry_point", overrides=["physics=ovphysx"])
     env_cfg.scene.num_envs = 64
-    env_cfg.curriculum.terrain_levels = (
-        None  # would move the robots off the tiles assigned below on reset
-    )
+    # the terrain curriculum would move the robots off the tiles assigned below on reset
+    env_cfg.curriculum.terrain_levels = None
     with launch_simulation(env_cfg, {}):
         env = cast(ManagerBasedRLEnv, gym.make(TASK, cfg=env_cfg).unwrapped)
         terrain = cast(MixedTerrainImporter, env.scene.terrain)
