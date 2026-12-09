@@ -35,7 +35,7 @@ TILE_ARGS = ["--num-envs", "800", "--episodes-per-env", "1"]
 # one crossing per env, the material suite's speeds cycled over the envs: 32 crossings each
 STRIP_ARGS = ["--num-envs", "96", "--episodes-per-env", "1"]
 STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"]
-# 32 long crossings left intervals too narrow: a rerun fell outside them on 24% of entries
+# 64 crossings: a share's 95% interval is at most about +-0.12
 LONG_ARGS = ["--num-envs", "64", "--episodes-per-env", "1"]
 
 
@@ -218,7 +218,11 @@ def summarize(out: Path) -> None:
             2,
         )
     )
-    report = "\n\n".join(tables)
+    note = (
+        "value [95% interval]; a share of 0 or 1 has the interval [0,0] or [1,1], though a rerun can still see an"
+        " event (with n episodes, up to 3/n)"
+    )
+    report = "\n\n".join([note, *tables])
     (out / "summary.txt").write_text(report + "\n")
     print(report)  # noqa: T201  # experiment report
 
