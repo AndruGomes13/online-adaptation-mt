@@ -17,6 +17,7 @@ from isaaclab_tasks.utils import resolve_task_config
 
 import oamt.tasks  # noqa: F401
 from oamt.tasks.anymal_d.rma import HISTORY_LENGTH
+from oamt.tasks.mdp import LOG_STIFFNESS_OFFSET, RIGID_EQUIVALENT_STIFFNESS
 from oamt.terrain.mixed import MixedTerrainImporter
 
 TASK = "Oamt-Bench-Mixed-Rma-Adapt-AnymalD"
@@ -25,6 +26,8 @@ TASK = "Oamt-Bench-Mixed-Rma-Adapt-AnymalD"
 def test_mixed_rma_scans_see_compliant_tops() -> None:
     env_cfg, _ = resolve_task_config(TASK, "rsl_rl_cfg_entry_point", overrides=["physics=ovphysx"])
     env_cfg.scene.num_envs = 64
+    # the terrain curriculum would move the robots off the tiles assigned below on reset
+    env_cfg.curriculum.terrain_levels = None
     with launch_simulation(env_cfg, {}):
         env = cast(ManagerBasedRLEnv, gym.make(TASK, cfg=env_cfg).unwrapped)
         terrain = cast(MixedTerrainImporter, env.scene.terrain)
@@ -44,6 +47,11 @@ def test_mixed_rma_scans_see_compliant_tops() -> None:
         factors, scan, history = (
             cast(torch.Tensor, obs[group]) for group in ("env_factors", "height_scan", "history")
         )
+        k = torch.where(
+            assigned[:, 2] > 0, assigned[:, 2], RIGID_EQUIVALENT_STIFFNESS
+        )  # a level can be rigid
+        log_k = (torch.log10(k) - LOG_STIFFNESS_OFFSET).unsqueeze(1).expand(-1, 4)
+        assert torch.allclose(factors[:, :4], log_k)  # the tile under each foot
         patch = factors[:, 2 * 4 + 4 :]  # after 2 ground values x 4 feet and 4 body values
         assert patch.shape[-1] == 15 and scan.shape[-1] == 187
         for heights in (patch, scan):

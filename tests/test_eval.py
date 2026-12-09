@@ -7,7 +7,7 @@ import pytest
 import torch
 from tensordict import TensorDict
 
-from oamt.cli.eval import EpisodeMeans, ExportedPolicy
+from oamt.cli.eval import EpisodeMeans, ExportedPolicy, _is_torchscript
 from oamt.tasks.anymal_d.rma import HISTORY_LENGTH
 
 
@@ -45,6 +45,13 @@ def test_exported_policy_reads_the_groups_its_inputs_name(tmp_path: Path) -> Non
     assert policy.groups == ["policy", "history"]
     obs = TensorDict({"policy": torch.ones(2, 3), "history": torch.ones(2, 4, 3)}, batch_size=[2])
     assert torch.equal(policy(obs), torch.full((2, 3), -3.0))
+
+
+def test_torchscript_exports_are_told_from_checkpoints(tmp_path: Path) -> None:
+    torch.jit.script(_Student()).save(tmp_path / "student.pt")
+    torch.save({"model_state_dict": _Student().state_dict()}, tmp_path / "model_1.pt")
+    assert _is_torchscript(str(tmp_path / "student.pt"))
+    assert not _is_torchscript(str(tmp_path / "model_1.pt"))
 
 
 def test_strip_and_course_keep_the_rma_history() -> None:

@@ -7,6 +7,7 @@ cannot build (RMA). Strip crossings per speed are `oamt-strip`.
 
 import json
 import math
+import zipfile
 from collections import defaultdict
 from pathlib import Path
 from typing import cast
@@ -157,17 +158,23 @@ def rollout(
     }
 
 
+def _is_torchscript(path: str) -> bool:
+    """TorchScript archives hold a `constants.pkl`; `torch.save` checkpoints do not."""
+    if not zipfile.is_zipfile(path):
+        return False
+    with zipfile.ZipFile(path) as archive:
+        return any(name.endswith("/constants.pkl") for name in archive.namelist())
+
+
 def load_policy(
     env: RslRlVecEnvWrapper, agent_cfg: RslRlOnPolicyRunnerCfg, path: str, device: str
 ) -> MLPModel | ExportedPolicy:
     """A TorchScript export as it is, any other checkpoint through the eval task's runner."""
-    try:
-        module = torch.jit.load(path, map_location=device)
-    except RuntimeError:  # not TorchScript: a training checkpoint
+    if not _is_torchscript(path):
         runner = create_rsl_rl_runner(env, agent_cfg)
         runner.load(path, map_location=device)
         return runner.get_inference_policy(device)
-    policy = ExportedPolicy(module)
+    policy = ExportedPolicy(torch.jit.load(path, map_location=device))
     if missing := set(policy.groups) - set(env.get_observations().keys()):
         raise ValueError(
             f"{path} reads the observation groups {sorted(missing)}, which the env lacks."
@@ -175,9 +182,10 @@ def load_policy(
     return policy
 
 
-def _task_cfgs(
+def task_cfgs(
     task: str, physics: str | None, device: str, overrides: tuple[str, ...]
 ) -> tuple[ManagerBasedRLEnvCfg, RslRlOnPolicyRunnerCfg]:
+    """The task's env and runner configs with the physics preset, overrides and device applied."""
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
     env_cfg, agent_cfg = resolve_task_config(
         task,
@@ -199,7 +207,7 @@ def main(
     task: str,
     policies: list[str],
     *,
-    num_envs: int = 1024,
+    num_envs: int | None = None,
     episodes_per_env: int = 2,
     seed: int = 42,
     physics: str | None = None,
@@ -213,7 +221,7 @@ def main(
         task: Gym task id whose environment (terrain, rewards, randomization) is used.
         policies: `label=path`, one per policy: a training checkpoint (`model_N.pt`), loaded through the task's
             runner, or a TorchScript export (`oamt-eval export`) for policies that runner cannot build (RMA).
-        num_envs: Parallel environments.
+        num_envs: Parallel environments; the task's own by default.
         episodes_per_env: Episodes each environment contributes, its first; the run lasts as many full-length
             episodes.
         seed: Environment and torch seed.
@@ -222,8 +230,9 @@ def main(
         output: JSON file for the results.
         overrides: Extra `key=value` config overrides; repeat the flag.
     """
-    env_cfg, agent_cfg = _task_cfgs(task, physics, device, overrides)
-    env_cfg.scene.num_envs = num_envs
+    env_cfg, agent_cfg = task_cfgs(task, physics, device, overrides)
+    if num_envs is not None:
+        env_cfg.scene.num_envs = num_envs
     env_cfg.seed = seed
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(
@@ -260,7 +269,7 @@ def main(
             json.dumps(
                 {
                     "task": task,
-                    "num_envs": num_envs,
+                    "num_envs": env_cfg.scene.num_envs,
                     "episodes_per_env": episodes_per_env,
                     "results": results,
                 },
@@ -289,7 +298,7 @@ def export(
         device: Simulation device.
         overrides: Extra `key=value` config overrides; repeat the flag.
     """
-    env_cfg, agent_cfg = _task_cfgs(task, physics, device, overrides)
+    env_cfg, agent_cfg = task_cfgs(task, physics, device, overrides)
     env_cfg.scene.num_envs = 1
     out = checkpoint.parent / "exported" / checkpoint.name
     with launch_simulation(env_cfg, {"device": device}):
