@@ -131,7 +131,7 @@ def main(
     task: str,
     policies: list[str],
     *,
-    num_envs: int = 1024,
+    num_envs: int | None = None,
     episodes_per_env: int = 2,
     seed: int = 42,
     physics: str | None = None,
@@ -144,7 +144,7 @@ def main(
     Args:
         task: Gym task id whose environment (terrain, rewards, randomization) is used.
         policies: `label=path/to/model_N.pt`, one per policy.
-        num_envs: Parallel environments.
+        num_envs: Parallel environments; the task's own by default.
         episodes_per_env: Full-length episodes worth of steps per environment.
         seed: Environment and torch seed.
         physics: Backend preset name, e.g. `ovphysx` or `newton_mjwarp`; the task's own by default.
@@ -163,7 +163,8 @@ def main(
     agent_cfg = cast(
         RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
     )
-    env_cfg.scene.num_envs = num_envs
+    if num_envs is not None:
+        env_cfg.scene.num_envs = num_envs
     env_cfg.seed = seed
     env_cfg.sim.device = device
     agent_cfg.device = device  # the runner is built on this; keep it with the env
@@ -202,7 +203,12 @@ def main(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(
             json.dumps(
-                {"task": task, "num_envs": num_envs, "num_steps": num_steps, "results": results},
+                {
+                    "task": task,
+                    "num_envs": env_cfg.scene.num_envs,
+                    "num_steps": num_steps,
+                    "results": results,
+                },
                 indent=2,
             )
         )
