@@ -28,6 +28,7 @@ from oamt.strip import mdp
 from oamt.strip.layout import LONG_STRIP, MATERIAL_STRIP, PITS, StripLayout
 from oamt.strip.scene import Ground
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
+from oamt.tasks.anymal_d.rma import add_history
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedEnv
@@ -159,10 +160,11 @@ class Walk(_VelocityEnvCfg):
             heading_control_stiffness=command.heading_control_stiffness,
             ranges=command.ranges,
         )
-        # only the policy observation is needed; the other groups read the contact sensor
+        # only the policy observation and RMA's history of it are needed; the other groups read the contact sensor
         for name, group in list(vars(self.observations).items()):
             if isinstance(group, ObservationGroupCfg) and name != "policy":
                 setattr(self.observations, name, None)
+        add_history(self.observations)
         events = self.events
         events.add_base_mass = events.base_com = None
         events.base_external_force_torque = events.push_robot = None

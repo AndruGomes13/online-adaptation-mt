@@ -9,10 +9,10 @@ from oamt.mixed_tiles.env import MixedTilesEnvCfg
 from oamt.mixed_tiles.tiles_env import TilesEnv
 
 
-def test_tiles_task_holds_every_policy_group_without_noise() -> None:
+def test_tiles_task_holds_the_rma_groups_without_noise() -> None:
     cfg = MixedTilesEnvCfg()
     groups = {n: g for n, g in vars(cfg.observations).items() if isinstance(g, ObservationGroupCfg)}
-    assert {"policy", "history", "env_factors", "height_scan"} <= set(groups)
+    assert {"policy", "history", "env_factors"} <= set(groups)
     assert not any(g.enable_corruption for g in groups.values())
 
 

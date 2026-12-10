@@ -38,7 +38,7 @@ class FixedVelocityCommand(UniformVelocityCommand):
 
 @configclass
 class MixedTilesEnvCfg(BenchMixedRmaAdaptEnvCfg):
-    """The RMA phase-2 Mixed env, which holds every benchmark policy's observation groups."""
+    """The RMA phase-2 Mixed env: `policy` and `history` for phase 2, `env_factors` for the RMA oracle."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
