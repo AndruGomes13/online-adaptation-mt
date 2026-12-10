@@ -92,16 +92,32 @@ Policy = MLPModel | ExportedPolicy
 
 
 @torch.inference_mode()
-def rollout(env: RslRlVecEnvWrapper, policy: Policy, episodes_per_env: int) -> dict[str, object]:
-    """Roll out until every env has finished `episodes_per_env` episodes; only those count."""
+def rollout(
+    env: RslRlVecEnvWrapper, policies: list[Policy], episodes_per_env: int
+) -> list[dict[str, object]]:
+    """Roll out until every env has finished `episodes_per_env` episodes; only those count.
+
+    Policy k acts on envs [k n, (k + 1) n), n = num_envs / len(policies), and gets their results, record env indices
+    relative to its block. The blocks are comparable only if the task's per-env setup repeats every n envs.
+    """
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
     num_envs = base.num_envs
-    policy.reset()  # a recurrent policy forgets earlier rollouts
+    n = num_envs // len(policies)
+    logs: dict[int, dict[str, object]] = {}  # this step's `extras["log"]` per block
+    reset_idx = base._reset_idx  # noqa: SLF001
+
+    def reset_by_block(env_ids: torch.Tensor) -> None:
+        for k in (env_ids // n).unique().tolist():
+            reset_idx(env_ids[env_ids // n == k])
+            logs[k] = base.extras["log"]
+
+    for policy in policies:
+        policy.reset()  # a recurrent policy forgets earlier rollouts
     obs = env.get_observations()
     ep_return = torch.zeros(num_envs, device=base.device)
     ep_length = torch.zeros(num_envs, device=base.device)
-    ended: list[torch.Tensor] = []  # return and length of each counted episode
+    ended: list[torch.Tensor] = []  # env index, return and length of each counted episode
     terms = base.termination_manager.active_terms
     # per env: counted episodes that fell, and that each term ended (terms firing together each count, so the
     # shares may sum past 1)
@@ -110,17 +126,22 @@ def rollout(env: RslRlVecEnvWrapper, policy: Policy, episodes_per_env: int) -> d
     lin_err = torch.zeros(num_envs, dtype=torch.float64, device=base.device)
     ang_err = torch.zeros(num_envs, dtype=torch.float64, device=base.device)
     samples = torch.zeros(num_envs, device=base.device)
-    episodes = EpisodeMeans()
+    episodes = [EpisodeMeans() for _ in policies]
     # one record per finished episode, from envs that report them (strip crossings, Mixed tiles, the course)
-    records: list[dict[str, object]] = []
+    records: list[list[dict[str, object]]] = [[] for _ in policies]
     finished = torch.zeros(num_envs, dtype=torch.long, device=base.device)
+    # Isaac Lab logs one mean over a step's resets; resetting block by block gives one per block
+    base._reset_idx = reset_by_block  # ty: ignore[invalid-assignment]  # noqa: SLF001  # step() passes tensors only
     while (live := finished < episodes_per_env).any():  # live: in a counted episode
         command = base.command_manager.get_command("base_velocity")
         lin_err += live * torch.norm(command[:, :2] - robot.data.root_lin_vel_b.torch[:, :2], dim=1)
         ang_err += live * torch.abs(command[:, 2] - robot.data.root_ang_vel_b.torch[:, 2])
         samples += live
-        obs, rewards, dones, extras = env.step(policy(obs))
-        policy.reset(dones)
+        logs.clear()
+        actions = [policy(obs[k * n : (k + 1) * n]) for k, policy in enumerate(policies)]
+        obs, rewards, dones, extras = env.step(torch.cat(actions))
+        for k, policy in enumerate(policies):
+            policy.reset(dones[k * n : (k + 1) * n])
         ep_return += rewards
         ep_length += 1
         done_ids = dones.nonzero(as_tuple=False).squeeze(-1)
@@ -131,41 +152,57 @@ def rollout(env: RslRlVecEnvWrapper, policy: Policy, episodes_per_env: int) -> d
         falls[ids] += (~extras["time_outs"][ids]).float()
         for t, term in enumerate(terms):
             ended_by[t, ids] += base.termination_manager.get_term(term)[ids].float()
-        ended.append(torch.stack([ep_return[ids], ep_length[ids]], dim=1))
+        ended.append(torch.stack([ids.float(), ep_return[ids], ep_length[ids]], dim=1))
         ep_return[done_ids] = 0.0
         ep_length[done_ids] = 0.0
-        if len(ids):
-            # the log averages over all of this step's resets: the step's few uncounted ones are in it too
-            episodes.add(extras.get("log", {}), len(ids))
-        counted = set(ids.tolist())
-        records.extend(r for r in extras.get("episodes", []) if r["env"] in counted)
+        for k, log in logs.items():
+            if counted := int((ids // n == k).sum().item()):
+                # the log averages over all of the block's resets this step: its few uncounted ones are in it too
+                episodes[k].add(log, counted)
+        counted_ids = set(ids.tolist())
+        for record in extras.get("episodes", []):
+            if record["env"] in counted_ids:
+                k = record["env"] // n
+                records[k].append(record | {"env": record["env"] - k * n})
+    del base._reset_idx  # noqa: SLF001
     table = torch.cat(ended).cpu()
-    returns, lengths = table[:, 0], table[:, 1]
-    count = len(table)
     episode_log = getattr(base, "episode_log", None)
-    reported = bool(records) and episode_log is not None
-    # an env that reports its episodes has its entries taken from those
-    means = episodes.means() | (episode_log(records) if reported else {})
-    steps = samples.sum().item()
-    return {
-        "num_episodes": count,
-        "mean_return": returns.mean().item(),
-        "std_return": returns.std().item() if count > 1 else 0.0,
-        "mean_episode_length_s": lengths.mean().item() * base.step_dt,
-        "fall_rate": falls.sum().item() / count,
-        "lin_vel_xy_tracking_error_mps": lin_err.sum().item() / steps,
-        "ang_vel_z_tracking_error_radps": ang_err.sum().item() / steps,
-        "episode_reward_terms": {
-            k.removeprefix(REWARD): v for k, v in means.items() if k.startswith(REWARD)
-        },
-        "episode_metrics": {k: v for k, v in means.items() if not k.startswith(REWARD)}
-        | {
-            f"Termination/{term}": n / count
-            for term, n in zip(terms, ended_by.sum(1).tolist(), strict=True)
-        },
-        "episode_metrics_ci": bootstrap_interval(episode_log, [records]) if reported else {},
-        "episodes": records,
-    }
+    results: list[dict[str, object]] = []
+    for k, mine in enumerate(records):
+        s = slice(k * n, (k + 1) * n)
+        block = table[table[:, 0] // n == k]
+        returns, lengths = block[:, 1], block[:, 2]
+        count = len(block)
+        reported = bool(mine) and episode_log is not None
+        # an env that reports its episodes has its entries taken from those
+        means = episodes[k].means() | (episode_log(mine) if reported else {})
+        steps = samples[s].sum().item()
+        results.append(
+            {
+                "num_episodes": count,
+                "mean_return": returns.mean().item(),
+                "std_return": returns.std().item() if count > 1 else 0.0,
+                "mean_episode_length_s": lengths.mean().item() * base.step_dt,
+                "fall_rate": falls[s].sum().item() / count,
+                "lin_vel_xy_tracking_error_mps": lin_err[s].sum().item() / steps,
+                "ang_vel_z_tracking_error_radps": ang_err[s].sum().item() / steps,
+                "episode_reward_terms": {
+                    key.removeprefix(REWARD): v
+                    for key, v in means.items()
+                    if key.startswith(REWARD)
+                },
+                "episode_metrics": {
+                    key: v for key, v in means.items() if not key.startswith(REWARD)
+                }
+                | {
+                    f"Termination/{term}": ends / count
+                    for term, ends in zip(terms, ended_by[:, s].sum(1).tolist(), strict=True)
+                },
+                "episode_metrics_ci": bootstrap_interval(episode_log, [mine]) if reported else {},
+                "episodes": mine,
+            }
+        )
+    return results
 
 
 def _is_torchscript(path: str) -> bool:
@@ -219,21 +256,25 @@ def main(
     *,
     num_envs: int | None = None,
     episodes_per_env: int = 2,
+    batch: bool = False,
     seed: int = 42,
     physics: str | None = None,
     device: str = "cuda:0",
     output: Path | None = None,
     overrides: tuple[str, ...] = (),
 ) -> None:
-    """Evaluate checkpoints in one task, same seed for every policy.
+    """Evaluate checkpoints in one task with the same seed.
 
     Args:
         task: Gym task id whose environment (terrain, rewards, randomization) is used.
         policies: `label=path`, one per policy: a training checkpoint (`model_N.pt`), whose actor is built as its
             run's `params/agent.yaml` says, or a TorchScript export (`oamt-eval export`) of an RMA
             checkpoint.
-        num_envs: Parallel environments; the task's own by default.
+        num_envs: Parallel environments per policy; the task's own by default.
         episodes_per_env: Episodes counted per environment, its first ones.
+        batch: Roll out all policies at once, each on its own num_envs envs; only for tasks whose per-env setup
+            repeats every num_envs envs (the Mixed tiles at 800, a strip with envs a multiple of its speeds, the
+            course). The policies then share no random draws.
         seed: Environment and torch seed.
         physics: Backend preset name, e.g. `ovphysx` or `newton_mjwarp`; the task's own by default.
         device: Simulation and policy device.
@@ -243,22 +284,26 @@ def main(
     env_cfg, agent_cfg = task_cfgs(task, physics, device, overrides)
     if num_envs is not None:
         env_cfg.scene.num_envs = num_envs
+    per_policy = env_cfg.scene.num_envs
+    if batch:
+        env_cfg.scene.num_envs = per_policy * len(policies)
     env_cfg.seed = seed
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(
             cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)),
             clip_actions=agent_cfg.clip_actions,
         )
-        results: dict[str, dict[str, object]] = {}
-        for entry in policies:
-            label, path = entry.split("=", 1)
-            policy = load_policy(env, path, device)
+        labels, paths = zip(*(entry.split("=", 1) for entry in policies), strict=True)
+        loaded = [load_policy(env, path, device) for path in paths]
+        outcomes: list[dict[str, object]] = []
+        for group in [loaded] if batch else [[policy] for policy in loaded]:
             torch.manual_seed(seed)
             env.reset()
-            results[label] = {
-                "checkpoint": str(Path(path).resolve()),
-                **rollout(env, policy, episodes_per_env),
-            }
+            outcomes += rollout(env, group, episodes_per_env)
+        results = {
+            label: {"checkpoint": str(Path(path).resolve()), **result}
+            for label, path, result in zip(labels, paths, outcomes, strict=True)
+        }
         env.close()
 
     header = f"{'policy':<16}{'return':>10}{'fall rate':>11}{'ep len [s]':>12}{'v_xy err':>10}{'w_z err':>10}"
@@ -284,8 +329,9 @@ def main(
             json.dumps(
                 {
                     "task": task,
-                    "num_envs": env_cfg.scene.num_envs,
+                    "num_envs": per_policy,
                     "episodes_per_env": episodes_per_env,
+                    "batch": batch,
                     "seed": seed,
                     "physics": physics,
                     "overrides": list(overrides),

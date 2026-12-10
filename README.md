@@ -31,6 +31,8 @@ uv run experiments/strip_suite.py <run>/model_1499.pt ppo_flat
 uv run experiments/material_suite.py <run>/model_1499.pt ppo_flat
 # One task per material, its material-suite strip: Oamt-Strip-{Gravel,Foam,MemoryFoam,Ice,Water,Snow,Mud}-AnymalD
 uv run oamt-eval Oamt-Strip-Snow-AnymalD dev=<run>/model_1499.pt --num-envs 4 --episodes-per-env 1
+# All policies in one rollout, 96 envs each (the task's per-env setup must repeat every 96 envs)
+uv run oamt-eval Oamt-Strip-Snow-AnymalD a=<run>/model_1499.pt b=<other>/model_1499.pt --num-envs 96 --episodes-per-env 1 --batch
 # Long strip, 8 m pit at 1 m/s: entry, steady-state (Crossing/steady_*) and, in oamt-strip run's JSON, the speed error by distance
 uv run oamt-eval Oamt-Strip-Long-Water-AnymalD a=<run>/model_1499.pt b=<other>/model_1499.pt --num-envs 4 --episodes-per-env 1
 uv run oamt-strip run <run>/model_1499.pt water.json --task Oamt-Strip-Long-Water-AnymalD --speeds 1.0 --repeats 4 --num-envs 4

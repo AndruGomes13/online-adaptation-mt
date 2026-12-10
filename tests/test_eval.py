@@ -63,9 +63,8 @@ class _FakeBase:
 
     def _reset_idx(self, ids: torch.Tensor) -> None:
         self.extras["log"] = {"Metrics/return": self.returns[ids].mean().item()}
-        self.extras["episodes"] = [
-            {"env": i, "return": self.returns[i].item()} for i in ids.tolist()
-        ]
+        records = [{"env": i, "return": self.returns[i].item()} for i in ids.tolist()]
+        cast("list[dict[str, object]]", self.extras["episodes"]).extend(records)
         self.steps[ids], self.returns[ids] = 0, 0.0
 
 
@@ -107,7 +106,7 @@ class _Constant:
 
 
 def test_rollout_counts_each_envs_first_episodes_only() -> None:
-    result = rollout(_FakeEnv(6), _Constant(3.0), episodes_per_env=2)
+    result = rollout(_FakeEnv(6), [_Constant(3.0)], episodes_per_env=2)[0]
     # the 2-step envs restart twice while the 4-step ones finish their second episode, at step 8
     assert result["num_episodes"] == 12
     assert result["mean_return"] == pytest.approx(9.0)
@@ -170,8 +169,17 @@ def test_a_checkpoint_gets_the_actor_its_run_trained(tmp_path: Path) -> None:
     env = _FakeEnv(6)
     policy = load_policy(env, str(tmp_path / "model_1.pt"), "cpu")
     assert torch.equal(policy(env.get_observations()), trained(env.get_observations()))
-    result = rollout(env, policy, episodes_per_env=2)
+    result = rollout(env, [policy], episodes_per_env=2)[0]
     # memory cleared at each episode's end: an episode of L steps returns the trained actor's first L actions
     trained.reset()
     returns = torch.cat([trained(obs) for _ in range(4)])[:, 0].cumsum(0)
     assert result["mean_return"] == pytest.approx(returns[1:].mean().item())
+    # each policy keeps its memory on its own envs
+    assert rollout(_FakeEnv(12), [policy, _Constant(3.0)], episodes_per_env=2)[0] == result
+
+
+def test_a_batched_rollout_gives_each_policy_what_it_gets_alone() -> None:
+    policies = [_Constant(1.0), _Constant(3.0)]
+    alone = [rollout(_FakeEnv(6), [p], episodes_per_env=2)[0] for p in policies]
+    # the blocks' env logs differ, so resetting all blocks in one call would mix them
+    assert rollout(_FakeEnv(12), policies, episodes_per_env=2) == alone
