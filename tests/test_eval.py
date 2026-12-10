@@ -1,14 +1,20 @@
-"""`oamt-eval`: means of the episode log over finished episodes, and each env's first episodes counted once."""
+"""`oamt-eval`'s episode counting and means, policy loading, and the RMA history on the strip and course."""
 
 import math
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
 import torch
+from isaaclab.utils.io import dump_yaml
+from rsl_rl.models import MLPModel
 from tensordict import TensorDict
 
-from oamt.cli.eval import EpisodeMeans, rollout
+from oamt.cli.eval import EpisodeMeans, load_policy, rollout
+from oamt.course.env import CourseEnvCfg
+from oamt.strip.env import StripEnvCfg
+from oamt.tasks.anymal_d.rma import HISTORY_LENGTH
 
 
 def test_episode_means_weight_by_episodes_and_skip_nans_non_scalars_and_all_env_entries() -> None:
@@ -63,6 +69,8 @@ class _FakeBase:
 
 
 class _FakeEnv:
+    num_actions = 1
+
     def __init__(self, num_envs: int) -> None:
         self.unwrapped = _FakeBase(num_envs)
 
@@ -113,3 +121,41 @@ def test_rollout_counts_each_envs_first_episodes_only() -> None:
         (6 * 2 + 9 * 2 + 9 * 4 + 7.5 * 2 + 9 * 2) / 12
     )
     assert metrics["Termination/time_out"] == 1.0
+
+
+class _Student(torch.nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.input_names = ["obs", "history"]
+
+    def forward(self, obs: torch.Tensor, history: torch.Tensor) -> torch.Tensor:
+        return obs - history.sum(dim=1)
+
+
+def test_an_export_runs_on_the_groups_its_inputs_name(tmp_path: Path) -> None:
+    torch.jit.script(_Student()).save(tmp_path / "student.pt")
+    policy = load_policy(_FakeEnv(2), str(tmp_path / "student.pt"), "cpu")
+    obs = TensorDict({"policy": torch.ones(2, 3), "history": torch.ones(2, 4, 3)}, batch_size=[2])
+    assert torch.equal(policy(obs), torch.full((2, 3), -3.0))
+
+
+def test_strip_and_course_keep_the_rma_history() -> None:
+    for cfg in (StripEnvCfg(), CourseEnvCfg()):
+        groups = {n for n, g in vars(cfg.observations).items() if g is not None}
+        assert groups == {"policy", "history"}
+        history = cfg.observations.history  # ty: ignore[missing-attribute]  # added by `Walk`
+        assert history.history_length == HISTORY_LENGTH and history.velocity_commands is None
+
+
+def test_a_checkpoint_gets_the_actor_its_run_trained(tmp_path: Path) -> None:
+    # the critic reads a group the env lacks; dump_yaml tags the tuple as Isaac Lab's runs do
+    cfg = {
+        "actor": {"class_name": "MLPModel", "hidden_dims": (8,)},
+        "obs_groups": {"actor": ["policy"], "critic": ["privileged"]},
+    }
+    dump_yaml(str(tmp_path / "params" / "agent.yaml"), cfg)
+    env = _FakeEnv(2)
+    trained = MLPModel(env.get_observations(), {"actor": ["policy"]}, "actor", 1, hidden_dims=(8,))
+    torch.save({"actor_state_dict": trained.state_dict()}, tmp_path / "model_1.pt")
+    policy = load_policy(env, str(tmp_path / "model_1.pt"), "cpu")
+    assert torch.equal(policy(env.get_observations()), trained(env.get_observations()))
