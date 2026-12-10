@@ -5,7 +5,7 @@ A height field cannot do this: it would follow the load a step late.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
@@ -33,7 +33,9 @@ class FoamCfg(GroundCfg):
             static_friction=self.friction, dynamic_friction=self.friction
         )
         material = tile_material(friction, self.stiffness, self.damping)
-        add_slab(env_cfg, f"{patch.name}_foam", patch, self.contact_margin, material, self.color)
+        # 1 m deep, through the floor: a foot sunk past half a slab's depth would be pushed out of its bottom
+        slab = replace(patch, depth=1.0)
+        add_slab(env_cfg, f"{patch.name}_foam", slab, self.contact_margin, material, self.color)
 
     def start(self, env: ManagerBasedEnv, patch: Patch) -> Runtime:
         if on_newton(env.cfg):
