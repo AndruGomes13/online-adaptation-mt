@@ -52,6 +52,9 @@ uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-AnymalD --num_envs 4096 --ch
 # Evaluate RMA through a TorchScript export: phase 2 reads only policy and history, so it also runs on the strips and course
 uv run oamt-eval export <phase2>/model_999.pt  # writes <phase2>/exported/model_999.pt
 uv run oamt-eval Oamt-Strip-Ice-AnymalD rma=<phase2>/exported/model_999.pt ppo=<ppo>/model_1499.pt --num-envs 4 --episodes-per-env 1
+# Render a policy as a path-traced mp4, the camera following robot 0
+uv run oamt-render Oamt-Strip-Long-Mud-AnymalD <phase2>/exported/model_999.pt logs/renders/long_mud.mp4
+uv run oamt-render Oamt-Bench-Mixed-Tiles-AnymalD <ppo>/model_1499.pt logs/renders/tiles.mp4 --num-envs 800 --physics ovphysx --eye -4 -5 3.5
 # 3D-RFT sand on PhysX: calibrate against Newton MPM sand (record on Newton, fit the replay)
 uv run oamt-calibrate record logs/sand/newton_mu0.6.json --friction 0.6
 uv run oamt-calibrate fit assets/sand/newton_g1_mu0.6.json

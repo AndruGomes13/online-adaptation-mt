@@ -1787,6 +1787,7 @@ source = { editable = "." }
 dependencies = [
     { name = "cyclopts" },
     { name = "gymnasium" },
+    { name = "imageio" },
     { name = "isaaclab", extra = ["ovphysx", "ovrtx", "video"] },
     { name = "newton" },
     { name = "numpy" },
@@ -1811,6 +1812,7 @@ dev = [
 requires-dist = [
     { name = "cyclopts", specifier = ">=4.16.1" },
     { name = "gymnasium" },
+    { name = "imageio", specifier = ">=2.38.2" },
     { name = "isaaclab", extras = ["ovphysx", "ovrtx", "video"], specifier = "==3.0.0" },
     { name = "newton", specifier = ">=1.6.1" },
     { name = "numpy" },

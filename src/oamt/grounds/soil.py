@@ -206,6 +206,14 @@ class SoilField(Runtime):
             vel = self.robot.data.body_lin_vel_w.torch[:, self.feet]
             push(self.robot, -cfg.drag * depth[..., None] * vel, self.feet)
 
+    def surface(self) -> torch.Tensor:
+        """Each env's surface height [m, env frame] on the field's grid: (envs, rows along y, columns along x)."""
+        _, _, _, _, nrow, ncol = self.grid
+        index = self.offsets[:, None].long() + torch.arange(nrow * ncol, device=self.offsets.device)
+        return self.base + self.patch.depth * wp.to_torch(self.elevations)[index].reshape(
+            -1, nrow, ncol
+        )
+
     def _rise(self, offsets: torch.Tensor, step: float) -> None:
         wp.launch(
             rise,
