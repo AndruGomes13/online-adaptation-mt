@@ -9,7 +9,6 @@ the strip.
 
 import json
 import math
-import subprocess
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +34,7 @@ from isaaclab_rl.rsl_rl import (  # noqa: E402
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
-from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner  # noqa: E402
+from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner, git_commit  # noqa: E402
 from oamt.strip.env import StripEnvCfg, strip_task  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
 
@@ -127,7 +126,7 @@ def run(
         "speeds": list(speeds),
         "repeats": repeats,
         "seed": seed,
-        "commit": _commit(),
+        "commit": git_commit(),
         "created": datetime.now().isoformat(timespec="seconds"),
         "speed_error_curve_x_m": curve_x,
         "aggregate": rows,
@@ -137,15 +136,6 @@ def run(
     # undefined metrics: NaN -> null
     strict = json.loads(json.dumps(result), parse_constant=lambda _: None)
     output.write_text(json.dumps(strict, indent=2, allow_nan=False))
-
-
-def _commit() -> str:
-    """The checked-out commit, `-dirty` with uncommitted changes."""
-    git = ["git", "describe", "--always", "--dirty", "--abbrev=40"]
-    done = subprocess.run(
-        git, cwd=Path(__file__).parent, capture_output=True, text=True, check=True
-    )
-    return done.stdout.strip()
 
 
 def _run_crossings(
@@ -164,7 +154,7 @@ def _run_crossings(
     with torch.inference_mode():
         for _ in range(steps):
             obs, _, _, extras = env.step(policy(obs))
-            for crossing in extras.get("crossings", []):
+            for crossing in extras.get("episodes", []):
                 first.setdefault(cast(int, crossing["env"]), crossing)
             if len(first) == len(speeds):
                 break

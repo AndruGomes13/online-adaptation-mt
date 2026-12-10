@@ -31,7 +31,7 @@ incompatible-method-override = "ignore" # term classes define __call__ with thei
 
 [[overrides]]
 # Isaac Lab cfg pattern: narrowed class_type/terrain_type/material fields, sub-terrain functions typed on their own cfg.
-include = ["src/oamt/course/**", "src/oamt/sand/**", "src/oamt/strip/**", "src/oamt/terrain/**"]
+include = ["src/oamt/course/**", "src/oamt/mixed_tiles/**", "src/oamt/sand/**", "src/oamt/strip/**", "src/oamt/terrain/**"]
 
 [overrides.rules]
 incompatible-attribute-override = "ignore"

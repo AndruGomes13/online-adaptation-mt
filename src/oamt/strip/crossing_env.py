@@ -17,11 +17,12 @@ from oamt.strip.scene import add_strip, ground_cfg, pit_z
 class StripEnv(ManagerBasedRLEnv):
     """Each episode is one crossing at the env's commanded speed.
 
-    A step's finished crossings come out as `extras["crossings"]` (one record per crossing, with its env index) and
+    A step's finished crossings come out as `extras["episodes"]` (one record per crossing, with its env index) and
     as their outcome rates and metric means in `extras["log"]["Crossing/..."]`.
     """
 
     cfg: StripEnvCfg
+    episode_log = staticmethod(episode_log)
 
     def __init__(self, cfg: StripEnvCfg, render_mode: str | None = None, **kwargs: object) -> None:
         strip, newton = cfg.strip, on_newton(cfg)
@@ -56,7 +57,7 @@ class StripEnv(ManagerBasedRLEnv):
         if self._tracked_step == self.common_step_counter:
             return
         self._tracked_step = self.common_step_counter
-        self.extras["crossings"] = []  # filled by this step's resets
+        self.extras["episodes"] = []  # filled by this step's resets
         data, origins = self.scene["robot"].data, self.scene.env_origins
         self.tracker.update(
             self.episode_length_buf * self.step_dt,
@@ -77,7 +78,7 @@ class StripEnv(ManagerBasedRLEnv):
         ]
         super()._reset_idx(env_ids)  # starts a fresh episode log; the reset events reset the sand
         if finished:
-            self.extras.setdefault("crossings", []).extend(finished)
+            self.extras.setdefault("episodes", []).extend(finished)
             self.extras["log"].update(episode_log(finished))
         self._start(ids)
 

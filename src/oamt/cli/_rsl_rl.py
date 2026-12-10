@@ -1,8 +1,10 @@
-"""Runners by class name (Isaac Lab 3.0.0's factory hard-codes the stock two) and the CLIs' override check."""
+"""Runners by class name (Isaac Lab 3.0.0's factory hard-codes the stock two), the CLIs' override check and commit."""
 
 import dataclasses
+import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 from isaaclab.utils import to_dict
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
@@ -54,3 +56,12 @@ def create_rsl_rl_runner(
     )
     assert isinstance(runner, OnPolicyRunner)
     return runner
+
+
+def git_commit() -> str:
+    """The checked-out commit, `-dirty` with uncommitted changes."""
+    git = ["git", "describe", "--always", "--dirty", "--abbrev=40"]
+    done = subprocess.run(
+        git, cwd=Path(__file__).parent, capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
