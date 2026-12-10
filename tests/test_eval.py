@@ -1,11 +1,14 @@
-"""`oamt-eval`'s means of the episode log over finished episodes."""
+"""`oamt-eval`: means of the episode log over finished episodes, and each env's first episodes counted once."""
 
 import math
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import torch
+from tensordict import TensorDict
 
-from oamt.cli.eval import EpisodeMeans
+from oamt.cli.eval import EpisodeMeans, rollout
 
 
 def test_episode_means_weight_by_episodes_and_skip_nans_non_scalars_and_all_env_entries() -> None:
@@ -15,7 +18,6 @@ def test_episode_means_weight_by_episodes_and_skip_nans_non_scalars_and_all_env_
             "Episode_Reward/track": torch.tensor(1.0),
             "Metrics/fell": 1.0,
             "Metrics/speed_err": math.nan,  # undefined for every reset of this step
-            "Crossing/fell": 1.0,  # from the crossing records instead
             "Episode_Termination/time_out": torch.tensor(0.5),
             "Curriculum/terrain_levels": 3.0,
             "Metrics/per_env": torch.ones(4),
@@ -26,3 +28,89 @@ def test_episode_means_weight_by_episodes_and_skip_nans_non_scalars_and_all_env_
     assert means.means() == pytest.approx(
         {"Episode_Reward/track": 13 / 4, "Metrics/fell": 1 / 4, "Metrics/speed_err": 0.2}
     )
+
+
+class _FakeBase:
+    """Env i's episodes last 2 + i % 3 steps and time out; its reward is the action, its command i % 3."""
+
+    step_dt, device = 0.5, "cpu"
+
+    def __init__(self, num_envs: int) -> None:
+        self.num_envs = num_envs
+        self.lengths = 2 + torch.arange(num_envs) % 3
+        self.steps = torch.zeros(num_envs, dtype=torch.long)
+        self.returns = torch.zeros(num_envs)
+        self.extras: dict[str, object] = {}
+        zero = SimpleNamespace(torch=torch.zeros(num_envs, 3))
+        self.scene = {
+            "robot": SimpleNamespace(data=SimpleNamespace(root_lin_vel_b=zero, root_ang_vel_b=zero))
+        }
+        command = (torch.arange(num_envs) % 3).float()[:, None].expand(-1, 3)
+        self.command_manager = SimpleNamespace(get_command=lambda name: command)
+        self.termination_manager = SimpleNamespace(
+            active_terms=["time_out"], get_term=lambda term: self.extras["time_outs"]
+        )
+
+    @staticmethod
+    def episode_log(records: list[dict[str, object]]) -> dict[str, float]:
+        return {"Fake/return": sum(cast(float, r["return"]) for r in records) / len(records)}
+
+    def _reset_idx(self, ids: torch.Tensor) -> None:
+        self.extras["log"] = {"Metrics/return": self.returns[ids].mean().item()}
+        self.extras["episodes"] = [
+            {"env": i, "return": self.returns[i].item()} for i in ids.tolist()
+        ]
+        self.steps[ids], self.returns[ids] = 0, 0.0
+
+
+class _FakeEnv:
+    def __init__(self, num_envs: int) -> None:
+        self.unwrapped = _FakeBase(num_envs)
+
+    def get_observations(self) -> TensorDict:
+        return TensorDict(
+            {"policy": torch.zeros(self.unwrapped.num_envs, 1)},
+            batch_size=[self.unwrapped.num_envs],
+        )
+
+    def step(
+        self, actions: torch.Tensor
+    ) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict[str, object]]:
+        base = self.unwrapped
+        base.extras["episodes"] = []
+        base.steps += 1
+        base.returns += actions[:, 0]
+        dones = base.steps >= base.lengths
+        base.extras["time_outs"] = dones.clone()
+        if dones.any():
+            base._reset_idx(dones.nonzero().squeeze(-1))  # noqa: SLF001  # as Isaac Lab's step does
+        return self.get_observations(), actions[:, 0].clone(), dones, base.extras
+
+
+class _Constant:
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def __call__(self, obs: TensorDict) -> torch.Tensor:
+        return torch.full((obs.batch_size[0], 1), self.value)
+
+    def reset(self, dones: torch.Tensor | None = None) -> None:
+        pass
+
+
+def test_rollout_counts_each_envs_first_episodes_only() -> None:
+    result = rollout(_FakeEnv(6), _Constant(3.0), episodes_per_env=2)
+    # the 2-step envs restart twice while the 4-step ones finish their second episode, at step 8
+    assert result["num_episodes"] == 12
+    assert result["mean_return"] == pytest.approx(9.0)
+    assert result["mean_episode_length_s"] == pytest.approx(1.5)
+    assert result["fall_rate"] == 0.0
+    # each env's counted steps, 2 + i % 3 per episode, at command error i % 3
+    assert result["ang_vel_z_tracking_error_radps"] == pytest.approx((1 * 6 + 2 * 8) / 18)
+    metrics = cast("dict[str, float]", result["episode_metrics"])
+    assert metrics["Fake/return"] == pytest.approx(9.0)
+    # steps 6 and 8 log the restarted 2-step envs' episodes (return 6) along with the counted ones
+    assert metrics["Metrics/return"] == pytest.approx(
+        (6 * 2 + 9 * 2 + 9 * 4 + 7.5 * 2 + 9 * 2) / 12
+    )
+    assert metrics["Termination/time_out"] == 1.0
