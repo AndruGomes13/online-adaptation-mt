@@ -28,7 +28,7 @@ from oamt.strip import mdp
 from oamt.strip.layout import LONG_STRIP, MATERIAL_STRIP, PITS, StripLayout
 from oamt.strip.scene import Ground
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
-from oamt.tasks.anymal_d.rma import add_history
+from oamt.tasks.rma import add_history
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedEnv

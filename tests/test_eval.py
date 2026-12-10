@@ -14,7 +14,7 @@ from tensordict import TensorDict
 from oamt.cli.eval import EpisodeMeans, load_policy, rollout
 from oamt.course.env import CourseEnvCfg
 from oamt.strip.env import StripEnvCfg
-from oamt.tasks.anymal_d.rma import HISTORY_LENGTH
+from oamt.tasks.rma import HISTORY_LENGTH
 
 
 def test_episode_means_weight_by_episodes_and_skip_nans_non_scalars_and_all_env_entries() -> None:
