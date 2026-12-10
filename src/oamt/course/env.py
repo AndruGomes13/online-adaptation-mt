@@ -3,7 +3,7 @@
 Each pit is a strip pit (`StripLayout` boxes, ramps where the ground wants them) shifted along x; its ground fills
 a `Patch` named after it. An episode ends when the robot walks past the course, falls (as on the strip), its state
 blows up, or it runs out of time.
-`oamt.course.course_env.CourseEnv` builds it.
+`oamt.course.course_env.CourseEnv` builds it and reports each episode (`episode_log`).
 """
 
 from __future__ import annotations
@@ -114,6 +114,18 @@ def fell(env: ManagerBasedRLEnv) -> torch.Tensor:
 
 def diverged(env: ManagerBasedRLEnv) -> torch.Tensor:
     return ~env.scene["robot"].data.root_pos_w.torch.isfinite().all(dim=-1)
+
+
+# an episode's outcome: the first of its ending terms in this order
+OUTCOMES = ("diverged", "fell", "done", "time_out")
+
+
+def episode_log(records: list[dict[str, object]]) -> dict[str, float]:
+    """Outcome shares and the mean progress and pits cleared, as `Course/<name>` entries of an env's episode log."""
+    log = {f"Course/{o}": sum(r["outcome"] == o for r in records) / len(records) for o in OUTCOMES}
+    for key in ("progress_m", "pits_cleared"):
+        log[f"Course/{key}"] = sum(cast(float, r[key]) for r in records) / len(records)
+    return log
 
 
 @configclass

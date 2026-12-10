@@ -1,12 +1,14 @@
 """Headless evaluation of locomotion policies in any registered task, over each env's first episodes.
 
-Return, falls, episode length, tracking errors and episode means; envs that report their episodes (strip crossings,
-the Mixed tiles) add their own summary of them. Policies are checkpoints, loaded as the actor their run built, or
-TorchScript exports (`export`, for RMA). Strip crossings per speed are `oamt-strip`.
+Return, falls, episode length, tracking errors and episode means. Envs that report their episodes (strip crossings,
+the Mixed tiles, the course) add their own summary of them with a 95% bootstrap interval; the records are saved with
+the results. Policies are checkpoints, loaded as the actor their run built, or TorchScript exports (`export`, for
+RMA). Strip crossings per speed are `oamt-strip`.
 """
 
 import json
 import math
+import subprocess
 import zipfile
 from collections import defaultdict
 from pathlib import Path
@@ -35,6 +37,7 @@ from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner  # noqa: E402
+from oamt.stats import bootstrap_interval  # noqa: E402
 
 REWARD = "Episode_Reward/"
 app = cyclopts.App(help=__doc__)
@@ -108,7 +111,7 @@ def rollout(env: RslRlVecEnvWrapper, policy: Policy, episodes_per_env: int) -> d
     ang_err = torch.zeros(num_envs, dtype=torch.float64, device=base.device)
     samples = torch.zeros(num_envs, device=base.device)
     episodes = EpisodeMeans()
-    # one record per finished episode, from envs that report them (strip crossings, Mixed tiles)
+    # one record per finished episode, from envs that report them (strip crossings, Mixed tiles, the course)
     records: list[dict[str, object]] = []
     finished = torch.zeros(num_envs, dtype=torch.long, device=base.device)
     while (live := finished < episodes_per_env).any():  # live: in a counted episode
@@ -140,8 +143,9 @@ def rollout(env: RslRlVecEnvWrapper, policy: Policy, episodes_per_env: int) -> d
     returns, lengths = table[:, 0], table[:, 1]
     count = len(table)
     episode_log = getattr(base, "episode_log", None)
+    reported = bool(records) and episode_log is not None
     # an env that reports its episodes has its entries taken from those
-    means = episodes.means() | (episode_log(records) if records and episode_log else {})
+    means = episodes.means() | (episode_log(records) if reported else {})
     steps = samples.sum().item()
     return {
         "num_episodes": count,
@@ -159,6 +163,8 @@ def rollout(env: RslRlVecEnvWrapper, policy: Policy, episodes_per_env: int) -> d
             f"Termination/{term}": n / count
             for term, n in zip(terms, ended_by.sum(1).tolist(), strict=True)
         },
+        "episode_metrics_ci": bootstrap_interval(episode_log, [records]) if reported else {},
+        "episodes": records,
     }
 
 
@@ -265,7 +271,12 @@ def main(
     lines.append("")
     for label, r in results.items():
         metrics = cast("dict[str, float]", r["episode_metrics"])
-        lines.extend(f"{label:<16}{value:>10.3f}  {key}" for key, value in metrics.items())
+        cis = cast("dict[str, tuple[float, float]]", r["episode_metrics_ci"])
+        lines.extend(
+            f"{label:<16}{value:>10.3f}  {key}"
+            + (f"  [{cis[key][0]:.3f}, {cis[key][1]:.3f}]" if key in cis else "")
+            for key, value in metrics.items()
+        )
     print("\n".join(lines))  # noqa: T201  # CLI report
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -275,11 +286,23 @@ def main(
                     "task": task,
                     "num_envs": env_cfg.scene.num_envs,
                     "episodes_per_env": episodes_per_env,
+                    "seed": seed,
+                    "physics": physics,
+                    "overrides": list(overrides),
+                    "commit": _commit(),
                     "results": results,
                 },
                 indent=2,
             )
         )
+
+
+def _commit() -> str:
+    """The checkout's commit, `-dirty` if it has changes."""
+    cmd = ["git", "describe", "--always", "--dirty"]
+    return subprocess.run(
+        cmd, cwd=Path(__file__).parent, capture_output=True, text=True
+    ).stdout.strip()
 
 
 @app.command
