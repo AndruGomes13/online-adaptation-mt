@@ -9,9 +9,10 @@ from isaaclab.utils import configclass
 from isaaclab_tasks.core.velocity.config.g1.agents.rsl_rl_ppo_cfg import G1RoughPPORunnerCfg
 from isaaclab_tasks.core.velocity.config.g1.rough_env_cfg import G1RoughEnvCfg
 
+from oamt.grounds.soil import Foot
 from oamt.tasks import mdp as oamt_mdp
 from oamt.tasks.bench import EventsCfgTiles, blind_on_physx, use_mixed_ground
-from oamt.tasks.g1.rwm import ObservationsCfgRwm
+from oamt.tasks.g1.rwm import FOOT, ObservationsCfgRwm
 from oamt.tasks.rma import (
     RMA_ACTOR,
     RMA_OBS_GROUPS,
@@ -29,6 +30,7 @@ BASE = "torso_link"
 @configclass
 class G1BenchEnvCfg(G1RoughEnvCfg):
     observations: ObservationsCfgRwm = ObservationsCfgRwm()
+    foot: Foot = FOOT
 
     def __post_init__(self) -> None:
         super().__post_init__()

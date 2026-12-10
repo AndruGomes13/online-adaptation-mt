@@ -16,6 +16,7 @@ from isaaclab_tasks.core.velocity import mdp
 from isaaclab_tasks.core.velocity.config.g1.flat_env_cfg import G1FlatEnvCfg as IsaacLabG1FlatEnvCfg
 from isaaclab_tasks.core.velocity.velocity_env_cfg import ObservationsCfg
 
+from oamt.grounds.soil import Foot
 from oamt.rwm.cfg import (
     RslRlMbpoPpoAlgorithmCfg,
     RslRlMbpoPpoRunnerCfg,
@@ -26,10 +27,14 @@ from oamt.rwm.cfg import (
 from oamt.tasks import mdp as oamt_mdp
 
 FEET = ".*_ankle_roll_link"
+# the collision box under each ankle roll link of `g1_minimal.usd`: 0.203 x 0.065 m, its bottom 3.4 cm below the link
+FOOT = Foot(FEET, half_size=(0.1016, 0.0327), offset=(0.0359, 0.0, -0.0344))
 
 
 @configclass
 class G1FlatEnvCfg(IsaacLabG1FlatEnvCfg):
+    foot: Foot = FOOT
+
     def __post_init__(self) -> None:
         super().__post_init__()
         # one joint and body order, the state layout below, under every backend

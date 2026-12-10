@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
@@ -11,12 +11,18 @@ from isaaclab.managers import ObservationGroupCfg
 from isaaclab.utils import configclass
 
 from oamt.tasks.anymal_d.rma import BenchMixedRmaAdaptEnvCfg
+from oamt.tasks.g1.bench import G1BenchMixedRmaAdaptEnvCfg
 
-if TYPE_CHECKING:
+if TYPE_CHECKING:  # a mixin: typed as the velocity env config, `object` at runtime
     from isaaclab.envs import ManagerBasedEnv
+    from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
+
+    _VelocityEnvCfg = LocomotionVelocityRoughEnvCfg
+else:
+    _VelocityEnvCfg = object
 
 # (vx [m/s], vy [m/s], yaw rate [rad/s]); at <= 0.6 m/s for the duration a robot stays on its 8 m tile
-COMMANDS = ((0.6, 0.0, 0.0), (-0.6, 0.0, 0.0), (0.0, 0.5, 0.0), (0.0, 0.0, 1.0))
+COMMANDS = [(0.6, 0.0, 0.0), (-0.6, 0.0, 0.0), (0.0, 0.5, 0.0), (0.0, 0.0, 1.0)]
 DURATION_S = 5.0
 # One coefficient per body and "max" combine on PhysX: PhysX otherwise multiplies the robot's 0.6 and the
 # ground's 1.0 while MuJoCo takes the larger of the two, a hidden 0.6 vs 1.0 difference.
@@ -24,12 +30,13 @@ FRICTION = 0.6
 
 
 class FixedVelocityCommand(UniformVelocityCommand):
-    """`COMMANDS[i % len(COMMANDS)]` for env i, from the first sampling on."""
+    """`tile_commands[i % len(tile_commands)]` for env i, from the first sampling on."""
 
     def __init__(self, cfg: UniformVelocityCommandCfg, env: ManagerBasedEnv) -> None:
         super().__init__(cfg, env)
-        self.commands = torch.tensor(COMMANDS, device=self.device).repeat(
-            self.num_envs // len(COMMANDS), 1
+        commands = cast(Tiles, env.cfg).tile_commands
+        self.commands = torch.tensor(commands, device=self.device).repeat(
+            self.num_envs // len(commands), 1
         )
 
     def _resample_command(self, env_ids: Sequence[int]) -> None:
@@ -37,15 +44,17 @@ class FixedVelocityCommand(UniformVelocityCommand):
 
 
 @configclass
-class MixedTilesEnvCfg(BenchMixedRmaAdaptEnvCfg):
-    """The RMA phase-2 Mixed env: `policy` and `history` for phase 2, `env_factors` for the RMA oracle."""
+class Tiles(_VelocityEnvCfg):
+    """Mixed into the RMA phase-2 Mixed env: `policy` and `history` for phase 2, `env_factors` for the RMA oracle."""
+
+    tile_commands: list[tuple[float, float, float]] = COMMANDS
 
     def __post_init__(self) -> None:
         super().__post_init__()
         gen = self.scene.terrain.terrain_generator
         assert gen is not None
         gen.seed = 0
-        self.scene.num_envs = gen.num_rows * gen.num_cols * len(COMMANDS)
+        self.scene.num_envs = gen.num_rows * gen.num_cols * len(self.tile_commands)
         self.episode_length_s = DURATION_S
         # the generator keeps its curriculum layout; only the level moves stop
         self.curriculum.terrain_levels = None
@@ -69,3 +78,14 @@ class MixedTilesEnvCfg(BenchMixedRmaAdaptEnvCfg):
         # standing and heading envs are drawn in `_resample_command` only, so with it overridden none are
         self.commands.base_velocity.class_type = FixedVelocityCommand
         self.commands.base_velocity.debug_vis = False
+
+
+@configclass
+class MixedTilesEnvCfg(Tiles, BenchMixedRmaAdaptEnvCfg):
+    """The ANYmal-D on the tiles."""
+
+
+@configclass
+class G1MixedTilesEnvCfg(Tiles, G1BenchMixedRmaAdaptEnvCfg):
+    # the G1 trains forward and turning only
+    tile_commands = [(0.6, 0.0, 0.0), (0.3, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)]

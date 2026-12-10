@@ -1,6 +1,6 @@
-"""The strip-crossing task: a benchmark policy's ANYmal-D walking one constant-speed crossing per episode.
+"""The strip-crossing task: a benchmark policy's robot walking one constant-speed crossing per episode.
 
-`StripEnvCfg.strip` sets the strip and its ground; `oamt.strip.crossing_env.StripEnv` builds them and tracks each
+`Strip.strip` sets the strip and its ground; `oamt.strip.crossing_env.StripEnv` builds them and tracks each
 crossing, whose outcome ends the episode (`StripTerminationsCfg`). `Walk` is what the strip shares with the course
 (`oamt.course`): the policy's robot walking straight ahead at a constant speed over grounds. `strip_task` puts the
 policy of any velocity task on the strip.
@@ -20,7 +20,11 @@ from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
-from isaaclab_tasks.core.velocity.velocity_env_cfg import EventsCfg, RoughPhysicsCfg
+from isaaclab_tasks.core.velocity.velocity_env_cfg import (
+    EventsCfg,
+    RoughPhysicsCfg,
+    TerminationsCfg,
+)
 
 from oamt.grounds.base import GroundsTerm
 from oamt.sand.mdp import reset_sand_history
@@ -28,6 +32,7 @@ from oamt.strip import mdp
 from oamt.strip.layout import LONG_STRIP, MATERIAL_STRIP, PITS, StripLayout
 from oamt.strip.scene import Ground
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
+from oamt.tasks.g1 import bench as g1
 from oamt.tasks.rma import add_history
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
@@ -115,6 +120,8 @@ class StripTerminationsCfg:
     veered = DoneTerm(func=mdp.crossing_outcome, params={"outcome": "veered"})
     stuck = DoneTerm(func=mdp.crossing_outcome, params={"outcome": "stuck"}, time_out=True)
     diverged = DoneTerm(func=mdp.crossing_outcome, params={"outcome": "diverged"})
+    # for the robot's config to retarget; `Walk` drops it
+    base_contact = TerminationsCfg().base_contact
 
 
 @configclass
@@ -172,6 +179,7 @@ class Walk(_VelocityEnvCfg):
         events.reset_base.params["velocity_range"] = {}
         for name in list(vars(self.rewards)):
             setattr(self.rewards, name, None)
+        self.terminations.base_contact = None
         self.curriculum.terrain_levels = None
 
     def play_mode(self) -> None:
@@ -203,12 +211,20 @@ class StripEnvCfg(Strip, BenchFlatEnvCfg):
     """The flat benchmark task on the strip."""
 
 
-def material_env_cfg(ground: str, long: bool = False) -> StripEnvCfg:
-    """The material suite's strip with `ground` in its pit; `long`: the long pit at 1 m/s.
+@configclass
+class G1StripEnvCfg(Strip, g1.G1BenchEnvCfg):
+    """The G1's benchmark task on the strip."""
+
+
+STRIP_CFGS: dict[str, type[Strip]] = {"AnymalD": StripEnvCfg, "G1": G1StripEnvCfg}
+
+
+def material_env_cfg(ground: str, long: bool = False, robot: str = "AnymalD") -> Strip:
+    """`robot`'s material-suite strip with `ground` in its pit; `long`: the long pit at 1 m/s.
 
     Gravel runs on PhysX, where its stones hold.
     """
-    cfg = StripEnvCfg()
+    cfg = STRIP_CFGS[robot]()
     depth, ramp = PITS[ground]
     if long:
         cast(StripVelocityCommandCfg, cfg.commands.base_velocity).speeds = [1.0]

@@ -16,6 +16,7 @@ import torch
 from isaaclab.envs import mdp
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
+from isaaclab_tasks.core.velocity.velocity_env_cfg import TerminationsCfg
 
 from oamt.grounds.patch import Patch
 from oamt.strip.env import Walk
@@ -23,6 +24,7 @@ from oamt.strip.layout import PITS, Box, StripLayout
 from oamt.strip.metrics import FALL_GRAVITY_Z, FALL_HEIGHT, floor_z
 from oamt.strip.scene import GROUNDS
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
+from oamt.tasks.g1 import bench as g1
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
     from isaaclab.envs import ManagerBasedRLEnv
@@ -92,7 +94,7 @@ class CourseCfg:
 
 
 def past_course(env: ManagerBasedRLEnv) -> torch.Tensor:
-    course = cast(CourseEnvCfg, env.cfg).course
+    course = cast(Course, env.cfg).course
     x = env.scene["robot"].data.root_pos_w.torch[:, 0] - env.scene.env_origins[:, 0]
     return x > course.length + course.finish_margin
 
@@ -102,7 +104,7 @@ def fell(env: ManagerBasedRLEnv) -> torch.Tensor:
 
     That is the ground's surface or, in a pit the robot wades through, the pit's floor, ramps included.
     """
-    course, robot = cast(CourseEnvCfg, env.cfg).course, env.scene["robot"]
+    course, robot = cast(Course, env.cfg).course, env.scene["robot"]
     pos = robot.data.root_pos_w.torch - env.scene.env_origins
     floor = torch.zeros_like(pos[:, 2])
     for i, ground in enumerate(course.grounds):
@@ -134,9 +136,21 @@ class CourseTerminationsCfg:
     done = DoneTerm(func=past_course, time_out=True)
     fell = DoneTerm(func=fell)
     diverged = DoneTerm(func=diverged)
+    # for the robot's config to retarget; `Walk` drops it
+    base_contact = TerminationsCfg().base_contact
 
 
 @configclass
-class CourseEnvCfg(Walk, BenchFlatEnvCfg):
+class Course(Walk):
     course: CourseCfg = CourseCfg()
     terminations: CourseTerminationsCfg = CourseTerminationsCfg()
+
+
+@configclass
+class CourseEnvCfg(Course, BenchFlatEnvCfg):
+    """The flat benchmark task on the course."""
+
+
+@configclass
+class G1CourseEnvCfg(Course, g1.G1BenchEnvCfg):
+    """The G1's benchmark task on the course."""

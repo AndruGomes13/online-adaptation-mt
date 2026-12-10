@@ -236,13 +236,24 @@ def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> 
 
 
 def test_play_mode_works_on_the_strip_and_course() -> None:
-    from oamt.course.env import CourseEnvCfg  # noqa: PLC0415
-    from oamt.strip.env import StripEnvCfg  # noqa: PLC0415
+    from oamt.course.env import CourseEnvCfg, G1CourseEnvCfg  # noqa: PLC0415
+    from oamt.strip.env import G1StripEnvCfg, StripEnvCfg  # noqa: PLC0415
 
-    for cfg in (StripEnvCfg(), CourseEnvCfg()):
+    for cfg in (StripEnvCfg(), CourseEnvCfg(), G1StripEnvCfg(), G1CourseEnvCfg()):
         cfg.play_mode()
         assert cfg.scene.num_envs <= 50
         assert not cfg.observations.policy.enable_corruption
+
+
+def test_the_g1_walks_on_its_soles_with_only_the_walk_terminations() -> None:
+    from oamt.course.env import G1CourseEnvCfg  # noqa: PLC0415
+    from oamt.strip.env import G1StripEnvCfg  # noqa: PLC0415
+    from oamt.tasks.g1.bench import FOOT  # noqa: PLC0415
+
+    for cfg in (G1StripEnvCfg(), G1CourseEnvCfg()):
+        assert cfg.foot == FOOT
+        # G1RoughEnvCfg retargets `base_contact`; the contact sensor it reads is gone
+        assert cfg.terminations.base_contact is None and cfg.scene.contact_forces is None
 
 
 def test_dug_sand_adds_no_rigid_body_to_the_strip() -> None:  # the benchmark suite's scene

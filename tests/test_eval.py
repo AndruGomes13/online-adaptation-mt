@@ -12,8 +12,8 @@ from rsl_rl.models import MLPModel
 from tensordict import TensorDict
 
 from oamt.cli.eval import EpisodeMeans, load_policy, rollout
-from oamt.course.env import CourseEnvCfg
-from oamt.strip.env import StripEnvCfg
+from oamt.course.env import CourseEnvCfg, G1CourseEnvCfg
+from oamt.strip.env import G1StripEnvCfg, StripEnvCfg
 from oamt.tasks.rma import HISTORY_LENGTH
 
 
@@ -140,7 +140,7 @@ def test_an_export_runs_on_the_groups_its_inputs_name(tmp_path: Path) -> None:
 
 
 def test_strip_and_course_keep_the_rma_history() -> None:
-    for cfg in (StripEnvCfg(), CourseEnvCfg()):
+    for cfg in (StripEnvCfg(), CourseEnvCfg(), G1StripEnvCfg(), G1CourseEnvCfg()):
         groups = {n for n, g in vars(cfg.observations).items() if g is not None}
         assert groups == {"policy", "history"}
         history = cfg.observations.history  # ty: ignore[missing-attribute]  # added by `Walk`

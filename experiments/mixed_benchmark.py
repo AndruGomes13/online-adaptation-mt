@@ -1,8 +1,8 @@
 """The Mixed benchmark: the Mixed tiles on PhysX and on Newton, the material and long strips, and the course.
 
 Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ...
-[--tiles-only oracle=<rma phase-1 run>/model_1499.pt]`; a label given several times (one checkpoint per training
-seed) is one method, its seeds pooled.
+[--tiles-only oracle=<rma phase-1 run>/model_1499.pt] [--robot G1]`; a label given several times (one checkpoint per
+training seed) is one method, its seeds pooled.
 
 The tiles on both simulators separate the simulator change from the new grounds. Each condition is one `oamt-eval`
 process, saved as `<out>/<condition>.json`, and a condition whose file exists is skipped, so a crashed run resumes.
@@ -18,6 +18,7 @@ import sys
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 import cyclopts
 import gymnasium as gym
@@ -28,8 +29,8 @@ from oamt.stats import bootstrap_interval
 from oamt.strip.layout import PITS
 from oamt.tasks import material_task
 
+Robot = Literal["AnymalD", "G1"]
 EVAL = [sys.executable, "-m", "oamt.cli.eval"]
-TILES = "Oamt-Bench-Mixed-Tiles-AnymalD"
 TILE_ARGS = ["--episodes-per-env", "1"]
 # one crossing per env, the material suite's speeds cycled over the envs: 32 per speed
 STRIP_ARGS = ["--num-envs", "96", "--episodes-per-env", "1"]
@@ -37,13 +38,18 @@ STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"
 # 64 crossings or course runs: a share's 95% interval is at most about +-0.12
 ARGS_64 = ["--num-envs", "64", "--episodes-per-env", "1"]
 
-CONDITIONS: dict[str, tuple[str, list[str]]] = {
-    "tiles_ovphysx": (TILES, [*TILE_ARGS, "--physics", "ovphysx"]),
-    "tiles_newton": (TILES, [*TILE_ARGS, "--physics", "newton_mjwarp"]),
-    **{f"strip_{g}": (material_task(g), STRIP_ARGS) for g in PITS},
-    **{f"long_{g}": (material_task(g, long=True), ARGS_64) for g in PITS},
-    "course": ("Oamt-Course-AnymalD", ARGS_64),
-}
+
+def conditions(robot: Robot) -> dict[str, tuple[str, list[str]]]:
+    """Each condition's task and `oamt-eval` arguments, for `robot`."""
+    tiles = f"Oamt-Bench-Mixed-Tiles-{robot}"
+    return {
+        "tiles_ovphysx": (tiles, [*TILE_ARGS, "--physics", "ovphysx"]),
+        "tiles_newton": (tiles, [*TILE_ARGS, "--physics", "newton_mjwarp"]),
+        **{f"strip_{g}": (material_task(g, long=False, robot=robot), STRIP_ARGS) for g in PITS},
+        **{f"long_{g}": (material_task(g, long=True, robot=robot), ARGS_64) for g in PITS},
+        "course": (f"Oamt-Course-{robot}", ARGS_64),
+    }
+
 
 app = cyclopts.App(help=__doc__)
 
@@ -79,6 +85,7 @@ def main(
     policies: list[str],
     *,
     tiles_only: tuple[str, ...] = (),
+    robot: Robot = "AnymalD",
     seed: int = 42,
     out: Path | None = None,
 ) -> None:
@@ -87,17 +94,18 @@ def main(
     Args:
         policies: `label=path`, one per checkpoint; repeat a label for a method's seeds.
         tiles_only: `label=path` of policies that read Mixed-only groups (the RMA oracle reads `env_factors`).
+        robot: The robot of the tasks, `AnymalD` or `G1`.
         seed: Evaluation seed (`oamt-eval --seed`).
         out: Results directory.
     """
-    specs, tile_specs = _policies(policies), _policies(tiles_only)
+    specs, tile_specs, runs = _policies(policies), _policies(tiles_only), conditions(robot)
     spelled = json.dumps(
-        {"conditions": CONDITIONS, "policies": [specs, tile_specs], "seed": seed}, sort_keys=True
+        {"conditions": runs, "policies": [specs, tile_specs], "seed": seed}, sort_keys=True
     )
     out = out or Path("logs/mixed_benchmark") / hashlib.sha1(spelled.encode()).hexdigest()[:8]
-    for name, (task, args) in CONDITIONS.items():
+    for name, (task, args) in runs.items():
         path = out / f"{name}.json"
-        run = [*specs, *tile_specs] if task == TILES else specs
+        run = [*specs, *tile_specs] if name.startswith("tiles_") else specs
         if path.exists():
             done = json.loads(path.read_text())
             ran = [f"{k}={r['checkpoint']}" for k, r in done["results"].items()]
@@ -168,7 +176,7 @@ def summarize(out: Path) -> None:
         ),
     )
     sims = {"PhysX": physx, "Newton": newton}
-    strips = {c: _estimates(out, c) for c in CONDITIONS if c.startswith(("strip_", "long_"))}
+    strips = {f"{k}_{g}": _estimates(out, f"{k}_{g}") for k in ("strip", "long") for g in PITS}
     course = _estimates(out, "course")
     tables = [
         _table(

@@ -12,7 +12,8 @@ from isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg import (
 )
 from isaaclab_tasks.core.velocity.config.anymal_d.rough_env_cfg import AnymalDRoughEnvCfg
 
-from oamt.tasks.anymal_d.common import ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
+from oamt.grounds.soil import Foot
+from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
 from oamt.tasks.bench import (
     DR_DAMPING,
     DR_STIFFNESS,
@@ -32,6 +33,7 @@ class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
 
     observations: ObservationsCfgRwm = ObservationsCfgRwm()
     rewards: RewardsCfgTrain = RewardsCfgTrain()
+    foot: Foot = FOOT
 
     def __post_init__(self) -> None:
         super().__post_init__()
