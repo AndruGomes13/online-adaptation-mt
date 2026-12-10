@@ -300,8 +300,9 @@ def test_a_material_task_is_its_material_suite_condition(ground: str) -> None:
     from isaaclab_tasks.utils import resolve_task_config  # noqa: PLC0415
 
     from oamt.strip.env import strip_task  # noqa: PLC0415
+    from oamt.tasks import material_task  # noqa: PLC0415
 
-    task = f"Oamt-Strip-{ground.title()}-AnymalD"
+    task = material_task(ground)
     assert strip_task(task) == task
     experiment = Path(__file__).parents[1] / "experiments/material_suite.py"
     condition = runpy.run_path(str(experiment))["CONDITIONS"][ground]
