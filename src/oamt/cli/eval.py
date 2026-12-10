@@ -1,8 +1,9 @@
 """Headless evaluation of locomotion policies in any registered task, over each env's first episodes.
 
 Return, falls, episode length, tracking errors and episode means; envs that report their episodes add their own
-summary of them, and the records are saved with the results. Policies are checkpoints, loaded as the actor their run
-built, or TorchScript exports (`export`, for RMA). Strip crossings per speed are `oamt-strip`.
+summary of them with a 95% bootstrap interval, and the records are saved with the results. Policies are checkpoints,
+loaded as the actor their run built, or TorchScript exports (`export`, for RMA). Strip crossings per speed are
+`oamt-strip`.
 """
 
 import json
@@ -35,6 +36,7 @@ from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner, git_commit  # noqa: E402
+from oamt.stats import bootstrap_interval  # noqa: E402
 
 REWARD = "Episode_Reward/"
 app = cyclopts.App(help=__doc__)
@@ -137,8 +139,9 @@ def rollout(env: RslRlVecEnvWrapper, policy: Policy, episodes_per_env: int) -> d
     returns, lengths = table[:, 0], table[:, 1]
     count = len(table)
     episode_log = getattr(base, "episode_log", None)
+    reported = bool(records) and episode_log is not None
     # an env that reports its episodes has its entries taken from those
-    means = episodes.means() | (episode_log(records) if records and episode_log else {})
+    means = episodes.means() | (episode_log(records) if reported else {})
     steps = samples.sum().item()
     return {
         "num_episodes": count,
@@ -156,6 +159,7 @@ def rollout(env: RslRlVecEnvWrapper, policy: Policy, episodes_per_env: int) -> d
             f"Termination/{term}": n / count
             for term, n in zip(terms, ended_by.sum(1).tolist(), strict=True)
         },
+        "episode_metrics_ci": bootstrap_interval(episode_log, [records]) if reported else {},
         "episodes": records,
     }
 
@@ -254,7 +258,12 @@ def main(
     lines.append("")
     for label, r in results.items():
         metrics = cast("dict[str, float]", r["episode_metrics"])
-        lines.extend(f"{label:<16}{value:>10.3f}  {key}" for key, value in metrics.items())
+        cis = cast("dict[str, tuple[float, float]]", r["episode_metrics_ci"])
+        lines.extend(
+            f"{label:<16}{value:>10.3f}  {key}"
+            + (f"  [{cis[key][0]:.3f}, {cis[key][1]:.3f}]" if key in cis else "")
+            for key, value in metrics.items()
+        )
     print("\n".join(lines))  # noqa: T201  # CLI report
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)
