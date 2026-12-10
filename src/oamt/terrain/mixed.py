@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import torch
 import trimesh
 from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 from isaaclab.terrains import (
@@ -14,7 +15,7 @@ from isaaclab.terrains import (
 from isaaclab.terrains.trimesh.utils import make_plane
 from isaaclab.utils import configclass
 
-from oamt.terrain.layout import contact_levels
+from oamt.terrain.layout import contact_levels, tile_value
 from oamt.terrain.tiles import spawn_tile, tile_prim_name
 
 COMPLIANT_TILE = "compliant_flat"
@@ -52,6 +53,7 @@ class MixedTerrainImporter(TerrainImporter):
 
     cfg: MixedTerrainImporterCfg
     compliant_tiles: list[tuple[int, int, float]]  # (row, column, stiffness)
+    tile_stiffness: torch.Tensor  # (num_rows, num_cols) [N/m], 0 on the other tiles
 
     def __init__(self, cfg: MixedTerrainImporterCfg) -> None:
         gen = cfg.terrain_generator
@@ -71,9 +73,11 @@ class MixedTerrainImporter(TerrainImporter):
         assert self.terrain_origins is not None
         origins = self.terrain_origins.cpu().numpy()
         self.compliant_tiles = []
+        self.tile_stiffness = torch.zeros(gen.num_rows, gen.num_cols, device=self.device)
         for (i, j), level in zip(tiles, levels, strict=True):
             prim_path = f"{cfg.prim_path}/{tile_prim_name(i, j, stiffness[level])}"
             self.compliant_tiles.append((i, j, float(stiffness[level])))
+            self.tile_stiffness[i, j] = float(stiffness[level])
             center = (float(origins[i, j, 0]), float(origins[i, j, 1]))
             spawn_tile(
                 prim_path,
@@ -85,6 +89,15 @@ class MixedTerrainImporter(TerrainImporter):
                 damping[level],
             )
             self.terrain_prim_paths.append(prim_path)
+
+    def stiffness_at(self, positions_w: torch.Tensor) -> torch.Tensor:
+        """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...).
+
+        Positions on the rigid border read the nearest edge tile.
+        """
+        gen = self.cfg.terrain_generator
+        assert gen is not None
+        return tile_value(self.tile_stiffness, positions_w, gen.size)
 
 
 @configclass

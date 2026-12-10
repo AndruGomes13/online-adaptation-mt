@@ -10,6 +10,7 @@ from isaaclab.assets import Articulation
 from isaaclab.managers import ManagerTermBase, ObservationTermCfg, SceneEntityCfg
 from isaaclab.sensors import ContactSensor
 
+from oamt.terrain.mixed import MixedTerrainImporter
 from oamt.terrain.mujoco_contacts import soft_tiles_like_physx
 from oamt.terrain.tiles import TileTerrainImporter
 
@@ -89,9 +90,9 @@ class ground_and_body_factors(ManagerTermBase):  # noqa: N801  # Isaac Lab names
         asset_cfg = cfg.params.get("asset_cfg") or SceneEntityCfg("robot")
         self.robot = cast(Articulation, env.scene[asset_cfg.name])
         terrain = env.scene.terrain
-        if not isinstance(terrain, TileTerrainImporter):
+        if not isinstance(terrain, TileTerrainImporter | MixedTerrainImporter):
             raise TypeError(
-                f"ground_and_body_factors needs the tile ground, got {type(terrain).__name__}."
+                f"ground_and_body_factors needs the tile or Mixed ground, got {type(terrain).__name__}."
             )
         self.terrain = terrain
         self.foot_ids, _ = self.robot.find_bodies(
