@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 from isaaclab.assets import Articulation
-from isaaclab.managers import ManagerTermBase, ObservationTermCfg, SceneEntityCfg
+from isaaclab.managers import EventTermCfg, ManagerTermBase, ObservationTermCfg, SceneEntityCfg
 from isaaclab.sensors import ContactSensor
 
 from oamt.terrain.mixed import MixedTerrainImporter
-from oamt.terrain.mujoco_contacts import soft_tiles_like_physx
+from oamt.terrain.mujoco_contacts import slippery_tiles_like_physx, soft_tiles_like_physx
 from oamt.terrain.tiles import TileTerrainImporter
 
 if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Kit on Isaac Sim
@@ -51,10 +51,11 @@ def joint_pos_stand_still(
     return torch.sum(torch.abs(joint_pos - default_joint_pos), dim=1) * (command < threshold)
 
 
-def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor | None) -> None:
-    """Startup event: on Newton, make the soft tiles behave like PhysX's compliant contact.
+def newton_tiles_like_physx(env: ManagerBasedEnv, env_ids: torch.Tensor | None) -> None:
+    """Startup event: on Newton, make the soft and slippery tiles behave like on PhysX.
 
-    A no-op on other backends, without a terrain (the strip env) and on a ground with no soft tile.
+    The soft tiles like PhysX's compliant contact, the slippery ones like its "min" friction. A no-op on other
+    backends, without a terrain (the strip env) and on a ground with no soft or slippery tile.
     """
     from oamt.grounds.base import on_newton  # noqa: PLC0415  # loads USD, which must wait for Kit
 
@@ -62,6 +63,75 @@ def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor | None) -> Non
     if terrain is None or not on_newton(env.cfg):
         return
     soft_tiles_like_physx(terrain.cfg.prim_path)
+    slippery_tiles_like_physx(terrain.cfg.prim_path)
+
+
+class robot_friction(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes like functions
+    """Startup event: one static and one dynamic (at most the static) friction per robot, kept for RMA's env factors.
+
+    PhysX only: MuJoCo takes the larger of it and the ground's 1.0.
+    """
+
+    def __init__(self, cfg: EventTermCfg, env: ManagerBasedEnv) -> None:
+        super().__init__(cfg, env)
+        self.robot = cast(Articulation, env.scene["robot"])
+        # until the startup draw: the observation manager, built before it, only reads their shape
+        self.static = torch.zeros(env.num_envs, device=env.device)
+        self.dynamic = torch.zeros(env.num_envs, device=env.device)
+
+    def __call__(
+        self,
+        env: ManagerBasedEnv,
+        env_ids: torch.Tensor | None,
+        static_friction_range: tuple[float, float],
+        dynamic_friction_range: tuple[float, float],
+    ) -> None:
+        ids = torch.arange(env.num_envs, device=env.device) if env_ids is None else env_ids
+        static = torch.empty(len(ids), device=env.device).uniform_(*static_friction_range)
+        dynamic = torch.empty(len(ids), device=env.device).uniform_(*dynamic_friction_range)
+        self.static[ids] = static
+        self.dynamic[ids] = torch.minimum(dynamic, static)
+        write_robot_friction(env, self.robot, ids, self.static[ids], self.dynamic[ids])
+
+
+def write_robot_friction(
+    env: ManagerBasedEnv,
+    robot: Articulation,
+    ids: torch.Tensor,
+    static: torch.Tensor,
+    dynamic: torch.Tensor,
+) -> None:
+    """Set every shape of the robots `ids` to their friction, as `randomize_rigid_body_material` writes it."""
+    import warp as wp  # noqa: PLC0415
+
+    from oamt.grounds.base import on_newton  # noqa: PLC0415  # loads USD, which must wait for Kit
+
+    if on_newton(env.cfg):
+        from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
+        from newton import ModelFlags  # noqa: PLC0415
+
+        model = NewtonManager.get_model()
+        mu = wp.to_torch(robot.root_view.get_attribute("shape_material_mu", model)[:, 0])
+        mu[ids.to(mu.device)] = static.to(mu.device).unsqueeze(-1)
+        NewtonManager.add_model_change(ModelFlags.SHAPE_PROPERTIES)
+        return
+    from isaaclab_ov import tensor_types as ovphysx_tt  # noqa: PLC0415
+
+    # guarded upstream for older ovphysx wheels, so possibly missing to the type checker
+    kind = ovphysx_tt.SHAPE_FRICTION_AND_RESTITUTION  # ty: ignore[possibly-missing-attribute]
+    view = robot.root_view
+    materials = wp.to_torch(
+        view.get_attribute(kind)
+    )  # (envs, shapes, [static, dynamic, restitution])
+    rows = ids.to(materials.device)
+    materials[rows, :, 0] = static.to(materials.device).unsqueeze(-1)
+    materials[rows, :, 1] = dynamic.to(materials.device).unsqueeze(-1)
+    # OVPhysX requires the full source buffer for indexed writes
+    view.set_attribute(
+        kind,
+        wp.from_torch(materials.contiguous(), dtype=wp.float32),
+        indices=wp.from_torch(rows.to(torch.int32)),
+    )
 
 
 # Stiffness feature log10(k) - 5 maps the DR levels (5e3 .. 5e5 N/m) to about [-1.3, 0.7]; rigid contact

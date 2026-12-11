@@ -30,3 +30,24 @@ def test_episode_log_counts_falls_and_averages_upright_errors() -> None:
     assert math.isnan(log["Tiles/slope/lin_vel_err"])  # no robot stayed up
     assert log["Tiles/all/fell"] == 0.5
     assert log["Tiles/all/lin_vel_err"] == pytest.approx(0.3)
+
+
+def test_episode_log_also_groups_the_flat_tiles_by_friction() -> None:
+    def rec(group: str, friction: str | None, fell: bool) -> dict[str, object]:
+        return {
+            "group": group,
+            "friction_group": friction,
+            "fell": fell,
+            "lin_vel_err": 0.1,
+            "yaw_rate_err": 0.1,
+        }
+
+    log = TilesEnv.episode_log(
+        [rec("compliant rigid", "slippery mu=0.30", True), rec("compliant k=5e+03", "slippery mu=0.30", False),
+         rec("compliant rigid", "not slippery", False), rec("stairs", None, False)]
+    )  # fmt: skip
+    assert log["Tiles/slippery mu=0.30/fell"] == 0.5
+    assert log["Tiles/not slippery/fell"] == 0.0
+    assert log["Tiles/compliant rigid/fell"] == 0.5
+    assert log["Tiles/all/fell"] == 0.25
+    assert not any(key.startswith("Tiles/None") for key in log)

@@ -25,8 +25,8 @@ else:
 # (vx [m/s], vy [m/s], yaw rate [rad/s]); at <= 0.6 m/s for the duration a robot stays on its 8 m tile
 COMMANDS = [(0.6, 0.0, 0.0), (-0.6, 0.0, 0.0), (0.0, 0.5, 0.0), (0.0, 0.0, 1.0)]
 DURATION_S = 5.0
-# One coefficient per body and "max" combine on PhysX: PhysX otherwise multiplies the robot's 0.6 and the
-# ground's 1.0 while MuJoCo takes the larger of the two, a hidden 0.6 vs 1.0 difference.
+# One coefficient on the robot and the ground, which PhysX would multiply while MuJoCo takes the larger: "max" on the
+# ground makes PhysX take the larger too. The slippery tiles still cap it (`slippery_material`).
 FRICTION = 0.6
 
 
@@ -66,8 +66,8 @@ class Tiles(_VelocityEnvCfg):
 
         material = self.scene.terrain.physics_material  # shared with the compliant tiles
         material.static_friction = material.dynamic_friction = FRICTION
+        # on the ground only: on the robot "max" would beat the slippery tiles
         material.friction_combine_mode = "max"
-        self.sim.physics_material = material
         events = self.events
         events.physics_material.params["static_friction_range"] = (FRICTION, FRICTION)
         events.physics_material.params["dynamic_friction_range"] = (FRICTION, FRICTION)

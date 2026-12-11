@@ -4,7 +4,7 @@ from typing import cast
 
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
-from isaaclab.utils import configclass
+from isaaclab.utils import configclass, replace
 from isaaclab_tasks.core.velocity.velocity_env_cfg import (
     EventsCfg,
     LocomotionVelocityRoughEnvCfg,
@@ -19,15 +19,19 @@ HARD_STIFFNESS = 0.0
 SOFT_STIFFNESS, SOFT_DAMPING = 5.0e3, 150.0
 DR_STIFFNESS = [5.0e3, 1.0e4, 2.0e4, 5.0e4, 1.0e5, 2.0e5, 5.0e5, HARD_STIFFNESS]
 DR_DAMPING = [SOFT_DAMPING * (k / SOFT_STIFFNESS) ** 0.5 if k > 0.0 else 0.0 for k in DR_STIFFNESS]
-# Robot friction ranges (Isaac Lab's Spot ones, widened); the ground's 1.0 under "multiply" makes them the contact's.
-# Ice (0.1) stays below them, out of distribution.
+# Robot friction, one per env as in legged_gym (whose range is 0.5-1.25), down to 0.3 like Isaac Lab's Spot; the
+# ground's 1.0 under "multiply" makes it the contact's. Ice (0.1) stays below, out of distribution.
 DR_STATIC_FRICTION = (0.3, 1.2)
 DR_DYNAMIC_FRICTION = (0.3, 1.0)
+# Friction levels of the slippery flat tiles, which cap the contact's ("min" combine), and the share of the flat
+# tiles that are slippery. Within the robot range, so the ice stays out of distribution here too.
+DR_TILE_FRICTION = [0.3, 0.45, 0.6]
+SLIPPERY_SHARE = 0.5
 
 
 @configclass
 class EventsCfgTiles(EventsCfg):
-    newton_soft_tiles = EventTerm(func=oamt_mdp.newton_soft_tiles, mode="startup")
+    newton_tiles_like_physx = EventTerm(func=oamt_mdp.newton_tiles_like_physx, mode="startup")
 
 
 def blind_on_physx(cfg: LocomotionVelocityRoughEnvCfg) -> None:
@@ -40,7 +44,10 @@ def blind_on_physx(cfg: LocomotionVelocityRoughEnvCfg) -> None:
 
 
 def use_mixed_ground(cfg: LocomotionVelocityRoughEnvCfg) -> None:
-    """Rough terrain plus flat compliant tiles in 6 of its 20 curriculum columns, and randomized robot friction."""
+    """Rough terrain plus flat compliant tiles in 6 of its 20 curriculum columns, and randomized friction.
+
+    Half the flat tiles are slippery; the robot's friction is drawn once per env.
+    """
     # configclass deep-copies the generator, so adding a sub-terrain leaves ROUGH_TERRAINS_CFG alone
     terrain = cfg.scene.terrain
     assert terrain.terrain_generator is not None
@@ -54,17 +61,14 @@ def use_mixed_ground(cfg: LocomotionVelocityRoughEnvCfg) -> None:
         visual_material=terrain.visual_material,
         stiffness=list(DR_STIFFNESS),
         damping=list(DR_DAMPING),
+        friction=list(DR_TILE_FRICTION),
+        slippery_share=SLIPPERY_SHARE,
     )
-    randomize_robot_friction(cfg)
-
-
-def randomize_robot_friction(cfg: LocomotionVelocityRoughEnvCfg) -> None:
-    """Friction drawn per robot collision shape at startup: fixed per env and foot for the whole run.
-
-    TODO: friction in the ground instead (slippery tiles with "min" combine, like the ice), so grip changes within
-    an episode, and a friction feature in RMA's env factors, which do not see this one.
-    """
-    params = cfg.events.physics_material.params
-    params["static_friction_range"] = DR_STATIC_FRICTION
-    params["dynamic_friction_range"] = DR_DYNAMIC_FRICTION
-    params["make_consistent"] = True  # dynamic <= static
+    # the robot's shapes bind no material and take this default: slippery tiles cap it (`slippery_material`)
+    cfg.sim.physics_material = replace(cfg.sim.physics_material, friction_combine_mode="min")
+    term = cfg.events.physics_material
+    term.func = oamt_mdp.robot_friction
+    term.params = {
+        "static_friction_range": DR_STATIC_FRICTION,
+        "dynamic_friction_range": DR_DYNAMIC_FRICTION,
+    }

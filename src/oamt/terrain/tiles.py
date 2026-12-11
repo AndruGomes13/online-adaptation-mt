@@ -6,6 +6,7 @@ Each tile is a static box with its own material; a single level spawns one seaml
 from __future__ import annotations
 
 import math
+from typing import cast
 
 import isaaclab.sim as sim_utils
 import numpy as np
@@ -18,7 +19,7 @@ from isaaclab.sim.spawners.materials import (
 from isaaclab.terrains import TerrainImporter, TerrainImporterCfg
 from isaaclab.utils import configclass, validate
 from isaaclab_newton.sim.spawners.materials import NewtonMaterialCfg
-from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg
+from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg, PhysxRigidBodyMaterialCfg
 
 from oamt.terrain import layout
 
@@ -28,18 +29,48 @@ _COLOR_RIGID = (0.35, 0.35, 0.38)
 _COLOR_STIFFNESS_RANGE = (1.0e3, 1.0e6)
 
 
-def _tile_color(stiffness: float) -> tuple[float, float, float]:
+_COLOR_ICE = (0.78, 0.9, 0.98)
+
+
+def _mix(
+    a: tuple[float, float, float], b: tuple[float, float, float], t: float
+) -> tuple[float, float, float]:
+    return cast(
+        tuple[float, float, float], tuple(x + t * (y - x) for x, y in zip(a, b, strict=True))
+    )
+
+
+def _tile_color(stiffness: float, friction: float | None = None) -> tuple[float, float, float]:
+    """By stiffness, then tinted toward ice the lower a slippery tile's friction."""
     if stiffness <= 0.0:
-        return _COLOR_RIGID
-    lo, hi = _COLOR_STIFFNESS_RANGE
-    t = min(max(math.log(stiffness / lo) / math.log(hi / lo), 0.0), 1.0)
-    r, g, b = (s + t * (h - s) for s, h in zip(_COLOR_SOFT, _COLOR_STIFF, strict=True))
-    return r, g, b
+        color = _COLOR_RIGID
+    else:
+        lo, hi = _COLOR_STIFFNESS_RANGE
+        t = min(max(math.log(stiffness / lo) / math.log(hi / lo), 0.0), 1.0)
+        color = _mix(_COLOR_SOFT, _COLOR_STIFF, t)
+    return (
+        color if friction is None else _mix(color, _COLOR_ICE, min(max(1.0 - friction, 0.0), 1.0))
+    )
 
 
-def tile_prim_name(row: int, col: int, stiffness: float) -> str:
-    """Soft tiles are named apart so `mujoco_contacts.soft_tiles_like_physx` can find them."""
-    return f"{'soft' if stiffness > 0.0 else 'rigid'}_{row}_{col}"
+def tile_prim_name(row: int, col: int, stiffness: float, slippery: bool = False) -> str:
+    """Soft and slippery tiles are named apart so `mujoco_contacts` can find them."""
+    return f"{'soft' if stiffness > 0.0 else 'rigid'}_{row}_{col}{'_slippery' if slippery else ''}"
+
+
+def slippery_material(base: RigidBodyMaterialBaseCfg, friction: float) -> PhysxRigidBodyMaterialCfg:
+    """`base`'s restitution, static = dynamic = `friction` under "min" combine: the tile caps the contact's friction.
+
+    PhysX uses the higher of the two shapes' combine modes (average < min < multiply < max): against a robot whose
+    material has "min" or "average" this tile decides, against "multiply" it does not. Newton needs geom priority
+    (`mujoco_contacts.slippery_tiles_like_physx`). The way the ice is built (`oamt.grounds.ice`).
+    """
+    return PhysxRigidBodyMaterialCfg(
+        static_friction=friction,
+        dynamic_friction=friction,
+        restitution=base.restitution,
+        friction_combine_mode="min",
+    )
 
 
 def tile_material(
@@ -72,15 +103,18 @@ def spawn_tile(
     thickness: float,
     stiffness: float,
     damping: float,
+    friction: float | None = None,
 ) -> None:
-    """Static box with its top face at z = 0."""
+    """Static box with its top face at z = 0; with `friction`, a slippery one (`slippery_material`)."""
     from isaaclab.sim.spawners.shapes import spawn_cuboid  # noqa: PLC0415  # loads pxr, which must wait for Kit on Isaac Sim
 
+    if friction is not None:
+        material = slippery_material(material, friction)
     cfg = sim_utils.CuboidCfg(
         size=(size_xy[0], size_xy[1], thickness),
         collision_props=sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
         physics_material=tile_material(material, stiffness, damping),
-        visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=_tile_color(stiffness)),
+        visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=_tile_color(stiffness, friction)),
     )
     spawn_cuboid(prim_path, cfg, translation=(center_xy[0], center_xy[1], -0.5 * thickness))
 
