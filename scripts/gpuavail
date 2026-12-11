@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""gpuavail: compact GPU availability across the lab machines, written for agents.
+
+Answers one question: "where can I run GPU work right now?"
+Unlike gpucheck (for humans), it drops temperatures, PIDs, command lines and
+colors. Instead it adds free memory, CUDA version, free CPU/RAM/disk and how to
+launch work on each host (ssh vs sbatch). It does not rank or recommend hosts:
+which machines to prefer is up to the caller.
+
+Usage:
+  gpuavail                  # compact text table (default)
+  gpuavail --json           # machine-readable JSON
+  gpuavail --min-mem 40     # only GPUs with at least 40 GB free
+  gpuavail host1 host2      # check specific hosts instead of the defaults
+"""
+import argparse
+import json
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
+DEFAULT_HOSTS = [
+    "asl-vega", "asl-andromeda", "asl-vulcan", "asl-voyager", "asl-maven",
+    "asl-telesto", "asl-kuiper", "asl-virgo", "asl-spirit", "asl-curiosity",
+    "genesis-pc-ts",
+]
+DISPLAY_CARD_GB = 4      # GPUs smaller than this are display cards, not compute
+IDLE_UTIL_PCT = 10       # idle = no processes, util and memory under this
+BUSY_FREE_FRACTION = 0.25  # busy = less than this share of memory free
+SSH_TIMEOUT_S = 20
+
+# Runs on each host. Prints '|'-separated records, tagged by the first field.
+REMOTE = r"""
+me=$(whoami)
+read -r load1 _ < /proc/loadavg
+ram=$(awk '/^MemTotal/{t=$2} /^MemAvailable/{a=$2} END{printf "%.1f|%.1f", t/1048576, a/1048576}' /proc/meminfo)
+disk=$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{printf "%.0f", $4/1048576}')
+echo "H|$me|$(nproc)|$load1|$ram|$disk"
+if command -v sinfo >/dev/null 2>&1 && [ -n "$(sinfo -h -N 2>/dev/null)" ]; then
+  sinfo -N -h -O "NodeList:|,Partition:|,Available:|,StateLong:|,CPUsState:|,Gres:|,GresUsed:|,Memory:|,AllocMem:|,Time:|" | sed 's/^/N|/'
+  squeue -h -t PD -O "tres-per-node:|,tres-per-job:|,tres-per-task:|,Reason:|" | sed 's/^/Q|/'
+  squeue -h -t R -u "$me" -O "tres-per-node:|,tres-per-job:|" | sed 's/^/M|/'
+fi
+if out=$(nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total,driver_version,uuid --format=csv,noheader,nounits 2>&1); then
+  echo "C|$(nvidia-smi 2>/dev/null | grep -o 'CUDA Version: [0-9.]*' | awk '{print $3}')"
+  echo "$out" | sed 's/, /|/g; s/^/G|/'
+  nvidia-smi --query-compute-apps=gpu_uuid,pid,used_memory --format=csv,noheader,nounits 2>/dev/null |
+  while IFS=', ' read -r u p m; do echo "P|$u|$(ps -o user:32= -p "$p" 2>/dev/null | tr -d ' ')|$m"; done
+else
+  echo "E|$(echo "$out" | head -1)"
+fi
+"""
+
+
+def ssh(host):
+    t0 = time.time()
+    try:
+        r = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "bash", "-s"],
+            input=REMOTE, capture_output=True, text=True, timeout=SSH_TIMEOUT_S)
+        out, err, code = r.stdout, r.stderr, r.returncode
+    except subprocess.TimeoutExpired:
+        out, err, code = "", f"no answer within {SSH_TIMEOUT_S}s", 255
+    if not out.startswith("H|"):
+        reason = (err.strip().splitlines() or [f"ssh exit {code}"])[-1]
+        if "timed out" in reason.lower():
+            reason = "ssh connection timed out"
+        return {"host": host, "reachable": False, "error": reason}
+    return parse(host, out, time.time() - t0)
+
+
+def gpu_count(gres):
+    """'gpu:4(S:0)' or 'gpu:a100:2(IDX:0-1),gpu:1' -> total GPUs."""
+    n = 0
+    for part in gres.split(","):
+        part = part.split("(")[0]
+        if part.startswith("gpu") and part.rsplit(":", 1)[-1].isdigit():
+            n += int(part.rsplit(":", 1)[-1])
+    return n
+
+
+def parse(host, out, secs):
+    h = {"host": host, "reachable": True, "launch": "ssh", "error": None,
+         "cuda": None, "driver": None, "gpus": [], "slurm": None}
+    procs, nodes, pending, mine_slurm = {}, [], [], 0
+    for line in out.splitlines():
+        f = line.split("|")
+        tag = f[0]
+        if tag == "H":
+            h["user"] = f[1]
+            cpus, load = int(f[2]), float(f[3])
+            h["cpus"] = cpus
+            h["cpus_free"] = max(0, round(cpus - load))
+            h["ram_total_gb"], h["ram_free_gb"] = float(f[4]), float(f[5])
+            h["disk_free_gb"] = int(f[6]) if f[6] else None
+        elif tag == "C":
+            h["cuda"] = f[1] or None
+        elif tag == "G":
+            idx, name, util, used, total, driver, uuid = f[1:8]
+            h["driver"] = driver
+            name = (name.replace("NVIDIA ", "").replace("GeForce ", "")
+                        .replace(" Blackwell", "").replace(" Workstation Edition", ""))
+            h["gpus"].append({"index": int(idx), "model": name, "util_pct": int(util),
+                              "mem_total_gb": round(int(total) / 1024, 1),
+                              "mem_free_gb": round((int(total) - int(used)) / 1024, 1),
+                              "_used_pct": int(used) * 100 // int(total), "_uuid": uuid})
+        elif tag == "P":
+            procs.setdefault(f[1], []).append(f[2] or "?")
+        elif tag == "E":
+            msg = f[1]
+            if "mismatch" in msg.lower():
+                msg = "nvidia-smi: driver/library version mismatch (driver updated, machine needs a reboot)"
+            else:
+                msg = f"nvidia-smi failed: {msg}"
+            h["error"] = msg
+        elif tag == "N":
+            nodes.append(f[1:11])
+        elif tag == "Q":
+            pending.append(f[1:5])
+        elif tag == "M":
+            mine_slurm += gpu_count(",".join(f[1:3]))
+
+    for g in h["gpus"]:
+        users = sorted(set(procs.get(g.pop("_uuid"), [])))
+        used_pct = g.pop("_used_pct")
+        g["users"] = users
+        if g["mem_total_gb"] < DISPLAY_CARD_GB:
+            state = "display"
+        elif users and all(u == h["user"] for u in users):
+            state = "mine"
+        elif not users and g["util_pct"] < IDLE_UTIL_PCT and used_pct < IDLE_UTIL_PCT:
+            state = "idle"
+        elif g["mem_free_gb"] < BUSY_FREE_FRACTION * g["mem_total_gb"] or g["util_pct"] >= 90:
+            state = "busy"
+        else:
+            state = "shared"
+        g["state"] = state
+
+    if nodes:
+        h["launch"] = "sbatch"
+        node, part, avail, state, cpus, gres, gused, mem, amem, limit = nodes[0]
+        gtot, guse = gpu_count(gres), gpu_count(gused)
+        node_ok = avail == "up" and not any(s in state for s in
+                                            ("down", "drain", "fail", "maint", "not_responding"))
+        queued = sum(1 for p in pending
+                     if gpu_count(",".join(p[:3]).replace("gres/", "")) > 0
+                     and p[3] in ("Resources", "Priority"))
+        a, i, o, t = (int(x) for x in cpus.split("/"))
+        h["slurm"] = {"node": node, "partition": part.rstrip("*"), "partition_state": avail,
+                      "node_state": state, "accepting_jobs": node_ok,
+                      "gpus_total": gtot, "gpus_free": (gtot - guse) if node_ok else 0,
+                      "gpu_jobs_queued": queued, "your_gpus_in_use": mine_slurm,
+                      "max_time": limit}
+        # On a Slurm node, CPU/RAM headroom is what the scheduler can still hand out.
+        h["cpus_free"] = i
+        h["ram_free_gb"] = round((int(mem) - int(amem)) / 1024, 1)
+        h["gpus"] = []  # per-GPU state is the scheduler's business, not nvidia-smi's
+    return h
+
+
+def text(hosts, min_mem, secs):
+    me = sorted({h["user"] for h in hosts if h.get("user")})
+    out = [f"# gpuavail {datetime.now():%Y-%m-%d %H:%M} · ssh user {', '.join(me) or '?'} "
+           f"· {len(hosts)} hosts in {secs:.1f}s",
+           "# state: idle=nobody on it, shared=others' jobs but >=25% memory free, "
+           "mine=only your jobs, busy=little memory free or util>=90%",
+           "", "DIRECT GPUs: launch with ssh <host> '<cmd>'",
+           f"{'host':<14} {'gpu':>3}  {'model':<19} {'free/total GB':>13} {'util':>5}  "
+           f"{'state':<7} {'users':<16} {'cpu free':>8} {'ram free':>8} {'disk free':>9}  cuda"]
+    # Listed in host-list order, not ranked: which machine to prefer is the
+    # caller's decision (some are shared with people we'd rather not disturb).
+    rows = [(h, g) for h in hosts if h["reachable"] and not h["error"] for g in h["gpus"]
+            if g["state"] != "display" and g["mem_free_gb"] >= min_mem]
+    for h, g in rows:
+        note = "  (CPU saturated)" if h["cpus_free"] < 4 else ""
+        out.append(f"{h['host']:<14} {g['index']:>3}  {g['model'][:19]:<19} "
+                   f"{g['mem_free_gb']:>6.1f}/{g['mem_total_gb']:<6.1f} {g['util_pct']:>4}%  "
+                   f"{g['state']:<7} {(','.join(g['users']) or '-')[:16]:<16} "
+                   f"{h['cpus_free']:>3}/{h['cpus']:<4} {h['ram_free_gb']:>5.0f} GB "
+                   f"{h['disk_free_gb'] or 0:>6} GB  {h['cuda'] or '?'}{note}")
+    slurm = [h for h in hosts if h.get("slurm")]
+    if slurm:
+        out += ["", "SLURM: launch with sbatch on the host (don't run GPU work directly over ssh)"]
+        for h in slurm:
+            s = h["slurm"]
+            state = "accepting jobs" if s["accepting_jobs"] else \
+                f"NOT accepting jobs (partition {s['partition_state']}, node {s['node_state']})"
+            mine = f" · you hold {s['your_gpus_in_use']}" if s["your_gpus_in_use"] else ""
+            out.append(f"{h['host']:<14} partition {s['partition']} {state} · "
+                       f"{s['gpus_free']}/{s['gpus_total']} GPUs free · "
+                       f"{s['gpu_jobs_queued']} GPU jobs queued{mine} · {h['cpus_free']} CPUs, "
+                       f"{h['ram_free_gb']:.0f} GB RAM free · max time {s['max_time']}")
+            if h["error"]:
+                out.append(f"{'':<14} warning: {h['error']}")
+    bad = [h for h in hosts if not h["reachable"] or (h["error"] and not h.get("slurm"))]
+    if bad:
+        out += ["", "UNAVAILABLE"]
+        for h in bad:
+            out.append(f"{h['host']:<14} {h['error'] if h['reachable'] else 'unreachable: ' + h['error']}")
+    return "\n".join(out)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("hosts", nargs="*", default=DEFAULT_HOSTS)
+    ap.add_argument("--json", action="store_true", help="print JSON instead of text")
+    ap.add_argument("--min-mem", type=float, default=0, metavar="GB",
+                    help="only list GPUs with at least this much free memory")
+    a = ap.parse_args()
+    t0 = time.time()
+    with ThreadPoolExecutor(len(a.hosts)) as pool:
+        hosts = list(pool.map(ssh, a.hosts))
+    secs = time.time() - t0
+    if a.json:
+        json.dump({"generated_at": datetime.now().isoformat(timespec="seconds"), "hosts": hosts},
+                  sys.stdout, indent=1)
+        print()
+    else:
+        print(text(hosts, a.min_mem, secs))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,12 @@
-## Remote GPU machines (Stanford ASL)
+## Remote GPU machines
 
-Training and evaluation can run on these shared lab machines as well as the local PC. When a job is big, or several jobs can run at once, split the work across them.
+Training and evaluation can run on the machines below as well as the local PC. When a job is big, or several jobs can run at once, split the work across them.
+
+Run `scripts/gpuavail` first: it checks every machine below in parallel and lists free GPU memory, utilization, free CPU/RAM/disk and which hosts are unreachable (`--json` for machine-readable output, `--min-mem GB` to filter).
+
+**Preferred: `genesis-pc-ts`** (the user's own PC, 1x RTX 5090). Always fill it before using the ASL machines. It is sometimes down; if so, use the ASL machines below.
+
+### Stanford ASL machines (shared)
 
 | Alias           | GPUs           | Scheduler | Work dir               |
 |-----------------|----------------|-----------|------------------------|
@@ -30,12 +36,12 @@ The other mounted disks on some of these (`/home/shared_data/ssd` on Telesto, `/
 - Run long jobs in `tmux` or with `nohup` so they survive disconnects, and write logs to a file you can check later.
 - Don't use `sudo`, install system packages or change anything in `~/.ssh`. Put Python dependencies in a virtual environment in your work dir.
 
-### Machines without a scheduler (all except Vulcan)
+#### ASL machines without a scheduler (all except Vulcan)
 
 - Before starting a job, run `nvidia-smi` and use only GPUs that are idle. Pin your GPU with `CUDA_VISIBLE_DEVICES`.
 - You may use every idle GPU, but don't take one that someone else is using.
 
-### Vulcan (Slurm cluster: be conservative)
+#### Vulcan (Slurm cluster: be conservative)
 
 - The login shell can't see the GPUs. Run all GPU work through Slurm (`sbatch`, or `srun` for short tests), never directly on the login node. The partition is `gpu`, with a 2-day time limit.
 - Use **1 GPU per job by default** (`--gres=gpu:1`). Use 2 GPUs only when it really helps, and never more than 2 at once across all your jobs.
