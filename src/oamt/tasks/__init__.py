@@ -144,10 +144,15 @@ def _material_cfg(ground: str, long: bool) -> Callable[[], object]:
     return cfg
 
 
+def material_task(ground: str, long: bool = False) -> str:
+    """Task id of `ground`'s material-suite strip, or with `long` its long-pit strip."""
+    return f"Oamt-Strip-{'Long-' if long else ''}{ground.title().replace('_', '')}-AnymalD"
+
+
 for _ground in PITS:
     for _long in (False, True):
         gym.register(
-            id=f"Oamt-Strip-{'Long-' if _long else ''}{_ground.title().replace('_', '')}-AnymalD",
+            id=material_task(_ground, _long),
             entry_point="oamt.strip.crossing_env:StripEnv",
             disable_env_checker=True,
             kwargs={
