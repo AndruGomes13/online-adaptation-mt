@@ -1,7 +1,7 @@
-"""The flat ANYmal-D RWM tasks: plain PPO, phase 1, phase 2 and RWM-U offline.
+"""The ANYmal-D RWM tasks: flat (plain PPO, phase 1, phase 2, RWM-U offline) and on the Mixed benchmark terrain.
 
 Phase 1 is PPO with the world model fitted alongside, phase 2 PPO in imagination, and RWM-U offline phase 2 on a
-recorded dataset.
+recorded dataset. On Mixed, RWM and RWM-U (an ensemble whose disagreement penalizes phase 2) both run online.
 
 Upstream: robotic_world_model `tasks/velocity/config/anymal_d/` (1a603a1).
 """
@@ -22,6 +22,7 @@ from oamt.rwm.cfg import (
     RslRlRecurrentWorldModelCfg,
     VelocityTrackingTaskCfg,
 )
+from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg, BenchMixedPPORunnerCfg
 from oamt.tasks.anymal_d.common import ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
 
 
@@ -75,6 +76,53 @@ STATE_STD = (
 )
 
 
+RWM_OBS_GROUPS = {
+    "actor": ["policy"],
+    "critic": ["policy"],
+    "state": ["state"],
+    "goal": ["goal"],
+    "labels": ["labels"],
+}
+WORLD_MODEL_ALGORITHM = RslRlMbpoPpoAlgorithmCfg(
+    value_loss_coef=1.0,
+    use_clipped_value_loss=True,
+    clip_param=0.2,
+    entropy_coef=0.005,
+    num_learning_epochs=5,
+    num_mini_batches=4,
+    learning_rate=1.0e-3,
+    schedule="adaptive",
+    gamma=0.99,
+    lam=0.95,
+    desired_kl=0.01,
+    max_grad_norm=1.0,
+    task_cfg=VelocityTrackingTaskCfg(),
+    world_model_cfg=RslRlRecurrentDynamicsCfg(
+        model=RslRlRecurrentWorldModelCfg(state_mean=STATE_MEAN, state_std=STATE_STD),
+        history_length=32,
+        window_length=8,
+        label_lookahead=64,
+        num_updates=20,
+        batch_size=5000,
+        replay_buffer_capacity=1000 * 4096,
+    ),
+)
+
+
+def _imagine(algorithm: RslRlMbpoPpoAlgorithmCfg) -> None:
+    """The phase-2 settings; the policy starts from scratch."""
+    algorithm.num_imagined_envs = 8192
+    algorithm.horizon = 24
+    algorithm.max_imagined_episode_length = 64
+    algorithm.load_policy = False
+
+
+def _ensemble(algorithm: RslRlMbpoPpoAlgorithmCfg) -> None:
+    """RWM-U: five members, whose disagreement measures the epistemic uncertainty."""
+    algorithm.world_model_cfg.model.ensemble_size = 5
+    algorithm.world_model_cfg.batch_size = 2000  # windows per member; 5000 runs out of 32 GB
+
+
 @configclass
 class AnymalDFlatWorldModelRunnerCfg(RslRlMbpoPpoRunnerCfg):
     """Phase 1: PPO on simulator rollouts, with the world model fitted to their experience."""
@@ -84,13 +132,7 @@ class AnymalDFlatWorldModelRunnerCfg(RslRlMbpoPpoRunnerCfg):
     save_interval = 50
     experiment_name = "anymal_d_flat"
     run_name = "world_model"
-    obs_groups = {
-        "actor": ["policy"],
-        "critic": ["policy"],
-        "state": ["state"],
-        "goal": ["goal"],
-        "labels": ["labels"],
-    }
+    obs_groups = RWM_OBS_GROUPS
     actor = RslRlMLPModelCfg(
         hidden_dims=[128, 128, 128],
         activation="elu",
@@ -100,30 +142,7 @@ class AnymalDFlatWorldModelRunnerCfg(RslRlMbpoPpoRunnerCfg):
     critic = RslRlMLPModelCfg(
         hidden_dims=[128, 128, 128], activation="elu", obs_normalization=False
     )
-    algorithm = RslRlMbpoPpoAlgorithmCfg(
-        value_loss_coef=1.0,
-        use_clipped_value_loss=True,
-        clip_param=0.2,
-        entropy_coef=0.005,
-        num_learning_epochs=5,
-        num_mini_batches=4,
-        learning_rate=1.0e-3,
-        schedule="adaptive",
-        gamma=0.99,
-        lam=0.95,
-        desired_kl=0.01,
-        max_grad_norm=1.0,
-        task_cfg=VelocityTrackingTaskCfg(),
-        world_model_cfg=RslRlRecurrentDynamicsCfg(
-            model=RslRlRecurrentWorldModelCfg(state_mean=STATE_MEAN, state_std=STATE_STD),
-            history_length=32,
-            window_length=8,
-            label_lookahead=64,
-            num_updates=20,
-            batch_size=5000,
-            replay_buffer_capacity=1000 * 4096,
-        ),
-    )
+    algorithm = WORLD_MODEL_ALGORITHM
 
 
 @configclass
@@ -137,10 +156,7 @@ class AnymalDFlatImaginationRunnerCfg(AnymalDFlatWorldModelRunnerCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
-        self.algorithm.num_imagined_envs = 8192
-        self.algorithm.horizon = 24
-        self.algorithm.max_imagined_episode_length = 64
-        self.algorithm.load_policy = False
+        _imagine(self.algorithm)
 
 
 @configclass
@@ -172,3 +188,84 @@ class AnymalDFlatOfflineRunnerCfg(AnymalDFlatImaginationRunnerCfg):
         self.algorithm.world_model_cfg.state_bound_margin = 5.0
         # upstream: with the 64-step imagined episodes of phase 2 the policy falls more often
         self.algorithm.max_imagined_episode_length = 256
+
+
+@configclass
+class BenchMixedRwmEnvCfg(BenchMixedEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
+        self.compute_final_obs = True
+
+
+@configclass
+class BenchMixedRwmImaginationEnvCfg(BenchMixedRwmEnvCfg):
+    """One real env per terrain column: Isaac Lab puts env i in column floor(i / (num_envs / num_cols))."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        generator = self.scene.terrain.terrain_generator
+        assert generator is not None
+        self.scene.num_envs = generator.num_cols
+
+
+# The std of 128k recorded steps of the Mixed PPO policy, rounded; same layout as STATE_STD. The terrain widens the
+# projected gravity 4-8x, joint positions 2-5x, roll and pitch rates ~2x, HAA and HFE velocities 2x and 1.3x and
+# efforts ~1.7x, and narrows the yaw rate (0.5 -> 0.35); the means stay STATE_MEAN's (offsets < 0.7 std).
+MIXED_STATE_STD = (
+    [0.5, 0.5, 0.15, 0.6, 0.5, 0.35, 0.15, 0.15, 0.15]
+    + [0.4] * 4
+    + [0.75] * 4
+    + [0.7] * 4
+    + [2.0] * 8
+    + [2.5] * 4
+    + [25.0] * 12
+)
+
+
+@configclass
+class BenchMixedRwmRunnerCfg(BenchMixedPPORunnerCfg):
+    """Phase 1 on Mixed: the benchmark PPO (networks, iterations, real envs) with the world model fitted alongside."""
+
+    experiment_name = "anymal_d_bench_mixed_rwm"
+    run_name = "world_model"
+    # TODO: the Mixed PPO's privileged critic groups (see BenchMixedPPORunnerCfg), in phase 1 only: imagination
+    # feeds the critic the world model's predictions, which hold no terrain.
+    obs_groups = RWM_OBS_GROUPS
+    algorithm: RslRlMbpoPpoAlgorithmCfg = WORLD_MODEL_ALGORITHM
+
+    def __post_init__(self) -> None:
+        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        self.algorithm.world_model_cfg.model.state_std = list(MIXED_STATE_STD)
+
+
+@configclass
+class BenchMixedRwmImaginationRunnerCfg(BenchMixedRwmRunnerCfg):
+    """Phase 2 on Mixed, `--checkpoint <phase-1 model.pt>`; the policy starts from scratch."""
+
+    run_name = "imagination"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _imagine(self.algorithm)
+
+
+@configclass
+class BenchMixedRwmURunnerCfg(BenchMixedRwmRunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_rwm_u"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _ensemble(self.algorithm)
+
+
+@configclass
+class BenchMixedRwmUImaginationRunnerCfg(BenchMixedRwmImaginationRunnerCfg):
+    """Phase 2 of RWM-U: imagined rewards penalized with the ensemble's disagreement (README's online weight)."""
+
+    experiment_name = "anymal_d_bench_mixed_rwm_u"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _ensemble(self.algorithm)
+        self.algorithm.uncertainty_penalty_weight = -0.02

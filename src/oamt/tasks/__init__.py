@@ -73,6 +73,32 @@ for _module, _variant, _runner in [
         },
     )
 
+# RWM and RWM-U on the Mixed terrain: phase 1 and phase 2 (imagination)
+for _task_id, _env, _runner in [
+    ("Oamt-Bench-Mixed-Rwm-AnymalD", "BenchMixedRwmEnvCfg", "BenchMixedRwmRunnerCfg"),
+    (
+        "Oamt-Bench-Mixed-Rwm-Imagination-AnymalD",
+        "BenchMixedRwmImaginationEnvCfg",
+        "BenchMixedRwmImaginationRunnerCfg",
+    ),
+    ("Oamt-Bench-Mixed-RwmU-AnymalD", "BenchMixedRwmEnvCfg", "BenchMixedRwmURunnerCfg"),
+    (
+        "Oamt-Bench-Mixed-RwmU-Imagination-AnymalD",
+        "BenchMixedRwmImaginationEnvCfg",
+        "BenchMixedRwmUImaginationRunnerCfg",
+    ),
+]:
+    gym.register(
+        id=_task_id,
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        disable_env_checker=True,
+        kwargs={
+            "default_agent": "rsl_rl",
+            "env_cfg_entry_point": f"{_RWM}:{_env}",
+            "rsl_rl_cfg_entry_point": f"{_RWM}:{_runner}",
+        },
+    )
+
 gym.register(
     id="Oamt-Strip-AnymalD",
     entry_point="oamt.strip.crossing_env:StripEnv",

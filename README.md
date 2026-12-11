@@ -22,6 +22,11 @@ uv run oamt-rwm offline Oamt-Velocity-Flat-AnymalD-Imagination logs/rwm_data/any
 # G1 (flat, Newton MuJoCo-Warp as upstream): Oamt-Velocity-Flat-G1 (PPO), -G1-WorldModel and -G1-Imagination as above
 uv run oamt-train --task Oamt-Velocity-Flat-G1-WorldModel --num_envs 4096
 uv run oamt-train --task Oamt-Velocity-Flat-G1-Imagination --checkpoint <phase1>/model_1999.pt
+# RWM and RWM-U on the Mixed terrain, on the benchmark PPO runner (networks, iterations); phase 2 has one real env per terrain column
+uv run oamt-train --task Oamt-Bench-Mixed-Rwm-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-Rwm-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-RwmU-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-RwmU-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
 # Benchmark grounds: Oamt-Bench-{Flat,Compliant,Compliant-Hard,Compliant-Soft,Rough,Mixed}-AnymalD; eval on one stiffness
 uv run oamt-train --task Oamt-Bench-Compliant-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --overrides "env.scene.terrain.stiffness=[2500.0]" --overrides "env.scene.terrain.damping=[106.0]"
