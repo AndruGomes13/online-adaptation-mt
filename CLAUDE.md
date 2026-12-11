@@ -8,15 +8,29 @@ Training and evaluation can run on these shared lab machines as well as the loca
 | `asl-vega`      | 2x RTX 4090    | none      | `/mnt/Storage1/andreg` |
 | `asl-vulcan`    | 4 GPUs, 1 node | Slurm     | `~`                    |
 
+**Use the three machines above first.** Fall back to these only when none of them has an idle GPU (or a free Slurm GPU on Vulcan) for the job. None has a scheduler, and the work dir on each is `~`:
+
+| Alias           | GPUs                        | CPU / RAM          | Notes |
+|-----------------|-----------------------------|--------------------|-------|
+| `asl-voyager`   | 2x RTX 5090 (32 GB)         | 32 cores / 123 GB  | Root disk 97% full. |
+| `asl-telesto`   | 1x RTX 5090 (32 GB)         | 32 cores / 123 GB  | |
+| `asl-virgo`     | 1x RTX PRO 6000 (96 GB)     | 48 cores / 251 GB  | GPU1 is a 2 GB T400 display card: use only GPU0. |
+| `asl-maven`     | 1x RTX 5090 (32 GB)         | 24 cores / 62 GB   | CPUs often near fully loaded by others. Root disk 98% full. |
+| `asl-curiosity` | 1x RTX 5070 Ti (16 GB)      | 16 cores / 30 GB   | Small jobs only. |
+| `asl-spirit`    | 1x RTX 5070 Ti (16 GB)      | 16 cores / 30 GB   | Small jobs only. Root disk 96% full. |
+| `asl-kuiper`    | unknown                     | 24 cores / 61 GB   | GPU driver broken as of 2026-12-11 (`nvidia-smi`: driver/library version mismatch). Skip it until `nvidia-smi` works. |
+
+The other mounted disks on some of these (`/home/shared_data/ssd` on Telesto, `/mnt/data` on Virgo, `/datasets` on Spirit) belong to other people: don't write to them.
+
 - Connect with the alias only (`ssh asl-vega`, `rsync -avz ./data/ asl-vega:/mnt/Storage1/andreg/data/`). Hosts, users and keys are set in `~/.ssh/config.d/asl`, so don't pass `-i` or a user name.
 - You can only reach the machines over the Stanford VPN. If a connection times out, the VPN is probably down: tell the user instead of retrying.
 - Other people use these machines too. Never kill, renice or requeue a job or process you didn't start. Ask before deleting any file you didn't create.
-- The root disks are 95-97% full on all three. Keep checkpoints and logs small and clean up your own scratch files.
+- Most root disks are 95-98% full (Telesto, Curiosity and Virgo have more room). Keep checkpoints and logs small and clean up your own scratch files.
 - Vega has a separate data disk, `/mnt/Storage1`, with our own folder `/mnt/Storage1/andreg`. Keep everything on Vega there: repos, venvs, caches and `TMPDIR`. Never write to Vega's home dir or root disk.
 - Run long jobs in `tmux` or with `nohup` so they survive disconnects, and write logs to a file you can check later.
 - Don't use `sudo`, install system packages or change anything in `~/.ssh`. Put Python dependencies in a virtual environment in your work dir.
 
-### Andromeda and Vega (no scheduler)
+### Machines without a scheduler (all except Vulcan)
 
 - Before starting a job, run `nvidia-smi` and use only GPUs that are idle. Pin your GPU with `CUDA_VISIBLE_DEVICES`.
 - You may use every idle GPU, but don't take one that someone else is using.
