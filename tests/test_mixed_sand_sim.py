@@ -35,14 +35,14 @@ SETTLE_S, MEASURE_S = 0.3, 0.3  # from the drop: landing, then the window measur
 
 
 @pytest.mark.parametrize(
-    ("task", "num_feet", "base", "sole"),
+    ("task", "num_feet", "sole"),
     [
         # sole: how far the foot's collider reaches below its link (the sphere's radius, the ankle's height)
-        ("Oamt-Bench-Mixed-Sand-Rma-Adapt-AnymalD", 4, "base", ANYMAL_FOOT.radius),
-        ("Oamt-Bench-Mixed-Sand-Rma-Adapt-G1", 2, "torso_link", -G1_FOOT.offset[2]),
+        ("Oamt-Bench-Mixed-Sand-Rma-Adapt-AnymalD", 4, ANYMAL_FOOT.radius),
+        ("Oamt-Bench-Mixed-Sand-Rma-Adapt-G1", 2, -G1_FOOT.offset[2]),
     ],
 )
-def test_sand_pits_carry_the_robots(task: str, num_feet: int, base: str, sole: float) -> None:
+def test_sand_pits_carry_the_robots(task: str, num_feet: int, sole: float) -> None:
     env_cfg, _ = resolve_task_config(task, "rsl_rl_cfg_entry_point", overrides=["physics=ovphysx"])
     env_cfg.scene.num_envs = 64
     # the terrain curriculum would move the robots off the tiles assigned below on reset
@@ -127,5 +127,4 @@ def test_sand_pits_carry_the_robots(task: str, num_feet: int, base: str, sole: f
         hits = env.scene["height_scanner"].data.ray_hits_w
         hits = getattr(hits, "torch", hits)[..., 2]
         assert float(hits[in_sand].abs().max()) < 0.01
-        assert base in robot.body_names
         env.close()

@@ -1,13 +1,9 @@
-"""Contacts that count the sand: MDP terms for tasks with 3D-RFT sand (`oamt.sand.rft_action`).
+"""MDP terms for tasks with 3D-RFT sand (`oamt.sand.rft_action`): contacts that count the sand, and sand factors.
 
-The sand pushes the bodies with an external wrench, which the contact sensor does not see: a foot carried by the sand
-reads as in the air. Isaac Lab's contact rewards would then pay nothing while it walks in sand, and pay its whole
-time in the sand as one step's air time when it reaches hard ground. Here a body is in contact when the sensor reads
-more than the threshold or the sand pushes it harder than that; bodies the sand does not act on read the sensor
-alone. `SandContacts` keeps the air and contact timers of that state, like the sensor's own, once per env step.
-
-The rewards are Isaac Lab's (`isaaclab_tasks.core.velocity.mdp`) on that contact state; `use_sand_contacts` swaps
-them into a task's rewards.
+The sand's wrench is external, so the contact sensor reads a foot carried by the sand as in the air. Here a body is
+in contact when the sensor or the sand pushes it harder than the threshold. `SandContacts` keeps the air and contact
+timers of that state like the sensor's own; the rewards are Isaac Lab's on it, and `use_sand_contacts` swaps them
+into a task's rewards.
 """
 
 from __future__ import annotations
@@ -168,7 +164,7 @@ def body_below_sand(
     return ((depth > 0.0) & (pos[..., 2] < surface)).any(dim=1)
 
 
-# the scale of the sand features of `sand_factors`
+# scales of `sand_factors`
 SAND_DEPTH_SCALE = 0.3  # [m], the deepest pit of the Mixed sand tasks
 XI_REFERENCE = 3.5e6  # [N/m^3], the calibrated sand (`NEWTON_SAND_MU06`)
 MU_REFERENCE, MU_SCALE = 0.75, 0.25
@@ -198,12 +194,9 @@ _SAND_REWARDS = {
 }
 
 
-def use_sand_contacts(rewards: object, term_name: str = "sand") -> list[str]:
-    """Swap the contact rewards of `rewards` (a rewards config) for their sand versions; returns their names."""
-    swapped = []
-    for name, term in vars(rewards).items():
+def use_sand_contacts(rewards: object, term_name: str = "sand") -> None:
+    """Swap the contact rewards of `rewards` (a rewards config) for their sand versions."""
+    for term in vars(rewards).values():
         if isinstance(term, RewardTermCfg) and term.func in _SAND_REWARDS:
             term.func = _SAND_REWARDS[term.func]
             term.params["term_name"] = term_name
-            swapped.append(name)
-    return swapped

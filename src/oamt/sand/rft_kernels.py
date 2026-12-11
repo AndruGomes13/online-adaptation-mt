@@ -1,12 +1,11 @@
-"""Warp kernels of the 3D-RFT sand: where the sand is, and its wrench on the bodies, one fused pass per physics step.
+"""Warp kernels of the 3D-RFT sand: where the sand is, and its wrench on the bodies.
 
-The functions mirror `oamt.sand.rft3d` (the torch reference, which the tests compare them with) one to one. One
-thread per (env, surface element): the element finds the sand column under it, and leaves at once when it is above
-the sand, which most elements are most of the time.
+The functions mirror the torch reference `oamt.sand.rft3d` one to one. One thread per (env, surface element); an
+element above the sand returns at once.
 
-The sand is either a flat bed per env (`SandGeometry.tiled == 0`) or the sand tiles of a terrain grid (`tiled == 1`):
-a pit per tile, its surface at `tile_surface_z`, sand `tile_depth` deep over its floor (0: no sand) and a rigid rim
-`rim` wide along the tile's edges. Rows index x, columns y, from (`x_min`, `y_min`); points off the grid find no sand.
+The sand is a flat bed per env (`SandGeometry.tiled == 0`) or the pits of a terrain tile grid (`tiled == 1`): per
+tile a surface height, a sand depth (0: no sand) and a rigid rim `rim` wide inside its edges. Rows index x, columns
+y, from (`x_min`, `y_min`); points off the grid find no sand.
 """
 
 from dataclasses import dataclass
@@ -37,16 +36,14 @@ class SandGeometry:
 
 @dataclass
 class SandTiles:
-    """Sand pits in the tiles of a terrain grid, as a terrain importer records them."""
+    """Sand pits in the tiles of a terrain grid; grids are (num_rows, num_cols), lengths in m."""
 
-    depth: (
-        torch.Tensor
-    )  # (num_rows, num_cols) [m] of sand over each pit's floor, 0 on the other tiles
-    surface_z: torch.Tensor  # (num_rows, num_cols) [m] world height of each pit's surface
-    x_min: float  # [m] world corner of the grid
+    depth: torch.Tensor  # sand over each pit's floor, 0 on the other tiles
+    surface_z: torch.Tensor  # world height of each pit's surface
+    x_min: float  # world corner of the grid
     y_min: float
-    tile_size: tuple[float, float]  # [m]
-    rim: float  # [m] of rigid ground inside each tile's edges
+    tile_size: tuple[float, float]
+    rim: float  # rigid ground inside each tile's edges
 
     def geometry(self) -> SandGeometry:
         """The kernels' view of the tiles; it shares `depth` and `surface_z`, which must stay contiguous."""
@@ -90,7 +87,6 @@ def sand_column(geo: SandGeometry, env: int, p: wp.vec3) -> wp.vec2:
     col = int(v)
     if row >= geo.tile_depth.shape[0] or col >= geo.tile_depth.shape[1]:
         return wp.vec2(0.0, 0.0)
-    # distance to the tile's nearest edge, along each axis
     du = wp.min(u - float(row), float(row + 1) - u) * geo.tile_x
     dv = wp.min(v - float(col), float(col + 1) - v) * geo.tile_y
     if du < geo.rim or dv < geo.rim:
@@ -111,7 +107,7 @@ def rft_stress(
     if wp.dot(e_n, e_v) < 0.0:
         return wp.vec3(0.0)
 
-    # characteristic angles (rft3d.characteristic_angles)
+    # rft3d.characteristic_angles
     v_h_norm = wp.sqrt(e_v[0] * e_v[0] + e_v[1] * e_v[1])
     n_h_norm = wp.sqrt(e_n[0] * e_n[0] + e_n[1] * e_n[1])
     rx, ry = float(1.0), float(0.0)  # noqa: UP018  # Warp variables, not constants
@@ -136,7 +132,7 @@ def rft_stress(
     if wp.sqrt(n_r * n_r + n_t * n_t) > 1.0e-6:
         psi = wp.atan2(n_t, n_r)
 
-    # generic stress (rft3d.rft_generic)
+    # rft3d.rft_generic
     sb, cb = wp.sin(beta), wp.cos(beta)
     sg, cg = wp.sin(gamma), wp.cos(gamma)
     sp, cp = wp.sin(psi), wp.cos(psi)
@@ -156,7 +152,7 @@ def rft_stress(
     g = (c1 * sb * cp + c2 * cg) * e_r + (c1 * sb * sp) * e_t + (-c1 * cb - c2 * sg - c3) * e_z
     n_ref = (sb * cp) * e_r + (sb * sp) * e_t - cb * e_z
 
-    # media and surface friction (rft3d.rft_alpha)
+    # rft3d.rft_alpha
     g_n = wp.dot(g, n_ref) * n_ref
     g_t = g - g_n
     ratio = wp.min(mu * wp.length(g_n) / wp.max(wp.length(g_t), 1.0e-9), 1.0)
@@ -229,35 +225,22 @@ def query(geo: SandGeometry, points_w: torch.Tensor) -> tuple[torch.Tensor, torc
     return surface, depth
 
 
-# Elastoplastic 3D-RFT: the sand holds each body like a stiff spring to an anchor, and yields as 3D-RFT says.
-#
-# Pure 3D-RFT switches its force with the direction of motion: a loaded foot that rises by a hair loses all support,
-# and the load slams it back. Applied explicitly at 5 ms to a light link (a foot, ~0.3 kg), that chatters at ~2 m/s.
-# Here each sand body keeps an anchor in the sand. With u = p - anchor (p the body's centre of mass) and d = u / |u|,
-# the sand's wrench is lambda * W(d): W(d) the 3D-RFT wrench for the body moving along d, r = -F(d) . d how hard the
-# sand resists that motion, and lambda = min(1, K |u| / r). Below r the sand is a spring of stiffness K along d; at r
-# it yields: the wrench is 3D-RFT's and the anchor follows the body. The force depends on the body's position, not on
-# the sign of its velocity, so it no longer chatters. A body resting on the sand sinks as with 3D-RFT, until r carries
-# its load, then sits |u| = load / K off its anchor. A light viscous drag -C v, in the sand at all times, damps what
-# is left: a sinking foot oscillates against the leg at yield, where the spring alone does not dissipate.
+# Elastoplastic 3D-RFT. Pure 3D-RFT flips its force with the sign of the velocity, so applied explicitly per substep
+# to a light link (a ~0.3 kg foot) it chatters. Here each sand body keeps an anchor in the sand. With u = p - anchor
+# (p the CoM) and d = u / |u|, the wrench is lambda W(d): W(d) the 3D-RFT wrench (force F(d)) for motion along d,
+# r = -F(d) . d the resistance to it, lambda = min(1, K |u| / r). Below r the sand is a spring of stiffness K; at r
+# it yields and the anchor follows the body. A viscous drag -C v damps the oscillation at yield, where the spring
+# dissipates nothing.
 
 
-@wp.kernel
-def anchor_direction(
-    body_com: wp.array2d[wp.vec3],  # (envs, asset bodies)
-    body_ids: wp.array[int],
-    anchor: wp.array2d[wp.vec3],  # (envs, sand bodies)
-    active: wp.array2d[wp.int32],
-    direction: wp.array2d[wp.vec3],  # out: d, straight down for a body without an anchor
-) -> None:
-    env, b = wp.tid()
-    d = wp.vec3(0.0, 0.0, -1.0)
-    if active[env, b] != 0:
-        u = body_com[env, body_ids[b]] - anchor[env, b]
-        n = wp.length(u)
-        if n > 1.0e-7:
-            d = u / n
-    direction[env, b] = d
+@wp.func
+def anchor_direction(com: wp.vec3, anchor: wp.vec3) -> wp.vec3:
+    """d, straight down for a body on its anchor."""
+    u = com - anchor
+    n = wp.length(u)
+    if n <= 1.0e-7:
+        return wp.vec3(0.0, 0.0, -1.0)
+    return u / n
 
 
 @wp.kernel
@@ -273,12 +256,10 @@ def rft_yield(
     points: wp.array[wp.vec3],
     normals: wp.array[wp.vec3],
     areas: wp.array[float],
-    direction: wp.array2d[wp.vec3],  # (envs, sand bodies)
-    force: wp.array2d[
-        wp.vec3
-    ],  # out, added to: the 3D-RFT force for each body moving along its direction
+    anchor: wp.array2d[wp.vec3],  # (envs, sand bodies); F(d) of a body without one is discarded
+    force: wp.array2d[wp.vec3],  # out, added to: F(d)
     torque: wp.array2d[wp.vec3],  # out, added to: its moment about the CoM
-    submerged: wp.array2d[wp.int32],  # out, added to: the body's elements below the sand's surface
+    submerged: wp.array2d[wp.int32],  # out, added to: the body's elements below the surface
 ) -> None:
     env, e = wp.tid()
     b = elem_body[e]
@@ -290,10 +271,12 @@ def rft_yield(
     if column[1] <= 0.0 or depth <= 0.0:
         return
     wp.atomic_add(submerged, env, b, 1)
+    com = body_com[env, body]
+    d = anchor_direction(com, anchor[env, b])
     n = wp.quat_rotate(q, normals[e])
-    f = rft_stress(n, direction[env, b], xi[env], mu[env], 0.0, 1) * (depth * areas[e])
+    f = rft_stress(n, d, xi[env], mu[env], 0.0, 1) * (depth * areas[e])
     wp.atomic_add(force, env, b, f)
-    wp.atomic_add(torque, env, b, wp.cross(p - body_com[env, body], f))
+    wp.atomic_add(torque, env, b, wp.cross(p - com, f))
 
 
 @wp.kernel
@@ -302,12 +285,12 @@ def elastoplastic_update(
     body_com_vel: wp.array2d[wp.vec3],
     body_ids: wp.array[int],
     stiffness: float,  # K [N/m]
-    damping: float,  # C [N s/m], viscous drag in the sand
+    damping: float,  # C [N s/m]
     submerged: wp.array2d[wp.int32],
     anchor: wp.array2d[wp.vec3],  # in and out
     active: wp.array2d[wp.int32],  # in and out
-    force: wp.array2d[wp.vec3],  # in: the yield force F(d); out: the sand's force
-    torque: wp.array2d[wp.vec3],  # in: the yield moment; out: the sand's moment
+    force: wp.array2d[wp.vec3],  # in: F(d); out: the sand's force
+    torque: wp.array2d[wp.vec3],  # in: its moment; out: the sand's moment
 ) -> None:
     env, b = wp.tid()
     p = body_com[env, body_ids[b]]
@@ -323,14 +306,11 @@ def elastoplastic_update(
         force[env, b] = zero
         torque[env, b] = zero
         return
-    u = p - anchor[env, b]
-    n = wp.length(u)
-    d = wp.vec3(0.0, 0.0, -1.0)  # as `anchor_direction`
-    if n > 1.0e-7:
-        d = u / n
+    n = wp.length(p - anchor[env, b])
+    d = anchor_direction(p, anchor[env, b])
     f = force[env, b]
     r = -wp.dot(f, d)
-    if n <= 1.0e-7 or r <= 1.0e-6:  # nothing to resist the body: the anchor follows it
+    if n <= 1.0e-7 or r <= 1.0e-6:  # nothing resists the body: the anchor follows it
         anchor[env, b] = p
         force[env, b] = zero
         torque[env, b] = zero

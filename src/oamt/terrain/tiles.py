@@ -99,12 +99,10 @@ def spawn_sand_pit(
     rim: float,
     thickness: float,
 ) -> None:
-    """A rigid pit filling a tile, its rim's top at z = 0; the RFT sand fills it virtually (`oamt.sand.rft_action`).
+    """A rigid pit filling a tile, which the RFT sand fills virtually (`oamt.sand.rft_action`).
 
-    Under `prim_path`: the floor, `depth` down (its top at -depth, `thickness` thick); four walls `rim` wide along the
-    tile's edges, from the floor up to z = 0; and the sand's surface, a thin box with no collision inside the rim,
-    its top at z = 0. Physics never sees the surface, but the multi-mesh ray casters (the height scans) and the
-    renderer do: they see the sand, not the pit.
+    The floor's top at -depth; four walls `rim` wide along the tile's edges, up to z = 0; and inside them the sand's
+    surface at z = 0, a thin box without collision that the height scans and the renderer see but physics does not.
     """
     from isaaclab.sim.spawners.shapes import spawn_cuboid  # noqa: PLC0415  # loads pxr, which must wait for Kit on Isaac Sim
 

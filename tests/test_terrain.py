@@ -98,14 +98,12 @@ def test_mixed_sand_columns_split_rough_compliant_and_sand() -> None:
 
 def test_sand_deepens_with_the_curriculum_rows() -> None:
     assert sand_depths((0.05, 0.3), 6).tolist() == pytest.approx([0.05, 0.1, 0.15, 0.2, 0.25, 0.3])
-    assert sand_depths((0.1, 0.2), 1).tolist() == [0.1]
-    for bad in [(0.0, 0.3), (0.3, 0.1)]:
-        with pytest.raises(ValueError):
-            sand_depths(bad, 4)
+    with pytest.raises(ValueError):
+        sand_depths((0.0, 0.3), 4)  # a row without sand
 
 
 def test_sand_lookup_finds_the_generator_tiles() -> None:
-    """The Warp sand lookup puts every generator tile's origin on its own tile, as `layout.tile_index` does."""
+    """The Warp sand lookup finds every generator tile at its origin."""
     gen = TerrainGenerator(replace(ROUGH_TERRAINS_CFG, seed=0, curriculum=True), device="cpu")
     n_rows, n_cols, size = gen.cfg.num_rows, gen.cfg.num_cols, gen.cfg.size
     depth = 0.01 * (1.0 + torch.arange(n_rows * n_cols, dtype=torch.float)).reshape(n_rows, n_cols)

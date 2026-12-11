@@ -4,21 +4,19 @@ PhysX simulates only the hard ground. The sand lies over it in one of two ways:
 
 - a flat bed per env, `depth` above the env origin (the ground must be a plane), with `reset_root_on_sand` as the
   root reset event;
-- with `terrain=True`, the sand pits of the terrain (`env.scene.terrain.sand_tiles`, e.g. `MixedTerrainImporter`'s):
-  wherever a body goes, the sand under it acts, so a robot feels it from its first step into a pit to its last.
+- with `terrain=True`, the sand pits of the terrain (`env.scene.terrain.sand_tiles`, e.g. `MixedTerrainImporter`'s).
 
 Each listed body is covered with surface elements. Every element finds the sand under its own position, and the
 submerged ones receive the 3D-RFT stress; the summed wrench (about the centre of mass, where the simulator applies
 external forces) acts on the body at every physics substep. Unlisted bodies pass through the sand. The material is
-drawn per env (`SandBedCfg`): 3D-RFT keeps no state in the sand, so robots sharing a pit may feel different sand.
+drawn per env (`SandBedCfg`), so robots sharing a pit may feel different sand.
 
-Pure 3D-RFT chatters on light links (a robot's feet): set `elastoplastic` for the stable variant of
-`oamt.sand.rft_kernels`, a spring to an anchor in the sand that yields as 3D-RFT says.
+Pure 3D-RFT chatters on light links (a robot's feet); `elastoplastic` selects the stable variant of
+`oamt.sand.rft_kernels`.
 
 Usage: add `sand = RFTSandActionCfg(asset_name="robot", bodies=[RFTBodyCfg(...)])` to the task's actions. It is an
 action term (with no action dimensions) because `ActionManager.apply_action` runs at every physics substep on PhysX;
-Newton handles the decimation itself, so there the wrench is applied once per env step. The wrench comes from one
-Warp kernel (`oamt.sand.rft_kernels`), which mirrors the torch reference `oamt.sand.rft3d`.
+Newton handles the decimation itself, so there the wrench is applied once per env step.
 Upstream: robotic_world_model `mbrl/sand/rft_sand.py` (master, #9).
 """
 
@@ -172,12 +170,11 @@ class RFTSandAction(ActionTerm):
         self._xi, self._mu = wp.from_torch(self.bed.xi), wp.from_torch(self.bed.mu_surf)
         # sand force on each body, mean over the physics substeps of the last env step, world frame [N]
         self.body_force = torch.zeros(self.num_envs, len(body_ids), 3, device=dev)
-        # elastoplastic sand: each body's anchor in the sand (world frame) and whether it has one
+        # elastoplastic sand: each body's anchor (world frame) and whether it has one
         self.anchor = torch.zeros(self.num_envs, len(body_ids), 3, device=dev)
         self.anchored = torch.zeros(self.num_envs, len(body_ids), dtype=torch.int32, device=dev)
-        self._direction = torch.zeros_like(self.anchor)
         self._submerged = torch.zeros_like(self.anchored)
-        # contact timers that count the sand (`oamt.sand.contacts`), made on first use, reset with the term
+        # `oamt.sand.contacts` timers, made on first use, reset with the term
         self.contacts: dict[tuple[str, tuple[int, ...]], _Resettable] = {}
         self._raw_actions = torch.zeros(self.num_envs, 0, device=dev)
         self._substep = 0
@@ -205,9 +202,8 @@ class RFTSandAction(ActionTerm):
         self.anchored[ids] = 0
         for contacts in self.contacts.values():
             contacts.reset(ids)
-        if (
-            self.cfg.terrain
-        ):  # the flat bed is drawn by `reset_root_on_sand`, before the robot is placed
+        # the flat bed is drawn by `reset_root_on_sand`, before the robot is placed
+        if self.cfg.terrain:
             self.bed.resample_material(ids)
         return {}
 
@@ -257,18 +253,9 @@ class RFTSandAction(ActionTerm):
         dev = self.body_force.device
         device = str(dev)
         stream = None if dev.type == "cpu" else wp.stream_from_torch(dev)
-        num_bodies = self.body_ids.shape[0]
         com = _vec3(data.body_com_pos_w.torch)
         anchor, anchored = _vec3(self.anchor), wp.from_torch(self.anchored)
-        direction = _vec3(self._direction)
-        wp.launch(
-            rft_kernels.anchor_direction,
-            dim=(self.num_envs, num_bodies),
-            inputs=[com, self._body_ids, anchor, anchored],
-            outputs=[direction],
-            device=device,
-            stream=stream,
-        )
+        submerged = wp.from_torch(self._submerged)
         force = torch.zeros_like(self.body_force)
         torque = torch.zeros_like(self.body_force)
         self._submerged.zero_()
@@ -287,22 +274,22 @@ class RFTSandAction(ActionTerm):
                 self._points,
                 self._normals,
                 self._areas,
-                direction,
+                anchor,
             ],
-            outputs=[_vec3(force), _vec3(torque), wp.from_torch(self._submerged)],
+            outputs=[_vec3(force), _vec3(torque), submerged],
             device=device,
             stream=stream,
         )
         wp.launch(
             rft_kernels.elastoplastic_update,
-            dim=(self.num_envs, num_bodies),
+            dim=tuple(self.anchored.shape),
             inputs=[
                 com,
                 _vec3(data.body_com_lin_vel_w.torch),
                 self._body_ids,
                 cfg.stiffness,
                 cfg.damping,
-                wp.from_torch(self._submerged),
+                submerged,
             ],
             outputs=[anchor, anchored, _vec3(force), _vec3(torque)],
             device=device,
@@ -320,10 +307,8 @@ class ElastoplasticCfg:
     """The spring that holds a body to its anchor in the sand until 3D-RFT yields (`oamt.sand.rft_kernels`).
 
     Explicit at the physics step dt on a link of mass m, it is stable for K dt^2 / m well under 4 and C dt / m under
-    1: 10^4 N/m and 40 N s/m at 5 ms give 0.8 and 0.7 on a 0.3 kg foot. A foot carrying 120 N then sits 1.2 cm off its
-    anchor: it reloads over that much. The damping is a viscous drag in the sand, 20 N on a foot at 0.5 m/s; at 20 N s/m
-    a standing ANYmal's sinking feet still oscillated at ~1 m/s RMS against their legs, at 40 at 0.3 (0.2 on rigid
-    ground).
+    1: 10^4 N/m and 40 N s/m at 5 ms give 0.8 and 0.7 on a 0.3 kg foot. At 20 N s/m a standing ANYmal's feet in sand
+    still oscillated at ~1 m/s RMS; at 40, 0.3 m/s (0.2 on rigid ground).
     """
 
     stiffness: float = 1.0e4  # K [N/m]
@@ -336,8 +321,7 @@ class RFTSandActionCfg(ActionTermCfg):
 
     bodies: list[RFTBodyCfg] = MISSING
     bed: SandBedCfg = SandBedCfg()
-    # the terrain's sand pits instead of a flat bed per env; the material is then drawn at every env reset
-    terrain: bool = False
+    terrain: bool = False  # the terrain's sand pits instead of a flat bed per env
     v_eps: float = 0.03  # [m/s] static-support velocity, see rft3d; pure 3D-RFT only
     plastic: bool = True  # no spring-back, see rft3d; pure 3D-RFT only
     # the stable elastoplastic variant (None: pure 3D-RFT, as calibrated); see `ElastoplasticCfg`

@@ -14,13 +14,7 @@ from isaaclab_tasks.core.velocity.velocity_env_cfg import (
 )
 
 from oamt.sand import contacts as sand_contacts
-from oamt.sand.rft_action import (
-    NEWTON_SAND_MU06,
-    ElastoplasticCfg,
-    RFTBodyCfg,
-    RFTSandActionCfg,
-    SandBedCfg,
-)
+from oamt.sand.rft_action import ElastoplasticCfg, RFTBodyCfg, RFTSandActionCfg, SandBedCfg
 from oamt.tasks import mdp as oamt_mdp
 from oamt.terrain.mixed import (
     COMPLIANT_TILE,
@@ -68,8 +62,8 @@ def use_mixed_ground(cfg: LocomotionVelocityRoughEnvCfg) -> None:
     )
 
 
-# The sand material per env, around the calibrated sand (NEWTON_SAND_MU06: rho_c 3310 kg/m^3 at mu_int 0.6, so
-# xi 3.5e6 N/m^3, and mu_surf 0.8): xi from 0.6x to 1.4x of it, and the surface friction.
+# The sand material per env around the calibrated sand (`NEWTON_SAND_MU06`: rho_c 3310 kg/m^3 at mu_int 0.6, so
+# xi 3.5e6 N/m^3, and mu_surf 0.8): xi from 0.6x to 1.4x of it.
 SAND_DR = SandBedCfg(
     rho_c_range=(2000.0, 4600.0), mu_int_range=(0.6, 0.6), mu_surf_range=(0.5, 1.0)
 )
@@ -78,22 +72,21 @@ SAND_DR = SandBedCfg(
 def use_mixed_sand_ground(
     cfg: LocomotionVelocityRoughEnvCfg, bodies: list[RFTBodyCfg], base_body: str
 ) -> None:
-    """The Mixed ground plus sand pits in 5 of its 20 columns (10 rough, 5 compliant, 5 sand), 3D-RFT sand.
+    """The Mixed ground with 5 of its 20 columns as sand pits (10 rough, 5 compliant, 5 sand).
 
-    The sand acts on `bodies` (the feet); the contact rewards count its support as contact, and the episode ends
-    when `base_body` sinks below the sand's surface (it is not a sand body: it falls through to the pit's floor).
+    The sand acts on `bodies`; the contact rewards count its support as contact, and the episode ends when
+    `base_body` (not a sand body, so it falls through the sand) sinks below the sand's surface.
     """
     use_mixed_ground(cfg)
     terrain = cfg.scene.terrain
     assert terrain.terrain_generator is not None
     terrain.terrain_generator.sub_terrains[SAND_TILE] = SunkenFlatTerrainCfg(proportion=0.5)
-    # elastoplastic: pure 3D-RFT chatters on the feet (`oamt.sand.rft_kernels`)
+    # elastoplastic: pure 3D-RFT chatters on the feet
     cfg.actions.sand = RFTSandActionCfg(  # ty: ignore[missing-attribute]  # the actions cfg takes any term
         asset_name="robot",
         bodies=bodies,
         bed=SAND_DR,
         terrain=True,
-        v_eps=NEWTON_SAND_MU06.v_eps,
         elastoplastic=ElastoplasticCfg(),
     )
     sand_contacts.use_sand_contacts(cfg.rewards)

@@ -29,7 +29,7 @@ def sand_depths(depth_range: tuple[float, float], num_rows: int) -> np.ndarray:
     lo, hi = depth_range
     if not 0.0 < lo <= hi:
         raise ValueError(f"sand_depth_range must satisfy 0 < lo <= hi, got {depth_range}.")
-    return np.linspace(lo, hi, num_rows) if num_rows > 1 else np.array([lo])
+    return np.linspace(lo, hi, num_rows)
 
 
 def sunken_flat_terrain(
@@ -58,9 +58,8 @@ class MixedTerrainImporter(TerrainImporter):
     """Compliant boxes on the `COMPLIANT_TILE` tiles of the generator terrain, sand pits on its `SAND_TILE` tiles.
 
     The parent builds every sub-terrain; the stiffness levels are spread over the compliant tiles as evenly as their
-    count allows (60 tiles over 8 levels with the rough preset), shuffled. A sand pit's depth follows its row, the
-    curriculum's difficulty (`sand_depths`); its sand is virtual, the 3D-RFT of `oamt.sand.rft_action` with
-    `terrain=True`, which reads `sand_tiles`.
+    count allows (60 tiles over 8 levels with the rough preset), shuffled. A sand pit deepens with its row
+    (`sand_depths`); the sand itself is `oamt.sand.rft_action`'s, which reads `sand_tiles`.
     """
 
     cfg: MixedTerrainImporterCfg

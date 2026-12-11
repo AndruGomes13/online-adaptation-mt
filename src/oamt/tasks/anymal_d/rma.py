@@ -1,4 +1,4 @@
-"""RMA on the compliant, Mixed and Mixed-Sand grounds: phase 1 (base policy + env-factor encoder), phase 2 (adaptation module).
+"""RMA on the compliant and Mixed(-Sand) grounds: phase 1 (base policy + env-factor encoder), phase 2 (adaptation module).
 
 Upstream (compliant ground): robotic_world_model `config/anymal_d_ground/` (newton-eval, #25).
 """
