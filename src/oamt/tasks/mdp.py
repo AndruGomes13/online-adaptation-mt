@@ -56,13 +56,10 @@ def newton_soft_tiles(env: ManagerBasedEnv, env_ids: torch.Tensor | None) -> Non
 
     A no-op on other backends, without a terrain (the strip env) and on a ground with no soft tile.
     """
-    from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415  # loads USD, which must wait for Kit
+    from oamt.grounds.base import on_newton  # noqa: PLC0415  # loads USD, which must wait for Kit
 
     terrain = env.scene.terrain
-    manager = env.sim.physics_manager  # a class on some backends, an instance on others
-    if terrain is None or not issubclass(
-        manager if isinstance(manager, type) else type(manager), NewtonManager
-    ):
+    if terrain is None or not on_newton(env.cfg):
         return
     soft_tiles_like_physx(terrain.cfg.prim_path)
 
