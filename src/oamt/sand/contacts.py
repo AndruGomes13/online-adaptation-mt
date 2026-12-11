@@ -30,7 +30,7 @@ class SandContacts:
     def __init__(
         self, env: ManagerBasedEnv, sensor_name: str, sensor_ids: list[int], term_name: str
     ) -> None:
-        self.env, self.sensor_ids = env, sensor_ids
+        self.env = env
         self.sensor = cast(ContactSensor, env.scene.sensors[sensor_name])
         self.term = sand_term(env, term_name)
         robot = cast(Articulation, env.scene[self.term.cfg.asset_name])
@@ -43,6 +43,7 @@ class SandContacts:
         index = [sand_index.get(int(b), -1) for b in asset_ids]
         self.sand_ids = torch.tensor([max(k, 0) for k in index], device=env.device)
         self.in_sand_term = torch.tensor([k >= 0 for k in index], device=env.device)
+        self.sensor_ids = torch.tensor(sensor_ids, device=env.device)
         shape = (env.num_envs, len(sensor_ids))
         self.air_time = torch.zeros(shape, device=env.device)
         self.contact_time = torch.zeros(shape, device=env.device)
@@ -91,12 +92,14 @@ def sand_contacts(
 ) -> SandContacts:
     """The `SandContacts` of the sensor's selected bodies, made once per env and kept by the sand term."""
     term = sand_term(env, term_name)
-    ids = sensor_cfg.body_ids
-    if isinstance(ids, slice):
-        sensor = cast(ContactSensor, env.scene.sensors[sensor_cfg.name])
-        ids = range(sensor.num_sensors)
-    key = (sensor_cfg.name, tuple(ids))
+    # by name: the resolved `body_ids` is a device tensor, whose elements hash by identity
+    key = (sensor_cfg.name, tuple(sensor_cfg.body_names or ()), sensor_cfg.preserve_order)
     if key not in term.contacts:
+        ids = sensor_cfg.body_ids
+        if isinstance(ids, slice):
+            ids = range(cast(ContactSensor, env.scene.sensors[sensor_cfg.name]).num_sensors)
+        elif isinstance(ids, torch.Tensor):
+            ids = ids.tolist()
         term.contacts[key] = SandContacts(env, sensor_cfg.name, list(ids), term_name)
     contacts = cast(SandContacts, term.contacts[key])
     contacts.update()
@@ -171,7 +174,7 @@ MU_REFERENCE, MU_SCALE = 0.75, 0.25
 
 
 def sand_factors(
-    env: ManagerBasedEnv, foot_body_names: str | list[str], term_name: str = "sand"
+    env: ManagerBasedEnv, feet_cfg: SceneEntityCfg, term_name: str = "sand"
 ) -> torch.Tensor:
     """Privileged sand factors, `num_feet + 2` per env.
 
@@ -179,9 +182,8 @@ def sand_factors(
     (mu_surf - 0.75) / 0.25.
     """
     term = sand_term(env, term_name)
-    robot = cast(Articulation, env.scene[term.cfg.asset_name])
-    feet, _ = robot.find_bodies(foot_body_names, preserve_order=True)
-    _, depth = term.sand_under(robot.data.body_link_pos_w.torch[:, feet])
+    robot = cast(Articulation, env.scene[feet_cfg.name])
+    _, depth = term.sand_under(robot.data.body_link_pos_w.torch[:, feet_cfg.body_ids])
     xi = torch.log2(term.bed.xi / XI_REFERENCE).unsqueeze(-1)
     mu = ((term.bed.mu_surf - MU_REFERENCE) / MU_SCALE).unsqueeze(-1)
     return torch.cat((depth / SAND_DEPTH_SCALE, xi, mu), dim=-1)

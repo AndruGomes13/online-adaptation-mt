@@ -5,6 +5,7 @@ Upstream (compliant ground): robotic_world_model `config/anymal_d_ground/` (newt
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
+from isaaclab.managers import SceneEntityCfg
 from isaaclab.utils import configclass
 
 from oamt.sand import contacts as sand_contacts
@@ -52,7 +53,12 @@ class EnvFactorsCfgMixed(EnvFactorsCfg):
 
 @configclass
 class EnvFactorsCfgMixedSand(EnvFactorsCfgMixed):
-    sand = ObsTerm(func=sand_contacts.sand_factors, params={"foot_body_names": list(FOOT_NAMES)})
+    sand = ObsTerm(
+        func=sand_contacts.sand_factors,
+        params={
+            "feet_cfg": SceneEntityCfg("robot", body_names=list(FOOT_NAMES), preserve_order=True)
+        },
+    )
 
 
 @configclass

@@ -5,6 +5,7 @@ Isaac Lab's G1 randomizes no CoM, so the env factors' CoM offset is 0.
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
+from isaaclab.managers import SceneEntityCfg
 from isaaclab.utils import configclass
 from isaaclab_tasks.core.velocity.config.g1.agents.rsl_rl_ppo_cfg import G1RoughPPORunnerCfg
 from isaaclab_tasks.core.velocity.config.g1.rough_env_cfg import G1RoughEnvCfg
@@ -95,7 +96,10 @@ class ObservationsCfgRma(ObservationsCfgRwm):
 
 @configclass
 class EnvFactorsCfgSand(EnvFactorsCfg):
-    sand = ObsTerm(func=sand_contacts.sand_factors, params={"foot_body_names": FOOT_NAMES})
+    sand = ObsTerm(
+        func=sand_contacts.sand_factors,
+        params={"feet_cfg": SceneEntityCfg("robot", body_names=FOOT_NAMES, preserve_order=True)},
+    )
 
 
 @configclass

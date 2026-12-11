@@ -175,7 +175,7 @@ class RFTSandAction(ActionTerm):
         self.anchored = torch.zeros(self.num_envs, len(body_ids), dtype=torch.int32, device=dev)
         self._submerged = torch.zeros_like(self.anchored)
         # `oamt.sand.contacts` timers, made on first use, reset with the term
-        self.contacts: dict[tuple[str, tuple[int, ...]], _Resettable] = {}
+        self.contacts: dict[tuple[str, tuple[str, ...], bool], _Resettable] = {}
         self._raw_actions = torch.zeros(self.num_envs, 0, device=dev)
         self._substep = 0
 
