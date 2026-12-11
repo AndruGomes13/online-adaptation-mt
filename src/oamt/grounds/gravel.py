@@ -34,6 +34,8 @@ class GravelCfg(GroundCfg):
     density: float = 2500.0
     friction: float = 0.8
     seed: int = 0
+    # one shared (PhysX allows 64K materials); oamt-render gives each stone its own
+    material_path: str = "/World/Materials/gravel"
 
     def add(self, env_cfg: ManagerBasedEnvCfg, patch: Patch) -> None:
         require_flat_floor(self, patch)
@@ -86,7 +88,7 @@ class GravelCfg(GroundCfg):
                 mass_props=[sim_utils.MassCfg(density=self.density)],
                 collision_props=[sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True)],
                 physics_material=material,
-                physics_material_path="/World/Materials/gravel",  # one shared: PhysX allows 64K materials
+                physics_material_path=self.material_path,
             )
             name = f"stone_{len(stones)}"
             stones[name] = RigidObjectCfg(

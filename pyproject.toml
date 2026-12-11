@@ -7,6 +7,7 @@ requires-python = "==3.12.*"
 dependencies = [
   "cyclopts>=4.16.1",
   "gymnasium",
+  "imageio>=2.38.2",
   "isaaclab[ovphysx,ovrtx,video]==3.0.0",
   "newton>=1.6.1",
   "numpy",
@@ -22,6 +23,7 @@ dependencies = [
 oamt-calibrate = "oamt.cli.calibrate:app"
 oamt-eval = "oamt.cli.eval:app"
 oamt-play = "oamt.cli.play:main"
+oamt-render = "oamt.cli.render:app"
 oamt-rwm = "oamt.cli.rwm:app"
 oamt-strip = "oamt.cli.strip:app"
 oamt-train = "oamt.cli.train:main"
@@ -42,7 +44,7 @@ requires = [
 build-backend = "uv_build"
 
 [tool.deptry.package_module_name_map]
-isaaclab = ["isaaclab", "isaaclab_contrib", "isaaclab_newton", "isaaclab_physx", "isaaclab_rl", "isaaclab_tasks"] # One wheel, several top-level packages.
+isaaclab = ["isaaclab", "isaaclab_contrib", "isaaclab_newton", "isaaclab_physx", "isaaclab_rl", "isaaclab_tasks", "isaaclab_visualizers"] # One wheel, several top-level packages.
 rsl-rl-lib = ["rsl_rl"]
 
 [tool.pytest.ini_options]
