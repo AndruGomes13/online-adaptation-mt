@@ -15,6 +15,7 @@ from isaaclab_tasks.core.velocity.config.anymal_d.flat_env_cfg import (
 )
 from isaaclab_tasks.core.velocity.velocity_env_cfg import RoughPhysicsCfg
 
+from oamt.grounds.soil import Foot
 from oamt.rwm.cfg import (
     RslRlMbpoPpoAlgorithmCfg,
     RslRlMbpoPpoRunnerCfg,
@@ -23,12 +24,13 @@ from oamt.rwm.cfg import (
     VelocityTrackingTaskCfg,
 )
 from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg, BenchMixedPPORunnerCfg
-from oamt.tasks.anymal_d.common import ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
+from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
 
 
 @configclass
 class AnymalDFlatEnvCfg(IsaacLabAnymalDFlatEnvCfg):
     rewards: RewardsCfgTrain = RewardsCfgTrain()
+    foot: Foot = FOOT
 
     def __post_init__(self) -> None:
         super().__post_init__()

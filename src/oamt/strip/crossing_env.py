@@ -1,4 +1,4 @@
-"""The strip task's env: builds the strip from `StripEnvCfg.strip` and tracks one crossing per episode."""
+"""The strip task's env: builds the strip from `Strip.strip` and tracks one crossing per episode."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ import torch
 from isaaclab.envs import ManagerBasedRLEnv
 
 from oamt.grounds.base import immovable_apart, newton_hooks, on_newton
+from oamt.grounds.soil import foot_of
 from oamt.sand.mdp import sand_blew_up
-from oamt.strip.env import StripEnvCfg, StripVelocityCommand
+from oamt.strip.env import Strip, StripVelocityCommand
 from oamt.strip.metrics import CrossingTracker, Outcome, episode_log
 from oamt.strip.scene import add_strip, ground_cfg, pit_z
 
@@ -21,10 +22,10 @@ class StripEnv(ManagerBasedRLEnv):
     as their outcome rates and metric means in `extras["log"]["Crossing/..."]`.
     """
 
-    cfg: StripEnvCfg
+    cfg: Strip
     episode_log = staticmethod(episode_log)
 
-    def __init__(self, cfg: StripEnvCfg, render_mode: str | None = None, **kwargs: object) -> None:
+    def __init__(self, cfg: Strip, render_mode: str | None = None, **kwargs: object) -> None:
         strip, newton = cfg.strip, on_newton(cfg)
         ground, layout = ground_cfg(strip.ground, newton), strip.layout()
         cfg.walk(layout.spawn_x, layout.total_length, ground.contact_margin)
@@ -44,7 +45,7 @@ class StripEnv(ManagerBasedRLEnv):
         with newton_hooks(*[ground.world_hook(layout.pit), immovable_apart] if newton else []):
             super().__init__(cfg, render_mode, **kwargs)  # resets nothing
         robot = self.scene["robot"]
-        self._feet, _ = robot.find_bodies(".*FOOT")
+        self._feet, _ = robot.find_bodies(foot_of(cfg).bodies)
         self.tracker.mass = float(robot.data.body_mass.torch[0].sum())
         self._start(torch.arange(self.num_envs, device=self.device))
 

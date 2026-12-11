@@ -105,63 +105,63 @@ for _task_id, _env, _runner in [
         },
     )
 
-gym.register(
-    id="Oamt-Bench-Mixed-Tiles-AnymalD",
-    entry_point="oamt.mixed_tiles.tiles_env:TilesEnv",
-    disable_env_checker=True,
-    kwargs={
-        "default_agent": "rsl_rl",
-        "env_cfg_entry_point": "oamt.mixed_tiles.env:MixedTilesEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchMixedPPORunnerCfg",
-    },
-)
 
-gym.register(
-    id="Oamt-Strip-AnymalD",
-    entry_point="oamt.strip.crossing_env:StripEnv",
-    disable_env_checker=True,
-    kwargs={
-        "default_agent": "rsl_rl",
-        "env_cfg_entry_point": "oamt.strip.env:StripEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
-    },
-)
-
-gym.register(
-    id="Oamt-Course-AnymalD",
-    entry_point="oamt.course.course_env:CourseEnv",
-    disable_env_checker=True,
-    kwargs={
-        "default_agent": "rsl_rl",
-        "env_cfg_entry_point": "oamt.course.env:CourseEnvCfg",
-        "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
-    },
-)
-
-
-def _material_cfg(ground: str, long: bool) -> Callable[[], object]:
+def _material_cfg(ground: str, long: bool, robot: str) -> Callable[[], object]:
     def cfg() -> object:
         from oamt.strip.env import material_env_cfg  # noqa: PLC0415  # loads the configs only when used
 
-        return material_env_cfg(ground, long)
+        return material_env_cfg(ground, long, robot)
 
     return cfg
 
 
-def material_task(ground: str, long: bool = False) -> str:
-    """Task id of `ground`'s material-suite strip, or with `long` its long-pit strip."""
-    return f"Oamt-Strip-{'Long-' if long else ''}{ground.title().replace('_', '')}-AnymalD"
+def material_task(ground: str, long: bool = False, robot: str = "AnymalD") -> str:
+    """Task id of `ground`'s material-suite strip, or with `long` its long-pit strip, for `robot`."""
+    return f"Oamt-Strip-{'Long-' if long else ''}{ground.title().replace('_', '')}-{robot}"
 
 
-for _ground in PITS:
-    for _long in (False, True):
-        gym.register(
-            id=material_task(_ground, _long),
-            entry_point="oamt.strip.crossing_env:StripEnv",
-            disable_env_checker=True,
-            kwargs={
-                "default_agent": "rsl_rl",
-                "env_cfg_entry_point": _material_cfg(_ground, _long),
-                "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchFlatPPORunnerCfg",
-            },
-        )
+_G1_RUNNER = f"{_G1_BENCH}:G1BenchMixedPPORunnerCfg"
+# the strip and course tasks' runner, per robot
+_WALK_RUNNER = {"AnymalD": f"{_BENCH}:BenchFlatPPORunnerCfg", "G1": _G1_RUNNER}
+_TILES, _STRIP, _COURSE = (
+    "oamt.mixed_tiles.tiles_env:TilesEnv",
+    "oamt.strip.crossing_env:StripEnv",
+    "oamt.course.course_env:CourseEnv",
+)
+for _id, _entry, _cfg, _runner in [
+    (
+        "Oamt-Bench-Mixed-Tiles-AnymalD",
+        _TILES,
+        "oamt.mixed_tiles.env:MixedTilesEnvCfg",
+        f"{_BENCH}:BenchMixedPPORunnerCfg",
+    ),
+    ("Oamt-Strip-AnymalD", _STRIP, "oamt.strip.env:StripEnvCfg", _WALK_RUNNER["AnymalD"]),
+    ("Oamt-Course-AnymalD", _COURSE, "oamt.course.env:CourseEnvCfg", _WALK_RUNNER["AnymalD"]),
+    ("Oamt-Bench-Mixed-Tiles-G1", _TILES, "oamt.mixed_tiles.env:G1MixedTilesEnvCfg", _G1_RUNNER),
+    ("Oamt-Strip-G1", _STRIP, "oamt.strip.env:G1StripEnvCfg", _G1_RUNNER),
+    ("Oamt-Course-G1", _COURSE, "oamt.course.env:G1CourseEnvCfg", _G1_RUNNER),
+]:
+    gym.register(
+        id=_id,
+        entry_point=_entry,
+        disable_env_checker=True,
+        kwargs={
+            "default_agent": "rsl_rl",
+            "env_cfg_entry_point": _cfg,
+            "rsl_rl_cfg_entry_point": _runner,
+        },
+    )
+
+for _robot, _runner in _WALK_RUNNER.items():
+    for _ground in PITS:
+        for _long in (False, True):
+            gym.register(
+                id=material_task(_ground, _long, _robot),
+                entry_point=_STRIP,
+                disable_env_checker=True,
+                kwargs={
+                    "default_agent": "rsl_rl",
+                    "env_cfg_entry_point": _material_cfg(_ground, _long, _robot),
+                    "rsl_rl_cfg_entry_point": _runner,
+                },
+            )

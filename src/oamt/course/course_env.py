@@ -1,4 +1,4 @@
-"""The course task's env: builds the course of `CourseEnvCfg.course`, runs its grounds and reports each episode."""
+"""The course task's env: builds the course of `Course.course`, runs its grounds and reports each episode."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import torch
 from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab.envs.common import VecEnvStepReturn
 
-from oamt.course.env import OUTCOMES, CourseEnvCfg, episode_log
+from oamt.course.env import OUTCOMES, Course, episode_log
 from oamt.grounds.base import immovable_apart, newton_hooks, on_newton
 from oamt.sand.mpm import kinematic_box_cfg
 from oamt.strip.layout import PITS
@@ -18,10 +18,10 @@ from oamt.strip.scene import ground_cfg
 class CourseEnv(ManagerBasedRLEnv):
     """Reports each finished episode in `extras["episodes"]`: outcome, time, progress [m] and pits cleared."""
 
-    cfg: CourseEnvCfg
+    cfg: Course
     episode_log = staticmethod(episode_log)
 
-    def __init__(self, cfg: CourseEnvCfg, render_mode: str | None = None, **kwargs: object) -> None:
+    def __init__(self, cfg: Course, render_mode: str | None = None, **kwargs: object) -> None:
         course, newton = cfg.course, on_newton(cfg)
         if not course.grounds:
             raise ValueError("the course needs at least one ground")

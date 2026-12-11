@@ -15,6 +15,7 @@ from isaaclab_tasks.core.velocity.velocity_env_cfg import (
     RewardsCfg,
 )
 
+from oamt.grounds.soil import Foot
 from oamt.tasks import mdp as oamt_mdp
 
 # Policy I/O order of the joints and contact bodies, pinned because the backends parse the articulation
@@ -24,6 +25,7 @@ JOINT_NAMES = [
 ]
 THIGH_NAMES = [f"{leg}_THIGH" for leg in ("LF", "LH", "RF", "RH")]
 FOOT_NAMES = [f"{leg}_FOOT" for leg in ("LF", "LH", "RF", "RH")]
+FOOT = Foot(".*FOOT", radius=0.03)  # spherical feet
 
 
 def _joints() -> SceneEntityCfg:

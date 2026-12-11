@@ -10,7 +10,7 @@ import torch
 from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab.envs.common import VecEnvStepReturn
 
-from oamt.mixed_tiles.env import COMMANDS, MixedTilesEnvCfg
+from oamt.mixed_tiles.env import Tiles
 from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains
 
 
@@ -21,28 +21,26 @@ def _tile_group(terrain: str, stiffness: float | None) -> str:
 
 
 class TilesEnv(ManagerBasedRLEnv):
-    """Env i walks `COMMANDS[i % len(COMMANDS)]` on tile (i // len(COMMANDS)) % num_tiles, in row-major order.
+    """With n tile commands, env i walks command i % n on tile (i // n) % num_tiles, in row-major order.
 
     A step's finished episodes come out as `extras["episodes"]`, one record per episode with its env index.
     """
 
-    cfg: MixedTilesEnvCfg
+    cfg: Tiles
 
-    def __init__(
-        self, cfg: MixedTilesEnvCfg, render_mode: str | None = None, **kwargs: object
-    ) -> None:
+    def __init__(self, cfg: Tiles, render_mode: str | None = None, **kwargs: object) -> None:
         gen = cfg.scene.terrain.terrain_generator
         assert gen is not None
-        num_tiles = gen.num_rows * gen.num_cols
-        if cfg.scene.num_envs % (num_tiles * len(COMMANDS)):
+        num_tiles, n = gen.num_rows * gen.num_cols, len(cfg.tile_commands)
+        if cfg.scene.num_envs % (num_tiles * n):
             raise ValueError(
-                f"num_envs must be a multiple of {num_tiles} tiles x {len(COMMANDS)} commands, "
+                f"num_envs must be a multiple of {num_tiles} tiles x {n} commands, "
                 f"got {cfg.scene.num_envs}"
             )
         super().__init__(cfg, render_mode, **kwargs)  # resets nothing
         terrain = cast(MixedTerrainImporter, self.scene.terrain)
         assert terrain.terrain_origins is not None
-        tile = (torch.arange(self.num_envs, device=self.device) // len(COMMANDS)) % num_tiles
+        tile = (torch.arange(self.num_envs, device=self.device) // n) % num_tiles
         rows, cols = tile // gen.num_cols, tile % gen.num_cols
         terrain.terrain_levels[:], terrain.terrain_types[:] = rows, cols
         terrain.env_origins[:] = terrain.terrain_origins[rows, cols]
@@ -75,11 +73,12 @@ class TilesEnv(ManagerBasedRLEnv):
         steps = self._steps[ended].clamp(min=1.0)
         lin, yaw = (self._lin_err[ended] / steps).tolist(), (self._yaw_err[ended] / steps).tolist()
         fell = self.termination_manager.terminated[ended].tolist()
+        commands = self.cfg.tile_commands
         finished = [
             {
                 "env": i,
                 **self.tiles[i],
-                "command": list(COMMANDS[i % len(COMMANDS)]),
+                "command": list(commands[i % len(commands)]),
                 "fell": f,
                 "fall_time_s": t if f else None,
                 "lin_vel_err": e,

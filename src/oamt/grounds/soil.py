@@ -10,13 +10,15 @@ one field per env; the soil refuses MuJoCo Warp's own collision, which keeps one
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import MISSING, dataclass, replace
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import numpy as np
 import torch
 import warp as wp
 from isaaclab.sensors import ContactSensorCfg
+from isaaclab.utils import configclass
+from isaaclab.utils.math import quat_apply
 
 from oamt.grounds.base import (
     GroundCfg,
@@ -40,6 +42,24 @@ if TYPE_CHECKING:
 SENSOR = "soil_feet"  # the scene's contact sensor on the feet
 
 
+@configclass
+class Foot:
+    """A robot's feet as the soil carves under them, the `foot` of its env config.
+
+    A `half_size` (a, b) sole rounded by a sphere of `radius`: a sphere has no sole, a flat sole no radius. `offset`
+    is the rounding sphere's centre, a flat sole's bottom, from the foot body's origin (body frame).
+    """
+
+    bodies: str = MISSING  # ty: ignore[invalid-assignment]  # name expression of the foot bodies
+    radius: float = 0.0  # [m]
+    half_size: tuple[float, float] = (0.0, 0.0)  # [m] along the body's x and y
+    offset: tuple[float, float, float] = (0.0, 0.0, 0.0)  # [m]
+
+
+def foot_of(env_cfg: ManagerBasedEnvCfg) -> Foot:
+    return env_cfg.foot  # ty: ignore[missing-attribute]  # the robots' env configs declare it
+
+
 @dataclass(frozen=True)
 class SoilCfg(GroundCfg):
     """With an `edge`, it lies on the ground as a pile; without, a patch standing on the ground gets walls."""
@@ -57,8 +77,6 @@ class SoilCfg(GroundCfg):
     res: float = 0.02  # [m] grid spacing
     friction: float = 0.4
     color: tuple[float, float, float] = (0.80, 0.87, 0.97)
-    foot_bodies: str = ".*FOOT"
-    foot_radius: float = 0.03  # [m] spherical feet
 
     def grid(self, patch: Patch) -> tuple[int, int]:
         return round(patch.width / self.res) + 1, round(patch.length / self.res) + 1
@@ -69,7 +87,7 @@ class SoilCfg(GroundCfg):
             require_standing(self, patch)
         else:  # Newton pushes whatever reaches into a height field's side up onto its top
             add_walls(env_cfg, f"{patch.name}_soil", patch, self.contact_margin)
-        sensor = ContactSensorCfg(prim_path=f"{{ENV_REGEX_NS}}/Robot/{self.foot_bodies}")
+        sensor = ContactSensorCfg(prim_path=f"{{ENV_REGEX_NS}}/Robot/{foot_of(env_cfg).bodies}")
         setattr(env_cfg.scene, SENSOR, sensor)
 
     def world_hook(self, patch: Patch) -> WorldHook:
@@ -150,8 +168,10 @@ class SoilField(Runtime):
             dtype=torch.int32,
             device=env.device,
         )
-        self.robot = env.scene["robot"]
-        self.feet, names = self.robot.find_bodies(cfg.foot_bodies)
+        self.robot, self.foot = env.scene["robot"], foot_of(env.cfg)
+        self.offset = torch.tensor(self.foot.offset, device=env.device)
+        self.x_axis = torch.tensor((1.0, 0.0, 0.0), device=env.device)
+        self.feet, names = self.robot.find_bodies(self.foot.bodies)
         self.sensor = cast("ContactSensor", env.scene[SENSOR])
         self.sensor_feet, _ = self.sensor.find_bodies(names, preserve_order=True)
         nrow, ncol = cfg.grid(patch)
@@ -172,8 +192,12 @@ class SoilField(Runtime):
         self.reset_at[env_ids] = self.env._sim_step_counter  # noqa: SLF001
 
     def update(self) -> None:
-        cfg = self.cfg
-        feet = self.robot.data.body_pos_w.torch[:, self.feet] - self.env.scene.env_origins[:, None]
+        cfg, foot, data = self.cfg, self.foot, self.robot.data
+        quat = data.body_quat_w.torch[:, self.feet]
+        feet = data.body_pos_w.torch[:, self.feet] + quat_apply(quat, self.offset)
+        feet = feet - self.env.scene.env_origins[:, None]
+        heading = quat_apply(quat, self.x_axis)
+        yaw = torch.atan2(heading[..., 1], heading[..., 0])
         # the last physics step's, as the foot positions are; a foot on the ground around the patch carves nothing,
         # even where its print would reach in
         load = self.sensor.data.net_forces_w.torch[:, self.sensor_feet, 2].clamp(min=0.0)
@@ -189,21 +213,23 @@ class SoilField(Runtime):
                 self.elevations,
                 wp.from_torch(self.offsets),
                 wp.from_torch(feet.contiguous(), dtype=wp.vec3),
+                wp.from_torch(yaw.contiguous()),
                 wp.from_torch(load),
                 wp.from_torch(surface - self.base),
                 *self.grid,
                 self.patch.depth,
                 cfg.k,
                 cfg.n,
-                cfg.foot_radius,
+                *foot.half_size,
+                foot.radius,
                 cfg.max_sink,
             ],
             stream=wp.stream_from_torch(),
         )
         if cfg.drag > 0.0:
-            depth = (surface + cfg.foot_radius - feet[..., 2]).clamp(0.0, cfg.max_sink)
+            depth = (surface + foot.radius - feet[..., 2]).clamp(0.0, cfg.max_sink)
             depth = depth * self.patch.contains(feet)
-            vel = self.robot.data.body_lin_vel_w.torch[:, self.feet]
+            vel = data.body_lin_vel_w.torch[:, self.feet]
             push(self.robot, -cfg.drag * depth[..., None] * vel, self.feet)
 
     def _rise(self, offsets: torch.Tensor, step: float) -> None:

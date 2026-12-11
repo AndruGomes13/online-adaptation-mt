@@ -57,6 +57,8 @@ uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-AnymalD --num_envs 4096 --ch
 uv run oamt-train --task Oamt-Bench-Mixed-G1 --num_envs 4096
 uv run oamt-train --task Oamt-Bench-Mixed-Rma-G1 --num_envs 4096
 uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-G1 --num_envs 4096 --checkpoint <phase1>/model_4999.pt
+# G1 evals: every -AnymalD tiles, strip and course task also exists as -G1 (the soil carves under its flat soles)
+uv run experiments/mixed_benchmark.py ppo=<ppo>/model_4999.pt rma=<rma phase 2>/model_999.pt --robot G1
 # Evaluate RMA through a TorchScript export: phase 2 reads only policy and history, so it also runs on the strips and course
 uv run oamt-eval export <phase2>/model_999.pt  # writes <phase2>/exported/model_999.pt
 uv run oamt-eval Oamt-Strip-Ice-AnymalD rma=<phase2>/exported/model_999.pt ppo=<ppo>/model_1499.pt --num-envs 4 --episodes-per-env 1

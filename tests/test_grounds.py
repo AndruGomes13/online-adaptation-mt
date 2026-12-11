@@ -13,16 +13,23 @@ from oamt.grounds.base import add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.patch import Patch
-from oamt.grounds.soil import SNOW, SoilCfg
+from oamt.grounds.soil import SNOW, Foot, SoilCfg, SoilField
 from oamt.grounds.soil_kernels import carve, rise
 from oamt.grounds.water import WaterCfg
 from oamt.strip.layout import StripLayout
 
 BED = Patch(length=0.4, width=0.4, depth=0.1)  # the foot stands at its middle, (0.2, 0)
+SPHERE = Foot("foot", radius=0.03)
+SOLE = Foot("foot", half_size=(0.1, 0.03))
 
 
 def press(
-    cfg: SoilCfg, load: float, heights: np.ndarray | None = None, rise_by: float = 0.0
+    cfg: SoilCfg,
+    load: float,
+    heights: np.ndarray | None = None,
+    rise_by: float = 0.0,
+    foot: Foot = SPHERE,
+    yaw: float = 0.0,
 ) -> np.ndarray:
     """Heights [m] over the base of a soil bed at rest (or at `heights`) after a step under one foot."""
     nrow, ncol = cfg.grid(BED)
@@ -40,10 +47,11 @@ def press(
     grid = (x0, y0, (x1 - x0) / (ncol - 1), (y1 - y0) / (nrow - 1), nrow, ncol)
     feet = wp.array([[wp.vec3(0.2, 0.0, 0.0)]], dtype=wp.vec3, device="cpu")
     inputs = [
+        wp.array([[yaw]], dtype=float, device="cpu"),
         wp.array([[load]], dtype=float, device="cpu"),
         wp.array([[BED.depth]], dtype=float, device="cpu"),
     ]
-    params = [BED.depth, cfg.k, cfg.n, cfg.foot_radius, cfg.max_sink]
+    params = [BED.depth, cfg.k, cfg.n, *foot.half_size, foot.radius, cfg.max_sink]
     wp.launch(
         carve, dim=(1, 1), inputs=[elevations, offsets, feet, *inputs, *grid, *params], device="cpu"
     )
@@ -51,8 +59,7 @@ def press(
 
 
 def test_snow_sinkage_carries_the_load_up_to_the_cap() -> None:
-    cfg = SoilCfg(k=3.0e5, n=1.0, max_sink=0.07, foot_radius=0.03)
-    r = cfg.foot_radius
+    cfg, r = SoilCfg(k=3.0e5, n=1.0, max_sink=0.07), SPHERE.radius
     loads = [0.0, 5.0, 50.0, 1.0e5]  # the 50 N sphere sinks past its radius
     z = np.array([BED.depth - press(cfg, load).min() for load in loads])
     area = math.pi * np.where(z < r, 2 * r * z - z**2, r**2)
@@ -64,6 +71,27 @@ def test_snow_sinkage_carries_the_load_up_to_the_cap() -> None:
 def test_snow_print_is_the_foot_wide_once_sunk_past_its_radius() -> None:
     prints = [(press(SNOW, load) < BED.depth).sum() for load in (1.0, 5.0, 50.0, 1.0e5)]
     assert prints[0] < prints[1] < prints[2] == prints[3]
+
+
+def test_a_flat_sole_sinks_by_its_area_and_prints_its_outline_turned_with_the_foot() -> None:
+    (a, b), load = SOLE.half_size, 200.0
+    z = BED.depth - press(SNOW, load, foot=SOLE).min()
+    assert z == pytest.approx(load / (SNOW.k * 4 * a * b), rel=1e-4)
+
+    def extent(heights: np.ndarray) -> tuple[float, float]:
+        """Length of the print along x and along y [m]."""
+        rows, cols = np.nonzero(heights < BED.depth)
+        return (np.ptp(cols) * SNOW.res, np.ptp(rows) * SNOW.res)
+
+    # the sole's outline plus up to a cell either side
+    along, across = extent(press(SNOW, load, foot=SOLE))
+    assert 2 * a <= along <= 2 * a + 2 * SNOW.res and 2 * b <= across <= 2 * b + 2 * SNOW.res
+    assert extent(press(SNOW, load, foot=SOLE, yaw=math.pi / 2)) == pytest.approx((across, along))
+    # turned by +45 degrees, the toe points to +x +y
+    turned = press(SNOW, load, foot=SOLE, yaw=math.pi / 4) < BED.depth
+    row, col, d = round(BED.width / 2 / SNOW.res), round(0.2 / SNOW.res), round(0.06 / SNOW.res)
+    # 6 cm out along both axes: 8.5 cm along the sole, or 8.5 cm across it
+    assert turned[row + d, col + d] and not turned[row - d, col + d]
 
 
 @pytest.mark.parametrize(
@@ -177,22 +205,22 @@ def test_immovable_shapes_of_a_world_stop_colliding_with_one_another() -> None:
     )
 
 
-def test_a_foot_on_the_soil_carves_nothing_until_the_step_after_its_reset() -> None:
+def _soil(foot: Foot, pos: tuple[float, ...], quat: tuple[float, ...]) -> SoilField:
+    """A `SoilField` on `BED` under one foot body at `pos` and `quat` (xyzw), its fields faked without Newton."""
     if not torch.cuda.is_available():
         pytest.skip("the soil runs its kernels on torch's CUDA stream")
-    from oamt.grounds.soil import SoilField  # noqa: PLC0415
 
     device, (nrow, ncol) = "cuda", SNOW.grid(BED)
     (x0, y0, _), (x1, y1, _) = BED.bounds
-    # reset onto the bed's middle, while the contacts still carry the load from before the reset
-    foot = torch.tensor([[[0.2, 0.0, 0.0]]], device=device)
-    load = torch.tensor([[[0.0, 0.0, 50.0]]], device=device)
     env = SimpleNamespace(
         _sim_step_counter=8, scene=SimpleNamespace(env_origins=torch.zeros(1, 3, device=device))
     )
     soil = object.__new__(SoilField)
-    vars(soil).update(  # its fields, faked without the Newton model
+    vars(soil).update(
         cfg=SNOW,
+        foot=foot,
+        offset=torch.tensor(foot.offset, device=device),
+        x_axis=torch.tensor((1.0, 0.0, 0.0), device=device),
         patch=BED,
         env=env,
         base=-BED.depth,
@@ -203,12 +231,43 @@ def test_a_foot_on_the_soil_carves_nothing_until_the_step_after_its_reset() -> N
         offsets=torch.zeros(1, dtype=torch.int32, device=device),
         rest=torch.ones(nrow * ncol, device=device),
         reset_at=torch.zeros(1, dtype=torch.long, device=device),
-        robot=SimpleNamespace(data=SimpleNamespace(body_pos_w=SimpleNamespace(torch=foot))),
-        sensor=SimpleNamespace(data=SimpleNamespace(net_forces_w=SimpleNamespace(torch=load))),
+        robot=SimpleNamespace(
+            data=SimpleNamespace(
+                body_pos_w=SimpleNamespace(torch=torch.tensor([[pos]], device=device)),
+                body_quat_w=SimpleNamespace(torch=torch.tensor([[quat]], device=device)),
+            )
+        ),
+        sensor=SimpleNamespace(
+            data=SimpleNamespace(
+                net_forces_w=SimpleNamespace(
+                    torch=torch.tensor([[[0.0, 0.0, 50.0]]], device=device)
+                )
+            )
+        ),
     )
-    soil.reset(torch.tensor([0], device=device))
+    return soil
+
+
+def test_a_foot_on_the_soil_carves_nothing_until_the_step_after_its_reset() -> None:
+    # reset onto the bed's middle, while the contacts still carry the load from before the reset
+    soil = _soil(SPHERE, (0.2, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+    env = soil.env
+    soil.reset(torch.tensor([0], device="cuda"))
     soil.update()
     assert soil.elevations.numpy().min() == 1.0
     env._sim_step_counter += 4  # noqa: SLF001  # the next env step's physics: the contacts are the reset robot's
     soil.update()
     assert soil.elevations.numpy().min() < 1.0
+
+
+def test_the_soil_prints_a_sole_at_its_offset_turned_with_the_foot_body() -> None:
+    # the body turned 90 degrees left, the sole 5 cm ahead of it: on the bed's middle, along y
+    sole = Foot("foot", half_size=(0.1, 0.03), offset=(0.05, 0.0, 0.0))
+    soil = _soil(sole, (0.2, -0.05, 0.0), (0.0, 0.0, math.sin(math.pi / 4), math.cos(math.pi / 4)))
+    soil.reset(torch.tensor([0], device="cuda"))
+    soil.env._sim_step_counter += 4  # noqa: SLF001
+    soil.update()
+    nrow, ncol = SNOW.grid(BED)
+    rows, cols = np.nonzero(soil.elevations.numpy().reshape(nrow, ncol) < 1.0)
+    assert np.ptp(rows) > 2 * np.ptp(cols)
+    assert (rows.mean(), cols.mean()) == pytest.approx((nrow // 2, ncol // 2), abs=0.5)
