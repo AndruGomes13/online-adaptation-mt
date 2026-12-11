@@ -152,8 +152,32 @@ for _id, _entry, _cfg, _runner in [
         },
     )
 
+
+def _arena_cfg(ground: str, robot: str) -> Callable[[], object]:
+    def cfg() -> object:
+        from oamt.arena.env import arena_env_cfg  # noqa: PLC0415  # loads the configs only when used
+
+        return arena_env_cfg(ground, robot)
+
+    return cfg
+
+
+def arena_task(ground: str, robot: str = "AnymalD") -> str:
+    return f"Oamt-Arena-{ground.title().replace('_', '')}-{robot}"
+
+
 for _robot, _runner in _WALK_RUNNER.items():
     for _ground in PITS:
+        gym.register(
+            id=arena_task(_ground, _robot),
+            entry_point="oamt.arena.arena_env:ArenaEnv",
+            disable_env_checker=True,
+            kwargs={
+                "default_agent": "rsl_rl",
+                "env_cfg_entry_point": _arena_cfg(_ground, _robot),
+                "rsl_rl_cfg_entry_point": _runner,
+            },
+        )
         for _long in (False, True):
             gym.register(
                 id=material_task(_ground, _long, _robot),
