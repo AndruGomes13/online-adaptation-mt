@@ -49,6 +49,9 @@ uv run oamt-train --task Oamt-Bench-Compliant-Rma-Adapt-AnymalD --num_envs 4096 
 # RMA on the Mixed terrain: the env factors add a height patch, the critic a height scan
 uv run oamt-train --task Oamt-Bench-Mixed-Rma-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
+# Evaluate RMA through a TorchScript export: phase 2 reads only policy and history, so it also runs on the strips and course
+uv run oamt-eval export <phase2>/model_999.pt  # writes <phase2>/exported/model_999.pt
+uv run oamt-eval Oamt-Strip-Ice-AnymalD rma=<phase2>/exported/model_999.pt ppo=<ppo>/model_1499.pt --num-envs 4 --episodes-per-env 1
 # 3D-RFT sand on PhysX: calibrate against Newton MPM sand (record on Newton, fit the replay)
 uv run oamt-calibrate record logs/sand/newton_mu0.6.json --friction 0.6
 uv run oamt-calibrate fit assets/sand/newton_g1_mu0.6.json

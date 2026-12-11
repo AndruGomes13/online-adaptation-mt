@@ -1,11 +1,13 @@
 """Headless evaluation of locomotion policies in any registered task, over each env's first episodes.
 
 Return, falls, episode length, tracking errors and episode means; envs that report their episodes add their own
-summary of them, and the records are saved with the results. Strip crossings per speed are `oamt-strip`.
+summary of them, and the records are saved with the results. Policies are checkpoints, loaded as the actor their run
+built, or TorchScript exports (`export`, for RMA). Strip crossings per speed are `oamt-strip`.
 """
 
 import json
 import math
+import zipfile
 from collections import defaultdict
 from pathlib import Path
 from typing import cast
@@ -18,7 +20,8 @@ wp.config.enable_backward = False
 
 import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
-from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
+from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg  # noqa: E402
+from isaaclab.utils.io import load_yaml  # noqa: E402
 from isaaclab_rl.rsl_rl import (  # noqa: E402
     RslRlOnPolicyRunnerCfg,
     RslRlVecEnvWrapper,
@@ -27,6 +30,8 @@ from isaaclab_rl.rsl_rl import (  # noqa: E402
 )
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 from rsl_rl.models import MLPModel  # noqa: E402
+from rsl_rl.utils import resolve_class  # noqa: E402
+from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner, git_commit  # noqa: E402
@@ -65,8 +70,25 @@ class EpisodeMeans:
         return {key: self.sums[key] / self.counts[key] for key in sorted(self.sums)}
 
 
+class ExportedPolicy:
+    """A TorchScript export called on the observation groups its `input_names` lists (`obs` is the `policy` group)."""
+
+    def __init__(self, module: torch.jit.ScriptModule) -> None:
+        self.module = module
+        self.groups = ["policy" if name == "obs" else name for name in module.input_names]
+
+    def __call__(self, obs: TensorDict) -> torch.Tensor:
+        return self.module(*(obs[group] for group in self.groups))
+
+    def reset(self, dones: torch.Tensor | None = None) -> None:
+        pass
+
+
+Policy = MLPModel | ExportedPolicy
+
+
 @torch.inference_mode()
-def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, episodes_per_env: int) -> dict[str, object]:
+def rollout(env: RslRlVecEnvWrapper, policy: Policy, episodes_per_env: int) -> dict[str, object]:
     """Roll out until every env has finished `episodes_per_env` episodes; only those count."""
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
@@ -138,6 +160,42 @@ def rollout(env: RslRlVecEnvWrapper, policy: MLPModel, episodes_per_env: int) ->
     }
 
 
+def load_policy(env: RslRlVecEnvWrapper, path: str, device: str) -> Policy:
+    """A TorchScript export as it is, or a checkpoint's actor as its run's `params/agent.yaml` builds it."""
+    with zipfile.ZipFile(path) as archive:
+        exported = any(name.endswith("/constants.pkl") for name in archive.namelist())
+    if exported:  # TorchScript archives hold a `constants.pkl`, `torch.save` checkpoints do not
+        return ExportedPolicy(torch.jit.load(path, map_location=device))
+    cfg = load_yaml(str(Path(path).parent / "params" / "agent.yaml"))
+    actor_class, actor_cfg = resolve_class(cfg["actor"])
+    obs = env.get_observations()
+    actor = actor_class(obs, cfg["obs_groups"], "actor", env.num_actions, **actor_cfg)
+    actor.load_state_dict(
+        torch.load(path, map_location=device, weights_only=False)["actor_state_dict"]
+    )
+    return actor.to(device).eval()
+
+
+def task_cfgs(
+    task: str, physics: str | None, device: str, overrides: tuple[str, ...]
+) -> tuple[ManagerBasedRLEnvCfg, RslRlOnPolicyRunnerCfg]:
+    """The task's env and runner configs with the physics preset, overrides and device applied."""
+    # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
+    env_cfg, agent_cfg = resolve_task_config(
+        task,
+        "rsl_rl_cfg_entry_point",
+        overrides=[*([f"physics={physics}"] if physics is not None else []), *overrides],
+    )
+    check_overrides(env_cfg, agent_cfg, overrides)
+    # Isaac Lab 3.0.0 writes rsl_rl 5 model configs; this rewrites them for the installed rsl_rl 6.
+    agent_cfg = cast(
+        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
+    )
+    env_cfg.sim.device = device
+    agent_cfg.device = device  # the runner is built on this; keep it with the env
+    return env_cfg, agent_cfg
+
+
 @app.default
 def main(
     task: str,
@@ -155,7 +213,8 @@ def main(
 
     Args:
         task: Gym task id whose environment (terrain, rewards, randomization) is used.
-        policies: `label=path/to/model_N.pt`, one per policy.
+        policies: `label=path`, one per policy: a training checkpoint (`model_N.pt`, its actor built from the run's
+            `params/agent.yaml`) or a TorchScript export (`oamt-eval export`).
         num_envs: Parallel environments; the task's own by default.
         episodes_per_env: Episodes counted per environment, its first ones.
         seed: Environment and torch seed.
@@ -164,22 +223,10 @@ def main(
         output: JSON file for the results.
         overrides: Extra `key=value` config overrides; repeat the flag.
     """
-    # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
-    env_cfg, agent_cfg = resolve_task_config(
-        task,
-        "rsl_rl_cfg_entry_point",
-        overrides=[*([f"physics={physics}"] if physics is not None else []), *overrides],
-    )
-    check_overrides(env_cfg, agent_cfg, overrides)
-    # Isaac Lab 3.0.0 writes rsl_rl 5 model configs; this rewrites them for the installed rsl_rl 6.
-    agent_cfg = cast(
-        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
-    )
+    env_cfg, agent_cfg = task_cfgs(task, physics, device, overrides)
     if num_envs is not None:
         env_cfg.scene.num_envs = num_envs
     env_cfg.seed = seed
-    env_cfg.sim.device = device
-    agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(
             cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)),
@@ -188,13 +235,12 @@ def main(
         results: dict[str, dict[str, object]] = {}
         for entry in policies:
             label, path = entry.split("=", 1)
-            runner = create_rsl_rl_runner(env, agent_cfg)
-            runner.load(path, map_location=device)
+            policy = load_policy(env, path, device)
             torch.manual_seed(seed)
             env.reset()
             results[label] = {
                 "checkpoint": str(Path(path).resolve()),
-                **rollout(env, runner.get_inference_policy(device), episodes_per_env),
+                **rollout(env, policy, episodes_per_env),
             }
         env.close()
 
@@ -227,6 +273,35 @@ def main(
                 indent=2,
             )
         )
+
+
+@app.command
+def export(
+    checkpoint: Path,
+    *,
+    physics: str | None = None,
+    device: str = "cuda:0",
+    overrides: tuple[str, ...] = (),
+) -> None:
+    """Write `checkpoint`'s policy as TorchScript to `<run>/exported/<checkpoint name>`, built by its run's task.
+
+    Args:
+        checkpoint: Training checkpoint (`model_N.pt`).
+        physics: Backend preset name; the task's own by default.
+        device: Simulation device.
+        overrides: Extra `key=value` config overrides; repeat the flag.
+    """
+    task = json.loads((checkpoint.parent / "run.json").read_text())["task"]
+    env_cfg, agent_cfg = task_cfgs(task, physics, device, overrides)
+    env_cfg.scene.num_envs = 1
+    out = checkpoint.parent / "exported" / checkpoint.name
+    with launch_simulation(env_cfg, {"device": device}):
+        env = RslRlVecEnvWrapper(cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)))
+        runner = create_rsl_rl_runner(env, agent_cfg)
+        runner.load(str(checkpoint), map_location=device)
+        runner.export_policy_to_jit(str(out.parent), out.name)
+        env.close()
+    print(out)  # noqa: T201  # CLI report
 
 
 if __name__ == "__main__":
