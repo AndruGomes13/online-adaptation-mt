@@ -26,6 +26,7 @@ from oamt.tasks.bench import (
     blind_on_physx,
     use_mixed_ground,
 )
+from oamt.tasks.perception import add_perception
 from oamt.terrain.tiles import TileTerrainImporterCfg
 
 
@@ -36,6 +37,7 @@ class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
     observations: ObservationsCfgRwm = ObservationsCfgRwm()
     rewards: RewardsCfgTrain = RewardsCfgTrain()
     foot: Foot = FOOT
+    perception_body: str = "base"  # the height map's centre (`oamt.tasks.perception`)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -102,6 +104,15 @@ BenchMixedSymEnvCfg = BenchMixedEnvCfg  # the runner adds the symmetry
 
 
 @configclass
+class BenchMixedPerceptiveEnvCfg(BenchMixedEnvCfg):
+    """The blind task plus the `perception` group, the height map around the base."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_perception(self, self.perception_body)
+
+
+@configclass
 class BenchPPORunnerCfg(AnymalDRoughPPORunnerCfg):
     max_iterations = 1500
 
@@ -126,6 +137,14 @@ class BenchMixedPPORunnerCfg(BenchPPORunnerCfg):
     # TODO: give the critic RMA phase 1's privileged groups (`env_factors`, `height_scan`; the env must build them, as
     # RMA's Mixed env does), so that PPO vs RMA compares the actors and not the critics.
     experiment_name = "anymal_d_bench_mixed"
+
+
+@configclass
+class BenchMixedPerceptivePPORunnerCfg(BenchMixedPPORunnerCfg):
+    """Mirrored copies of each sample (left-right, front-back, both), the height map's grid flipped with them."""
+
+    experiment_name = "anymal_d_bench_mixed_perceptive"
+    obs_groups = {"actor": ["policy", "perception"], "critic": ["policy", "perception"]}
 
 
 @configclass

@@ -240,6 +240,21 @@ class SoilField(Runtime):
             -1, nrow, ncol
         )
 
+    def surface_at(self, xy: torch.Tensor) -> torch.Tensor:
+        """The carved surface [m, env frame] at `xy` (envs, points, 2), bilinear between nodes; NaN off the patch."""
+        x0, y0, dx, dy, nrow, ncol = self.grid
+        u = ((xy[..., 0] - x0) / dx).clamp(0.0, ncol - 1)
+        v = ((xy[..., 1] - y0) / dy).clamp(0.0, nrow - 1)
+        c0 = u.floor().long().clamp(max=ncol - 2)
+        r0 = v.floor().long().clamp(max=nrow - 2)
+        fu, fv = u - c0, v - r0
+        elevations = wp.to_torch(self.elevations)
+        start = self.offsets.long()[:, None] + r0 * ncol + c0
+        bottom = elevations[start] * (1.0 - fu) + elevations[start + 1] * fu
+        top = elevations[start + ncol] * (1.0 - fu) + elevations[start + ncol + 1] * fu
+        z = self.base + self.patch.depth * (bottom * (1.0 - fv) + top * fv)
+        return torch.where(self.patch.contains(xy), z, torch.nan)
+
     def _rise(self, offsets: torch.Tensor, step: float) -> None:
         wp.launch(
             rise,
