@@ -15,6 +15,7 @@ from isaaclab.terrains import (
 from isaaclab.terrains.trimesh.utils import make_plane
 from isaaclab.utils import configclass
 
+from oamt.terrain.heightmap import box_mesh
 from oamt.terrain.layout import contact_levels, tile_value
 from oamt.terrain.tiles import spawn_tile, tile_prim_name
 
@@ -54,11 +55,14 @@ class MixedTerrainImporter(TerrainImporter):
     cfg: MixedTerrainImporterCfg
     compliant_tiles: list[tuple[int, int, float]]  # (row, column, stiffness)
     tile_stiffness: torch.Tensor  # (num_rows, num_cols) [N/m], 0 on the other tiles
+    # the generator terrain and the compliant boxes, world frame, for `oamt.terrain.heightmap`
+    surface_meshes: list[trimesh.Trimesh]
 
     def __init__(self, cfg: MixedTerrainImporterCfg) -> None:
         gen = cfg.terrain_generator
         if gen is None or not gen.curriculum:
             raise ValueError("MixedTerrainImporter needs a terrain generator with the curriculum.")
+        self.surface_meshes = []
         super().__init__(cfg)
         stiffness, damping = contact_levels(cfg.stiffness, cfg.damping)
         tiles = [
@@ -89,6 +93,14 @@ class MixedTerrainImporter(TerrainImporter):
                 damping[level],
             )
             self.terrain_prim_paths.append(prim_path)
+            self.surface_meshes.append(
+                box_mesh((*gen.size, BOX_THICKNESS), (*center, -0.5 * BOX_THICKNESS))
+            )
+
+    def import_mesh(self, name: str, mesh: trimesh.Trimesh) -> None:
+        """Keeps the mesh: Isaac Lab 3's importer no longer does."""
+        super().import_mesh(name, mesh)
+        self.surface_meshes.append(mesh)
 
     def stiffness_at(self, positions_w: torch.Tensor) -> torch.Tensor:
         """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...).

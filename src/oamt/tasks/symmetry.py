@@ -1,8 +1,9 @@
 """Symmetry augmentation for PPO (rsl_rl `symmetry_cfg`): mirrored copies of each sample.
 
 Each mirror is a column permutation and a sign per column, built term by term from the observation manager, so
-one function serves both robots. The ANYmal gets Isaac Lab's three copies (left-right, front-back, both), the G1
-its left-right mirror. Groups not in `MIRRORED_GROUPS` are copied unmirrored, as in Isaac Lab.
+one function serves both robots and the `perception` height map. The ANYmal gets Isaac Lab's three copies
+(left-right, front-back, both), the G1 its left-right mirror. Groups not in `MIRRORED_GROUPS` are copied
+unmirrored, as in Isaac Lab.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from typing import TYPE_CHECKING, cast
 import torch
 from isaaclab_rl.rsl_rl import RslRlPpoAlgorithmCfg, RslRlSymmetryCfg
 from tensordict import TensorDict
+
+from oamt.tasks.perception import height_map
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
@@ -31,7 +34,7 @@ _VECTOR_TERMS = {
     "velocity_commands": _COMMAND,
 }
 _JOINT_TERMS = ("joint_pos", "joint_vel", "actions")
-MIRRORED_GROUPS = ("policy",)
+MIRRORED_GROUPS = ("policy", "perception")
 
 # G1: roll and yaw joints (the waist's `torso_joint` is a yaw) negate. The fingers `one` and `two` have opposite
 # defaults on the two hands, so they negate too; the other fingers are taken to follow them.
@@ -74,6 +77,13 @@ def joint_symmetry(kind: str, joint_names: tuple[str, ...]) -> tuple[list[int], 
     return [joint_names.index(name) for name, _ in pairs], [s for _, s in pairs]
 
 
+def _grid_flip(term: height_map, kind: str) -> list[int]:
+    """Source point of each height-map point under the mirror: y flipped left-right, x front-back."""
+    nx = int((term.points[:, 1] == term.points[0, 1]).sum())  # x fastest (`grid_points`)
+    grid = torch.arange(len(term.points)).view(-1, nx)
+    return grid.flip(0 if kind == LEFT_RIGHT else 1).flatten().tolist()
+
+
 def group_symmetry(
     env: ManagerBasedRLEnv, group: str, kind: str, joint_names: tuple[str, ...]
 ) -> tuple[list[int], list[float]]:
@@ -82,8 +92,9 @@ def group_symmetry(
     joint_perm, joint_sign = joint_symmetry(kind, joint_names)
     perm: list[int] = []
     sign: list[float] = []
-    for name, (size,) in zip(
-        manager.active_terms[group], manager.group_obs_term_dim[group], strict=True
+    cfgs = manager._group_obs_term_cfgs[group]  # noqa: SLF001  # no public lookup of the term instances
+    for name, (size,), cfg in zip(
+        manager.active_terms[group], manager.group_obs_term_dim[group], cfgs, strict=True
     ):
         if name in _VECTOR_TERMS:
             p, s = [0, 1, 2], list(_VECTOR_TERMS[name][kind])
@@ -91,6 +102,8 @@ def group_symmetry(
             if size != len(joint_names):
                 raise ValueError(f"{group}/{name} has {size} columns for {len(joint_names)} joints")
             p, s = joint_perm, joint_sign
+        elif name == "height_map":
+            p, s = _grid_flip(cast("height_map", cfg.func), kind), [1.0] * size
         else:
             raise NotImplementedError(f"no {kind} mirror of the observation term {group}/{name}")
         perm += [len(sign) + i for i in p]

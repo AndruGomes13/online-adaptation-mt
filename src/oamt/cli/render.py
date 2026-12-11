@@ -1,7 +1,9 @@
 """Render a policy in a task as a path-traced mp4 (Newton OVRTX), the camera following one robot.
 
 The renderer draws only the scene's USD, so each frame adds the soil height fields' current surface as a mesh, each
-water pool gets a translucent box, and gravel stones get their own material.
+water pool gets a translucent box, and gravel stones get their own material. A perceptive policy's height map (its
+`perception` observation, noise and clipping included) shows as small cubes at the heights the followed robot reads,
+red where a value is clipped, and as a top-down inset in the corner of the frame.
 """
 
 from dataclasses import replace
@@ -10,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 
 import cyclopts
 import imageio.v2 as imageio
+import numpy as np
 import torch
 import warp as wp
 
@@ -20,6 +23,8 @@ import isaaclab.sim as sim_utils  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.assets import AssetBaseCfg  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg  # noqa: E402
+from isaaclab.managers import ObservationTermCfg  # noqa: E402
+from isaaclab.utils.math import quat_apply_yaw  # noqa: E402
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper  # noqa: E402
 from isaaclab_visualizers.newton import NewtonRTXVisualizerCfg  # noqa: E402
 
@@ -32,12 +37,17 @@ from oamt.grounds.soil import SoilField  # noqa: E402
 from oamt.grounds.water import WaterCfg  # noqa: E402
 from oamt.strip.env import Strip  # noqa: E402
 from oamt.strip.scene import GROUNDS  # noqa: E402
+from oamt.tasks.perception import HEIGHT_OFFSET, height_map  # noqa: E402
 
 if TYPE_CHECKING:
     from isaaclab_visualizers.newton import NewtonRTXVisualizer
 
 app = cyclopts.App(help=__doc__)
 EVERY = 2  # env steps per frame: 25 fps at the 50 Hz policy step
+CUBE = 0.03  # [m] edge of a perceived point's cube
+SEEN, CLIPPED = (0.1, 0.95, 0.35), (0.95, 0.2, 0.1)
+INSET_CELL = 14  # [px] per point of the inset map
+INSET_RANGE = 0.2  # [m] the inset's colors span the median height +- this
 
 
 def grid_mesh(
@@ -59,6 +69,107 @@ def grid_mesh(
         -1, 3
     )
     return torch.stack([x, y, z], dim=-1).reshape(-1, 3), normals.reshape(-1, 3), triangles.int()
+
+
+def cubes(centers: torch.Tensor, edge: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """Axis-aligned cubes of `edge` at `centers` (n, 3) as vertices (8n, 3) and triangles (12n, 3)."""
+    corners = torch.tensor(
+        [[x, y, z] for z in (-0.5, 0.5) for y in (-0.5, 0.5) for x in (-0.5, 0.5)],
+        device=centers.device,
+    )
+    faces = torch.tensor(
+        [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4],
+         [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]],
+        device=centers.device,
+    )  # fmt: skip
+    points = (centers[:, None] + edge * corners).reshape(-1, 3)
+    offsets = 8 * torch.arange(len(centers), device=centers.device)[:, None, None]
+    return points, (faces[None] + offsets).reshape(-1, 3).int()
+
+
+def _perception_term(env: ManagerBasedRLEnv) -> height_map | None:
+    manager = env.observation_manager
+    if "perception" not in manager.active_terms:
+        return None
+    names = manager.active_terms["perception"]
+    if "height_map" not in names:
+        return None
+    cfgs = manager._group_obs_term_cfgs["perception"]  # noqa: SLF001  # no public lookup of a class term
+    return cast(height_map, cfgs[names.index("height_map")].func)
+
+
+def perceived_points(
+    term: height_map, values: torch.Tensor, follow: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """World points the robot `follow` reads `values` (its height map observation) at, and which are clipped."""
+    pos = term.robot.data.body_pos_w.torch[follow, term.body]
+    quat = term.robot.data.body_quat_w.torch[follow, term.body]
+    n = term.points.shape[0]
+    xyz = pos + quat_apply_yaw(quat.expand(n, -1), term.points)
+    offset = term.cfg.params.get("offset", HEIGHT_OFFSET)
+    xyz[:, 2] = pos[2] - offset - values  # the observation is body z - ground z - offset
+    lo, hi = cast(ObservationTermCfg, term.cfg).clip or (-torch.inf, torch.inf)
+    return xyz, (values <= lo + 1.0e-6) | (values >= hi - 1.0e-6)
+
+
+def _log_perception(
+    visualizer: "NewtonRTXVisualizer", term: height_map, values: torch.Tensor, follow: int
+) -> None:
+    """Stage the perceived points as two meshes of cubes: read in range, and clipped."""
+    xyz, clipped = perceived_points(term, values, follow)
+    for name, mask, color in (("seen", ~clipped, SEEN), ("clipped", clipped, CLIPPED)):
+        # an empty group keeps one hidden cube: the viewer wants a mesh to update
+        centers = xyz[mask] if mask.any() else xyz[:1]
+        points, triangles = cubes(centers, CUBE)
+        visualizer.log_mesh(
+            f"perception_{name}",
+            wp.from_torch(points.contiguous(), dtype=wp.vec3),
+            wp.from_torch(triangles.flatten()),
+            color=color,
+            roughness=0.6,
+            hidden=not mask.any(),
+        )
+
+
+# viridis at 0, 1/4, 1/2, 3/4, 1
+_VIRIDIS = np.array(
+    [
+        [0.267, 0.005, 0.329],
+        [0.229, 0.322, 0.546],
+        [0.128, 0.567, 0.551],
+        [0.369, 0.789, 0.383],
+        [0.993, 0.906, 0.144],
+    ]
+)
+
+
+def viridis(t: np.ndarray) -> np.ndarray:
+    """RGB in [0, 1] of `t` in [0, 1], interpolated between five viridis colors."""
+    knots = np.linspace(0.0, 1.0, len(_VIRIDIS))
+    return np.stack([np.interp(t, knots, _VIRIDIS[:, c]) for c in range(3)], axis=-1)
+
+
+def inset(frame: np.ndarray, term: height_map, values: torch.Tensor) -> np.ndarray:
+    """`frame` with the height map drawn top-down in its top-right corner: forward up, the robot's left on the left.
+
+    Brighter is higher ground (lower values), over the median +- `INSET_RANGE`; clipped points are red.
+    """
+    xs, ys = term.points[:, 0].unique(), term.points[:, 1].unique()
+    grid = values.reshape(len(ys), len(xs))  # rows along y, x fastest (`grid_points`)
+    lo, hi = cast(ObservationTermCfg, term.cfg).clip or (-1.0, 1.0)
+    ground = (-grid.T.flip(0, 1)).cpu().numpy()  # rows: x, front first; columns: y, left (+y) first
+    scaled = (ground - np.median(ground) + INSET_RANGE) / (2 * INSET_RANGE)
+    rgb = viridis(np.clip(scaled, 0.0, 1.0))
+    clipped = ((grid <= lo + 1.0e-6) | (grid >= hi - 1.0e-6)).T.flip(0, 1).cpu().numpy()
+    rgb[clipped] = CLIPPED
+    image = (np.kron(rgb, np.ones((INSET_CELL, INSET_CELL, 1))) * 255).astype(np.uint8)
+    h, w = image.shape[:2]
+    out = frame.copy()
+    margin, border = 16, 3
+    y0, x0 = margin, out.shape[1] - margin - w
+    out[y0 - border : y0 + h + border, x0 - border : x0 + w + border] = 255
+    out[y0 : y0 + h, x0 : x0 + w, : image.shape[2]] = image
+    return out
 
 
 def _add_water(env_cfg: ManagerBasedRLEnvCfg) -> None:
@@ -122,6 +233,8 @@ def main(
     physics: str | None = None,
     device: str = "cuda:0",
     overrides: tuple[str, ...] = (),
+    perception: bool = True,
+    perception_noise: bool = True,
 ) -> None:
     """Render robot `follow`'s first episode, at most `max_time` seconds.
 
@@ -137,6 +250,8 @@ def main(
         physics: Backend preset name; the task's own by default.
         device: Simulation and policy device.
         overrides: Extra `key=value` config overrides; repeat the flag.
+        perception: Draw the height map (`perception` group) the policy reads, if it reads one.
+        perception_noise: Keep the group's observation noise; off, the policy also reads the heights without it.
     """
     # OVRTX can't resolve the stones' shared material; the strip and course read GROUNDS in gym.make
     GROUNDS["gravel"] = replace(cast(GravelCfg, GROUNDS["gravel"]), material_path="material")
@@ -147,6 +262,9 @@ def main(
         headless=True, window_width=1280, window_height=720, focal_length=18.0
     )
     _add_water(env_cfg)
+    group = getattr(env_cfg.observations, "perception", None)
+    if group is not None and not perception_noise:
+        group.enable_corruption = False
     with launch_simulation(env_cfg, {"device": device, "visualizer": "newton_rtx"}):
         env = RslRlVecEnvWrapper(
             cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)),
@@ -161,6 +279,9 @@ def main(
         ):  # the Mixed tiles have none
             term = cast(GroundsTerm, events.get_term_cfg("grounds").func)
             fields = [r for r in term.runtimes if isinstance(r, SoilField)]
+        # only for a policy that reads it: the strip and course build the group for any policy
+        reads = getattr(pi, "groups", None) or getattr(pi, "obs_groups", [])
+        term = _perception_term(base) if perception and "perception" in reads else None
         robot = base.scene["robot"]
         offset = torch.tensor(eye, device=device)
         look = torch.tensor([0.6, 0.0, -0.2], device=device)
@@ -175,8 +296,13 @@ def main(
                         tuple((pos + offset).tolist()), tuple((pos + look).tolist())
                     )
                     _log_soils(visualizer, fields, base)
+                    values = obs["perception"][follow] if term is not None else None
+                    if term is not None and values is not None:
+                        _log_perception(visualizer, term, values, follow)
                     frame = visualizer.render_rgb_array()
                     assert frame is not None
+                    if term is not None and values is not None:
+                        frame = inset(frame, term, values)
                     writer.append_data(frame)
                 obs, _, dones, _ = env.step(pi(obs))
                 pi.reset(dones)
