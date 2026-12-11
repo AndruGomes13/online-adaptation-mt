@@ -10,6 +10,7 @@ _RWM = "oamt.tasks.anymal_d.rwm"
 _G1 = "oamt.tasks.g1.rwm"
 _BENCH = "oamt.tasks.anymal_d.bench"
 _RMA = "oamt.tasks.anymal_d.rma"
+_G1_BENCH = "oamt.tasks.g1.bench"
 
 gym.register(
     id="Oamt-Velocity-Flat-AnymalD",
@@ -52,26 +53,29 @@ for _robot, _module in (("AnymalD", _RWM), ("G1", _G1)):
             },
         )
 
-for _module, _variant, _runner in [
-    (_BENCH, "Flat", "FlatPPORunner"),
-    (_BENCH, "Compliant", "CompliantPPORunner"),
-    (_BENCH, "Compliant-Hard", "CompliantPPORunner"),
-    (_BENCH, "Compliant-Soft", "CompliantPPORunner"),
-    (_BENCH, "Rough", "RoughPPORunner"),
-    (_BENCH, "Mixed", "MixedPPORunner"),
-    (_RMA, "Compliant-Rma", "CompliantRmaPPORunner"),
-    (_RMA, "Compliant-Rma-Adapt", "CompliantRmaAdaptRunner"),
-    (_RMA, "Mixed-Rma", "MixedRmaPPORunner"),
-    (_RMA, "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
+for _module, _prefix, _robot, _variant, _runner in [
+    (_BENCH, "Bench", "AnymalD", "Flat", "FlatPPORunner"),
+    (_BENCH, "Bench", "AnymalD", "Compliant", "CompliantPPORunner"),
+    (_BENCH, "Bench", "AnymalD", "Compliant-Hard", "CompliantPPORunner"),
+    (_BENCH, "Bench", "AnymalD", "Compliant-Soft", "CompliantPPORunner"),
+    (_BENCH, "Bench", "AnymalD", "Rough", "RoughPPORunner"),
+    (_BENCH, "Bench", "AnymalD", "Mixed", "MixedPPORunner"),
+    (_RMA, "Bench", "AnymalD", "Compliant-Rma", "CompliantRmaPPORunner"),
+    (_RMA, "Bench", "AnymalD", "Compliant-Rma-Adapt", "CompliantRmaAdaptRunner"),
+    (_RMA, "Bench", "AnymalD", "Mixed-Rma", "MixedRmaPPORunner"),
+    (_RMA, "Bench", "AnymalD", "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
+    (_G1_BENCH, "G1Bench", "G1", "Mixed", "MixedPPORunner"),
+    (_G1_BENCH, "G1Bench", "G1", "Mixed-Rma", "MixedRmaPPORunner"),
+    (_G1_BENCH, "G1Bench", "G1", "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
 ]:
     gym.register(
-        id=f"Oamt-Bench-{_variant}-AnymalD",
+        id=f"Oamt-Bench-{_variant}-{_robot}",
         entry_point="isaaclab.envs:ManagerBasedRLEnv",
         disable_env_checker=True,
         kwargs={
             "default_agent": "rsl_rl",
-            "env_cfg_entry_point": f"{_module}:Bench{_variant.replace('-', '')}EnvCfg",
-            "rsl_rl_cfg_entry_point": f"{_module}:Bench{_runner}Cfg",
+            "env_cfg_entry_point": f"{_module}:{_prefix}{_variant.replace('-', '')}EnvCfg",
+            "rsl_rl_cfg_entry_point": f"{_module}:{_prefix}{_runner}Cfg",
         },
     )
 
