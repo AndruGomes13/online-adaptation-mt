@@ -161,7 +161,6 @@ class Arena(Walk):
             heading_control_stiffness=command.heading_control_stiffness,
             ranges=command.ranges,
         )
-        self.events.reset_base.params["pose_range"] = {"yaw": (-math.pi, math.pi)}
 
 
 @configclass
