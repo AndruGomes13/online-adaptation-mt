@@ -1,4 +1,4 @@
-"""RMA on the compliant and Mixed grounds: phase 1 (base policy + env-factor encoder), phase 2 (adaptation module).
+"""RMA on the compliant, Mixed and Mixed-Sand grounds: phase 1 (base policy + env-factor encoder), phase 2 (adaptation module).
 
 Upstream (compliant ground): robotic_world_model `config/anymal_d_ground/` (newton-eval, #25).
 """
@@ -7,12 +7,15 @@ from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.utils import configclass
 
+from oamt.sand import contacts as sand_contacts
 from oamt.tasks import mdp as oamt_mdp
 from oamt.tasks.anymal_d.bench import (
     BenchCompliantEnvCfg,
     BenchCompliantPPORunnerCfg,
     BenchMixedEnvCfg,
     BenchMixedPPORunnerCfg,
+    BenchMixedSandEnvCfg,
+    BenchMixedSandPPORunnerCfg,
 )
 from oamt.tasks.anymal_d.common import FOOT_NAMES, ObservationsCfgRwm
 from oamt.tasks.rma import (
@@ -48,6 +51,11 @@ class EnvFactorsCfgMixed(EnvFactorsCfg):
 
 
 @configclass
+class EnvFactorsCfgMixedSand(EnvFactorsCfgMixed):
+    sand = ObsTerm(func=sand_contacts.sand_factors, params={"foot_body_names": list(FOOT_NAMES)})
+
+
+@configclass
 class ObservationsCfgRma(ObservationsCfgRwm):
     env_factors: EnvFactorsCfg = EnvFactorsCfg()
     history: ObsGroup | None = None
@@ -57,6 +65,11 @@ class ObservationsCfgRma(ObservationsCfgRwm):
 class ObservationsCfgRmaMixed(ObservationsCfgRma):
     env_factors: EnvFactorsCfgMixed = EnvFactorsCfgMixed()
     height_scan: HeightScanCfg = HeightScanCfg()
+
+
+@configclass
+class ObservationsCfgRmaMixedSand(ObservationsCfgRmaMixed):
+    env_factors: EnvFactorsCfgMixedSand = EnvFactorsCfgMixedSand()
 
 
 @configclass
@@ -96,6 +109,26 @@ class BenchMixedRmaAdaptEnvCfg(BenchMixedRmaEnvCfg):
 
 
 @configclass
+class BenchMixedSandRmaEnvCfg(BenchMixedSandEnvCfg):
+    """Phase 1 on Mixed-Sand: Mixed's env factors plus the sand's (`sand_factors`)."""
+
+    observations: ObservationsCfgRmaMixedSand = ObservationsCfgRmaMixedSand()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_ground_scans(self, "base")
+
+
+@configclass
+class BenchMixedSandRmaAdaptEnvCfg(BenchMixedSandRmaEnvCfg):
+    """Phase 2 and evaluation: also `history`."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_history(self.observations)
+
+
+@configclass
 class BenchCompliantRmaPPORunnerCfg(BenchCompliantPPORunnerCfg):
     """Phase 1 keeps the benchmark PPO setup; only the extrinsics input and the privileged critic differ."""
 
@@ -119,3 +152,15 @@ class BenchMixedRmaPPORunnerCfg(BenchMixedPPORunnerCfg):
 @configclass
 class BenchMixedRmaAdaptRunnerCfg(BenchCompliantRmaAdaptRunnerCfg):
     experiment_name = "anymal_d_bench_mixed_rma_adapt"
+
+
+@configclass
+class BenchMixedSandRmaPPORunnerCfg(BenchMixedSandPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_sand_rma"
+    obs_groups = {**RMA_OBS_GROUPS, "critic": ["policy", "env_factors", "height_scan"]}
+    actor = RMA_ACTOR
+
+
+@configclass
+class BenchMixedSandRmaAdaptRunnerCfg(RmaAdaptRunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_sand_rma_adapt"

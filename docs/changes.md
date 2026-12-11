@@ -86,7 +86,7 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   exporters drop the encoder and the latent, which made `oamt-play` fail.
 - Deferred with the old `rma` branch: the DR-Asym baseline, the `anymal_d_ground_rma` pipeline and its studies.
 
-## 3D-RFT sand and calibration (`src/oamt/sand/rft3d.py`, `rft_action.py`, `calibration.py`, `oamt-calibrate`)
+## 3D-RFT sand and calibration (`src/oamt/sand/rft3d.py`, `rft_kernels.py`, `rft_action.py`, `contacts.py`, `calibration.py`, `oamt-calibrate`)
 
 - Numerically the same model and the same calibration as the old repo (fit of the stored data: xi 3.54e6 N/m³
   against the old 3.5e6). The record is plain dataclasses + JSON instead of pydantic; scipy is a dependency for the
@@ -95,5 +95,24 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   body, so it cannot carry a distributed load's moment. The wrench is applied per physics substep on PhysX and once
   per env step on Newton (Newton handles the decimation itself).
 - `NEWTON_SAND_MU06` keeps the old repo's fit numbers; `reset_root_on_sand` and the preset wait for the first sand
-  task (`Bench-Sand` is deferred). GM-Loco's `rft3d` changes (the `c3^16` coefficient typo, plasticity) are folded in
-  when that branch is picked up.
+  task (`Bench-Sand` is deferred). The 60 coefficients match the authors' SI Table S3 (arXiv v1 and v3), so the
+  `c3^16` "typo" GM-Loco mentions is not one; its plastic rule (a rising element feels no stress) is `plastic=True`.
+- The wrench is a Warp kernel (`rft_kernels.rft_wrench`): one thread per element, a skip for elements above the sand,
+  atomic sums per body. On a 4090 with 4096 envs it costs 0.12-0.13 ms per substep against torch's 4-4.7 ms, for the
+  same forces (3e-7 relative).
+- The sand can lie in tiles of the terrain (`terrain=True`): each element looks up the sand under it in the
+  generator's tile grid (`SandTiles`, one depth per tile, none within the rim of a tile's edge), so a foot starts and
+  stops feeling it as it crosses into and out of a pit. The material (xi, mu) is drawn per env on reset.
+- Elastoplastic 3D-RFT (`ElastoplasticCfg`, on by default in the Mixed-Sand tasks). 3D-RFT's stress flips with the
+  sign of the velocity, so applied explicitly per 5 ms substep to a light link (an ANYmal foot is 0.3 kg, a G1 ankle
+  0.4) it chatters: the foot reverses every substep at ~1.5 m/s. Each body in the sand now has an anchor; the sand is
+  a spring of 10^4 N/m from the anchor to the body until the spring's force reaches 3D-RFT's resistance to moving
+  that way, where it yields (the force is 3D-RFT's, the anchor follows). A 40 N s/m drag damps what is left. A
+  standing ANYmal's feet in sand then move at 0.3 m/s RMS (0.2 on rigid ground) and the sand carries 0.9 of its
+  weight.
+- Mixed-Sand tasks (`Oamt-Bench-Mixed-Sand-{AnymalD,G1}`, `-Rma`, `-Rma-Adapt`): half the Mixed compliant columns
+  become sand pits, 5 cm deep in the first curriculum row to 30 cm in the last. A pit is a rigid floor below the
+  sand, a rim up to z = 0 and a collision-free top at z = 0 that the height scans hit. The contact sensor does not
+  see the sand, so the air-time and slide rewards count a foot the sand carries (over 1 N) as in contact
+  (`contacts.py`); a base below the sand's surface ends the episode; the RMA env factors add the sand's depth under
+  each foot and its material.

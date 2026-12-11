@@ -85,6 +85,64 @@ def spawn_tile(
     spawn_cuboid(prim_path, cfg, translation=(center_xy[0], center_xy[1], -0.5 * thickness))
 
 
+_COLOR_SAND = (0.80, 0.70, 0.48)
+_COLOR_RIM = (0.45, 0.45, 0.45)
+SAND_SURFACE_THICKNESS = 0.02  # [m] of the collision-free sand surface box
+
+
+def spawn_sand_pit(
+    prim_path: str,
+    material: RigidBodyMaterialBaseCfg,
+    center_xy: tuple[float, float],
+    size_xy: tuple[float, float],
+    depth: float,
+    rim: float,
+    thickness: float,
+) -> None:
+    """A rigid pit filling a tile, its rim's top at z = 0; the RFT sand fills it virtually (`oamt.sand.rft_action`).
+
+    Under `prim_path`: the floor, `depth` down (its top at -depth, `thickness` thick); four walls `rim` wide along the
+    tile's edges, from the floor up to z = 0; and the sand's surface, a thin box with no collision inside the rim,
+    its top at z = 0. Physics never sees the surface, but the multi-mesh ray casters (the height scans) and the
+    renderer do: they see the sand, not the pit.
+    """
+    from isaaclab.sim.spawners.shapes import spawn_cuboid  # noqa: PLC0415  # loads pxr, which must wait for Kit on Isaac Sim
+
+    (cx, cy), (sx, sy) = center_xy, size_xy
+    physics = tile_material(material, 0.0, 0.0)
+
+    def box(
+        name: str,
+        offset: tuple[float, float],
+        size: tuple[float, float, float],
+        z_top: float,
+        collide: bool,
+    ) -> None:
+        cfg = sim_utils.CuboidCfg(
+            size=size,
+            collision_props=sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True)
+            if collide
+            else None,
+            physics_material=physics if collide else None,
+            visual_material=sim_utils.PreviewSurfaceCfg(
+                diffuse_color=_COLOR_RIM if collide else _COLOR_SAND
+            ),
+        )
+        center = (cx + offset[0], cy + offset[1], z_top - size[2] / 2)
+        spawn_cuboid(f"{prim_path}/{name}", cfg, translation=center)
+
+    box("floor", (0.0, 0.0), (sx, sy, thickness), -depth, True)
+    for name, offset, size in (
+        ("rim_x0", (-(sx - rim) / 2, 0.0), (rim, sy, depth)),
+        ("rim_x1", ((sx - rim) / 2, 0.0), (rim, sy, depth)),
+        ("rim_y0", (0.0, -(sy - rim) / 2), (sx - 2 * rim, rim, depth)),
+        ("rim_y1", (0.0, (sy - rim) / 2), (sx - 2 * rim, rim, depth)),
+    ):
+        box(name, offset, size, 0.0, True)
+    inner = (sx - 2 * rim, sy - 2 * rim, SAND_SURFACE_THICKNESS)
+    box("surface", (0.0, 0.0), inner, 0.0, False)
+
+
 class TileTerrainImporter(TerrainImporter):
     cfg: TileTerrainImporterCfg
     tile_level: torch.Tensor  # (num_rows, num_cols) index into cfg.stiffness
