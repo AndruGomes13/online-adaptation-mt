@@ -141,7 +141,7 @@ class WalkEventsCfg(EventsCfg):
 class Walk(_VelocityEnvCfg):
     """Mixed into a velocity task's env config: its policy (observations and actuators), on Newton.
 
-    The robot walks straight ahead at `commands.base_velocity.speeds` over grounds that the env builds.
+    Its command walks the robot straight ahead at `commands.base_velocity.speeds` over grounds that the env builds.
     """
 
     events: WalkEventsCfg = WalkEventsCfg()
@@ -236,10 +236,15 @@ def material_env_cfg(ground: str, long: bool = False, robot: str = "AnymalD") ->
     }.items():
         setattr(cfg.strip, field, value)
     if ground == "gravel":
-        physics = cfg.sim.physics
-        assert isinstance(physics, RoughPhysicsCfg)
-        physics.default = physics.ovphysx
+        use_physx(cfg)
     return cfg
+
+
+def use_physx(cfg: Walk) -> None:
+    """Gravel's stones hold on PhysX only."""
+    physics = cfg.sim.physics
+    assert isinstance(physics, RoughPhysicsCfg)
+    physics.default = physics.ovphysx
 
 
 def strip_task(task: str) -> str:

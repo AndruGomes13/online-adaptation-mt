@@ -1,8 +1,4 @@
-"""The arena task config: a square of one ground in a rigid frame, the robot walking toward random points in it.
-
-`oamt.arena.arena_env.ArenaEnv` builds the frame and the ground. An episode ends on a timeout, a fall, or when the
-base leaves the square.
-"""
+"""The arena task config: a square of one ground in a rigid frame, the robot walking toward random points in it."""
 
 from __future__ import annotations
 
@@ -16,11 +12,11 @@ from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCo
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
 from isaaclab.utils.math import wrap_to_pi
-from isaaclab_tasks.core.velocity.velocity_env_cfg import RoughPhysicsCfg, TerminationsCfg
+from isaaclab_tasks.core.velocity.velocity_env_cfg import TerminationsCfg
 
 from oamt.course.env import diverged
 from oamt.grounds.patch import Patch
-from oamt.strip.env import Walk
+from oamt.strip.env import Walk, use_physx
 from oamt.strip.layout import PITS, Box
 from oamt.strip.metrics import FALL_GRAVITY_Z
 from oamt.strip.scene import GROUNDS
@@ -30,7 +26,7 @@ from oamt.tasks.g1 import bench as g1
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
 
-FALL_HEIGHT = 0.2  # [m] the Mixed ANYmal-D walks backward crouched down to 0.31 m
+ARENA_FALL_HEIGHT = 0.2  # [m] the Mixed ANYmal-D walks backward crouched down to 0.31 m
 
 
 @configclass
@@ -98,22 +94,20 @@ class ArenaVelocityCommand(UniformVelocityCommand):
         super().__init__(cfg, env)
 
     def _resample_command(self, env_ids: Sequence[int] | slice) -> None:
-        n = len(range(self.num_envs)[env_ids]) if isinstance(env_ids, slice) else len(env_ids)
         arena = self.arena
         half = arena.size / 2 - arena.margin
-        self.target[env_ids] = torch.empty(n, 2, device=self.device).uniform_(-half, half)
-        self.direction[env_ids] = torch.empty(n, device=self.device).uniform_(*arena.direction)
-        self.speed[env_ids] = torch.empty(n, device=self.device).uniform_(*arena.speed)
-        self.is_standing_env[env_ids] = (
-            torch.rand(n, device=self.device) < self.cfg.rel_standing_envs
-        )
+        self.target[env_ids] = self.target[env_ids].uniform_(-half, half)
+        self.direction[env_ids] = self.direction[env_ids].uniform_(*arena.direction)
+        self.speed[env_ids] = self.speed[env_ids].uniform_(*arena.speed)
+        standing = torch.rand_like(self.speed[env_ids]) < self.cfg.rel_standing_envs
+        self.is_standing_env[env_ids] = standing
 
     def _update_command(self) -> None:
         data = self.robot.data
         pos = data.root_pos_w.torch[:, :2] - self._env.scene.env_origins[:, :2]
         arrived = (pos - self.target).norm(dim=1) < self.arena.arrived
-        self._resample(arrived.nonzero().flatten())
-        self.vel_command_b[:] = steer(
+        self.time_left.masked_fill_(arrived, 0.0)  # resampled next step
+        command = steer(
             pos,
             data.heading_w.torch,
             self.target,
@@ -122,12 +116,7 @@ class ArenaVelocityCommand(UniformVelocityCommand):
             self.cfg.heading_control_stiffness,
             self.cfg.ranges.ang_vel_z,
         )
-        self.vel_command_b[self.is_standing_env] = 0.0
-
-
-@configclass
-class ArenaVelocityCommandCfg(UniformVelocityCommandCfg):
-    class_type: type = ArenaVelocityCommand
+        self.vel_command_b[:] = command * ~self.is_standing_env[:, None]
 
 
 def fell(env: ManagerBasedRLEnv) -> torch.Tensor:
@@ -135,7 +124,7 @@ def fell(env: ManagerBasedRLEnv) -> torch.Tensor:
     arena, data = cast(Arena, env.cfg).arena, env.scene["robot"].data
     floor = -arena.depth if GROUNDS[arena.ground].stands_on_floor else 0.0
     z = data.root_pos_w.torch[:, 2] - env.scene.env_origins[:, 2]
-    return (data.projected_gravity_b.torch[:, 2] > FALL_GRAVITY_Z) | (z - floor < FALL_HEIGHT)
+    return (data.projected_gravity_b.torch[:, 2] > FALL_GRAVITY_Z) | (z - floor < ARENA_FALL_HEIGHT)
 
 
 def left(env: ManagerBasedRLEnv) -> torch.Tensor:
@@ -163,7 +152,8 @@ class Arena(Walk):
         super().__post_init__()
         self.scene.num_envs = 64
         command = self.commands.base_velocity
-        self.commands.base_velocity = ArenaVelocityCommandCfg(
+        self.commands.base_velocity = UniformVelocityCommandCfg(
+            class_type=ArenaVelocityCommand,
             asset_name=command.asset_name,
             resampling_time_range=(10.0, 10.0),
             rel_standing_envs=0.02,
@@ -189,8 +179,7 @@ class G1ArenaEnvCfg(Arena, g1.G1BenchEnvCfg):
 def arena_env_cfg(ground: str, robot: str = "AnymalD") -> Arena:
     cfg = {"AnymalD": ArenaEnvCfg, "G1": G1ArenaEnvCfg}[robot]()
     cfg.arena.ground = ground
-    if ground == "gravel":  # its stones hold on PhysX only
-        physics = cfg.sim.physics
-        assert isinstance(physics, RoughPhysicsCfg)
-        physics.default = physics.ovphysx
+    if ground == "gravel":
+        use_physx(cfg)
+        cfg.scene.num_envs = 8  # ~3.5k stones each
     return cfg
