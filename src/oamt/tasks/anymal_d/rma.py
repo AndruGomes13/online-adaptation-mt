@@ -1,16 +1,25 @@
-"""RMA on the compliant ground: phase 1 (base policy + env-factor encoder), phase 2 (adaptation module).
+"""RMA on the compliant and Mixed grounds: phase 1 (base policy + env-factor encoder), phase 2 (adaptation module).
 
-Upstream: robotic_world_model `config/anymal_d_ground/` (newton-eval, #25).
+Upstream (compliant ground): robotic_world_model `config/anymal_d_ground/` (newton-eval, #25).
 """
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
+from isaaclab.managers import SceneEntityCfg
+from isaaclab.sensors import MultiMeshRayCasterCfg, patterns
 from isaaclab.utils import configclass, replace
 from isaaclab_rl.rsl_rl import RslRlDistillationRunnerCfg, RslRlMLPModelCfg
+from isaaclab_tasks.core.velocity import mdp
+from isaaclab_tasks.core.velocity.velocity_env_cfg import ObservationsCfg
 
 from oamt.rma.cfg import RslRlRmaActorCfg, RslRlRmaAdaptationAlgorithmCfg, RslRlRmaStudentCfg
 from oamt.tasks import mdp as oamt_mdp
-from oamt.tasks.anymal_d.bench import BenchCompliantEnvCfg, BenchCompliantPPORunnerCfg
+from oamt.tasks.anymal_d.bench import (
+    BenchCompliantEnvCfg,
+    BenchCompliantPPORunnerCfg,
+    BenchMixedEnvCfg,
+    BenchMixedPPORunnerCfg,
+)
 from oamt.tasks.anymal_d.common import FOOT_NAMES, ObservationsCfgRwm
 
 HISTORY_LENGTH = 50  # steps, as in the paper; 1 s at the 50 Hz control rate here
@@ -32,10 +41,52 @@ class EnvFactorsCfg(ObsGroup):
         self.concatenate_terms = True
 
 
+def _height_scan(sensor: str) -> ObsTerm:
+    return ObsTerm(
+        func=mdp.height_scan, params={"sensor_cfg": SceneEntityCfg(sensor)}, clip=(-1.0, 1.0)
+    )
+
+
+@configclass
+class EnvFactorsCfgMixed(EnvFactorsCfg):
+    height_patch = _height_scan("height_patch")
+
+
+@configclass
+class HeightScanCfg(ObsGroup):
+    height_scan = _height_scan("height_scanner")
+
+
 @configclass
 class ObservationsCfgRma(ObservationsCfgRwm):
     env_factors: EnvFactorsCfg = EnvFactorsCfg()
     history: ObsGroup | None = None
+
+
+@configclass
+class ObservationsCfgRmaMixed(ObservationsCfgRma):
+    env_factors: EnvFactorsCfgMixed = EnvFactorsCfgMixed()
+    height_scan: HeightScanCfg = HeightScanCfg()
+
+
+def add_history(observations: ObservationsCfg) -> None:
+    """`history`: the last policy observations without the command, oldest first."""
+    history = replace(observations.policy)
+    history.velocity_commands = None
+    history.history_length = HISTORY_LENGTH
+    history.flatten_history_dim = False  # (num_envs, time, features) for the 1-D CNN
+    observations.history = history  # ty: ignore[missing-attribute]  # not every observations cfg declares it
+
+
+def _ground_scanner(size: list[float], resolution: float) -> MultiMeshRayCasterCfg:
+    """Yaw-aligned grid under the base that hits the compliant box tops, not the plane sunk below them."""
+    return MultiMeshRayCasterCfg(
+        prim_path="{ENV_REGEX_NS}/Robot/base",
+        offset=MultiMeshRayCasterCfg.OffsetCfg(pos=(0.0, 0.0, 20.0)),
+        ray_alignment="yaw",
+        pattern_cfg=patterns.GridPatternCfg(resolution=resolution, size=size),
+        mesh_prim_paths=["/World/ground"],
+    )
 
 
 @configclass
@@ -47,15 +98,34 @@ class BenchCompliantRmaEnvCfg(BenchCompliantEnvCfg):
 
 @configclass
 class BenchCompliantRmaAdaptEnvCfg(BenchCompliantRmaEnvCfg):
-    """Phase 2 and evaluation: also `history`, the last policy observations without the command, oldest first."""
+    """Phase 2 and evaluation: also `history`."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        history = replace(self.observations.policy)
-        history.velocity_commands = None
-        history.history_length = HISTORY_LENGTH
-        history.flatten_history_dim = False  # (num_envs, time, features) for the 1-D CNN
-        self.observations.history = history
+        add_history(self.observations)
+
+
+@configclass
+class BenchMixedRmaEnvCfg(BenchMixedEnvCfg):
+    """Phase 1 on Mixed; the env factors add a 15-point height patch under the body, the critic a 187-point scan."""
+
+    observations: ObservationsCfgRmaMixed = ObservationsCfgRmaMixed()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        scan, patch = _ground_scanner([1.6, 1.0], 0.1), _ground_scanner([0.8, 0.4], 0.2)
+        scan.update_period = patch.update_period = self.decimation * self.sim.dt
+        self.scene.height_scanner = scan
+        self.scene.height_patch = patch  # ty: ignore[missing-attribute]  # the scene takes any sensor field
+
+
+@configclass
+class BenchMixedRmaAdaptEnvCfg(BenchMixedRmaEnvCfg):
+    """Phase 2 and evaluation: also `history`."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_history(self.observations)
 
 
 RMA_OBS_GROUPS = {
@@ -100,3 +170,15 @@ class BenchCompliantRmaAdaptRunnerCfg(RslRlDistillationRunnerCfg):
     student = RslRlRmaStudentCfg()
     teacher = RMA_ACTOR
     algorithm = RslRlRmaAdaptationAlgorithmCfg()
+
+
+@configclass
+class BenchMixedRmaPPORunnerCfg(BenchMixedPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_rma"
+    obs_groups = {**RMA_OBS_GROUPS, "critic": ["policy", "env_factors", "height_scan"]}
+    actor = RMA_ACTOR
+
+
+@configclass
+class BenchMixedRmaAdaptRunnerCfg(BenchCompliantRmaAdaptRunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_rma_adapt"

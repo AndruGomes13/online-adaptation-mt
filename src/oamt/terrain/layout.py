@@ -28,18 +28,27 @@ def tile_levels(num_levels: int, num_rows: int, num_cols: int, seed: int) -> np.
     return level_ids.reshape(num_rows, num_cols)
 
 
-def grid_min(num_rows: int, num_cols: int, tile_size: float) -> tuple[float, float]:
-    return -0.5 * num_rows * tile_size, -0.5 * num_cols * tile_size
+def grid_min(num_rows: int, num_cols: int, tile_size: tuple[float, float]) -> tuple[float, float]:
+    return -0.5 * num_rows * tile_size[0], -0.5 * num_cols * tile_size[1]
 
 
 def tile_index(
-    positions_w: torch.Tensor, num_rows: int, num_cols: int, tile_size: float
+    positions_w: torch.Tensor, num_rows: int, num_cols: int, tile_size: tuple[float, float]
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """(rows, cols) of the tile below world positions (..., 2|3); border positions map to the nearest tile."""
+    size_x, size_y = tile_size
     x_min, y_min = grid_min(num_rows, num_cols, tile_size)
-    rows = ((positions_w[..., 0] - x_min) / tile_size).floor().long().clamp(0, num_rows - 1)
-    cols = ((positions_w[..., 1] - y_min) / tile_size).floor().long().clamp(0, num_cols - 1)
+    rows = ((positions_w[..., 0] - x_min) / size_x).floor().long().clamp(0, num_rows - 1)
+    cols = ((positions_w[..., 1] - y_min) / size_y).floor().long().clamp(0, num_cols - 1)
     return rows, cols
+
+
+def tile_value(
+    grid: torch.Tensor, positions_w: torch.Tensor, tile_size: tuple[float, float]
+) -> torch.Tensor:
+    """grid[row, col] of the tile below world positions, (..., 2|3) -> (...)."""
+    rows, cols = tile_index(positions_w, *grid.shape, tile_size)
+    return grid[rows, cols]
 
 
 def balanced_assignment(

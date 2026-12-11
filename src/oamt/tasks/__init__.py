@@ -61,6 +61,8 @@ for _module, _variant, _runner in [
     (_BENCH, "Mixed", "MixedPPORunner"),
     (_RMA, "Compliant-Rma", "CompliantRmaPPORunner"),
     (_RMA, "Compliant-Rma-Adapt", "CompliantRmaAdaptRunner"),
+    (_RMA, "Mixed-Rma", "MixedRmaPPORunner"),
+    (_RMA, "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
 ]:
     gym.register(
         id=f"Oamt-Bench-{_variant}-AnymalD",
