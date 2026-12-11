@@ -47,6 +47,9 @@ uv run oamt-strip run <run>/model_1499.pt water.json --task Oamt-Strip-Long-Wate
 uv run oamt-eval Oamt-Strip-AnymalD dev=<run>/model_1499.pt --physics newton_mjwarp --num-envs 2 --episodes-per-env 1 --overrides env.strip.ground=firm_sand --overrides env.strip.pit_depth=0.2 --overrides "env.commands.base_velocity.speeds=[0.5,1.0]" --overrides env.strip.max_time=15
 # Course: several grounds in a row, each in its own pit (default foam, memory foam, ice, water, snow and mud; pick with "env.course.grounds=['foam','ice']")
 uv run oamt-eval Oamt-Course-AnymalD dev=<run>/model_1499.pt --physics newton_mjwarp --num-envs 4 --episodes-per-env 1
+# Arena: a 6 m square of one ground, the robot walking to random points in it in any direction (G1: forward only)
+# Oamt-Arena-{Gravel,Foam,MemoryFoam,Ice,Water,Snow,Mud}-{AnymalD,G1}; the ground resets every episode
+uv run oamt-eval Oamt-Arena-Snow-AnymalD ppo=<run>/model_1499.pt --num-envs 32 --episodes-per-env 2
 # RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx

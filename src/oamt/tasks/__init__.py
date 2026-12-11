@@ -123,10 +123,11 @@ def material_task(ground: str, long: bool = False, robot: str = "AnymalD") -> st
 _G1_RUNNER = f"{_G1_BENCH}:G1BenchMixedPPORunnerCfg"
 # the strip and course tasks' runner, per robot
 _WALK_RUNNER = {"AnymalD": f"{_BENCH}:BenchFlatPPORunnerCfg", "G1": _G1_RUNNER}
-_TILES, _STRIP, _COURSE = (
+_TILES, _STRIP, _COURSE, _ARENA = (
     "oamt.mixed_tiles.tiles_env:TilesEnv",
     "oamt.strip.crossing_env:StripEnv",
     "oamt.course.course_env:CourseEnv",
+    "oamt.arena.arena_env:ArenaEnv",
 )
 for _id, _entry, _cfg, _runner in [
     (
@@ -152,8 +153,28 @@ for _id, _entry, _cfg, _runner in [
         },
     )
 
+
+def _arena_cfg(ground: str, robot: str) -> Callable[[], object]:
+    def cfg() -> object:
+        from oamt.arena.env import arena_env_cfg  # noqa: PLC0415  # loads the configs only when used
+
+        return arena_env_cfg(ground, robot)
+
+    return cfg
+
+
 for _robot, _runner in _WALK_RUNNER.items():
     for _ground in PITS:
+        gym.register(
+            id=f"Oamt-Arena-{_ground.title().replace('_', '')}-{_robot}",
+            entry_point=_ARENA,
+            disable_env_checker=True,
+            kwargs={
+                "default_agent": "rsl_rl",
+                "env_cfg_entry_point": _arena_cfg(_ground, _robot),
+                "rsl_rl_cfg_entry_point": _runner,
+            },
+        )
         for _long in (False, True):
             gym.register(
                 id=material_task(_ground, _long, _robot),
