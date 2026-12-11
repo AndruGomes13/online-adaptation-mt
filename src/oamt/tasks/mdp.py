@@ -94,6 +94,38 @@ class robot_friction(ManagerTermBase):  # noqa: N801  # Isaac Lab names term cla
         write_robot_friction(env, self.robot, ids, self.static[ids], self.dynamic[ids])
 
 
+# the robot range (0.3, 1.2) maps to [-1, 1]; a slippery tile can take a foot below it
+FRICTION_OFFSET, FRICTION_SCALE = 0.75, 0.45
+
+
+class foot_friction(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes like functions
+    """RMA's privileged friction factor: the contact's static, then dynamic friction under each foot (per step).
+
+    The robot's own (`robot_friction`), capped by the slippery tile under the foot ("min"), as
+    (mu - FRICTION_OFFSET) / FRICTION_SCALE: `2 * num_feet` values per env. Needs the Mixed ground and
+    `robot_friction` as the `physics_material` event. PhysX only: on Newton's plain tiles MuJoCo takes the larger of
+    the robot's friction and the ground's 1.0, which this does not report.
+    """
+
+    def __init__(self, cfg: ObservationTermCfg, env: ManagerBasedRLEnv) -> None:
+        super().__init__(cfg, env)
+        self.terrain = cast(MixedTerrainImporter, env.scene.terrain)
+        self.friction = cast(
+            robot_friction, env.event_manager.get_term_cfg("physics_material").func
+        )
+        self.foot_ids, _ = self.friction.robot.find_bodies(
+            cfg.params["foot_body_names"], preserve_order=True
+        )
+
+    def __call__(self, env: ManagerBasedRLEnv, foot_body_names: str | list[str]) -> torch.Tensor:
+        ground = self.terrain.friction_at(
+            self.friction.robot.data.body_pos_w.torch[:, self.foot_ids]
+        )
+        static = torch.minimum(self.friction.static.unsqueeze(-1), ground)
+        dynamic = torch.minimum(self.friction.dynamic.unsqueeze(-1), ground)
+        return (torch.cat([static, dynamic], dim=-1) - FRICTION_OFFSET) / FRICTION_SCALE
+
+
 def write_robot_friction(
     env: ManagerBasedEnv,
     robot: Articulation,

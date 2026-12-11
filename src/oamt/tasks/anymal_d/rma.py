@@ -45,6 +45,7 @@ class EnvFactorsCfg(ObsGroup):
 @configclass
 class EnvFactorsCfgMixed(EnvFactorsCfg):
     height_patch = height_scan_term("height_patch")
+    friction = ObsTerm(func=oamt_mdp.foot_friction, params={"foot_body_names": list(FOOT_NAMES)})
 
 
 @configclass
@@ -77,7 +78,7 @@ class BenchCompliantRmaAdaptEnvCfg(BenchCompliantRmaEnvCfg):
 
 @configclass
 class BenchMixedRmaEnvCfg(BenchMixedEnvCfg):
-    """Phase 1 on Mixed; the env factors add a 15-point height patch under the body, the critic a 187-point scan."""
+    """Phase 1 on Mixed: env factors add a 15-point height patch and the feet's friction, the critic a 187-point scan."""
 
     observations: ObservationsCfgRmaMixed = ObservationsCfgRmaMixed()
 

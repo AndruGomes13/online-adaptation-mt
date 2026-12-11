@@ -16,7 +16,13 @@ from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab_tasks.utils import resolve_task_config
 
 import oamt.tasks  # noqa: F401
-from oamt.tasks.mdp import LOG_STIFFNESS_OFFSET, RIGID_EQUIVALENT_STIFFNESS
+from oamt.tasks.mdp import (
+    FRICTION_OFFSET,
+    FRICTION_SCALE,
+    LOG_STIFFNESS_OFFSET,
+    RIGID_EQUIVALENT_STIFFNESS,
+    robot_friction,
+)
 from oamt.tasks.rma import HISTORY_LENGTH
 from oamt.terrain.mixed import MixedTerrainImporter
 
@@ -52,8 +58,16 @@ def test_mixed_rma_scans_see_compliant_tops(task: str, num_feet: int, history_di
         k = torch.where(k > 0, k, RIGID_EQUIVALENT_STIFFNESS)  # the hard level is rigid (k = 0)
         log_k = (torch.log10(k) - LOG_STIFFNESS_OFFSET).unsqueeze(1).expand(-1, num_feet)
         assert torch.allclose(factors[:, :num_feet], log_k)  # the tile under each foot
-        patch = factors[:, 2 * num_feet + 4 :]  # after 2 ground values per foot and 4 body values
-        assert patch.shape[-1] == 15 and scan.shape[-1] == 187
+        # after 2 ground values per foot and 4 body values; then 2 friction values per foot
+        patch = factors[:, 2 * num_feet + 4 : 2 * num_feet + 19]
+        assert factors.shape[-1] == 4 * num_feet + 19 and scan.shape[-1] == 187
+        drawn = cast(robot_friction, env.event_manager.get_term_cfg("physics_material").func)
+        tile = terrain.friction_at(terrain.env_origins)  # inf off the slippery tiles
+        assert (tile < torch.inf).any() and (tile == torch.inf).any()
+        for k, mu in enumerate((drawn.static, drawn.dynamic)):
+            expected = (torch.minimum(mu, tile) - FRICTION_OFFSET) / FRICTION_SCALE
+            values = factors[:, -2 * num_feet :][:, k * num_feet : (k + 1) * num_feet]
+            assert torch.allclose(values, expected.unsqueeze(1).expand(-1, num_feet))
         for heights in (patch, scan):
             # scan = sensor_z - hit_z - 0.5: a ray through to the plane 2 m below clips to +1
             assert (heights < 0.9).all()
