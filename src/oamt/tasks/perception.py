@@ -8,6 +8,7 @@ The `policy` group stays as the blind policies have it, so blind runs and their 
 
 from __future__ import annotations
 
+from dataclasses import MISSING
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -24,13 +25,14 @@ from oamt.terrain.heightmap import HeightMap, rasterize, static_boxes
 from oamt.terrain.mixed import MixedTerrainImporter
 
 if TYPE_CHECKING:
-    from isaaclab.envs import ManagerBasedEnv
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
     from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
 
 # Isaac Lab's rough-task height scan: a yaw-aligned 1.6 x 1.0 m grid at 0.1 m (17 x 11 = 187 points)
 GRID_SIZE = (1.6, 1.0)  # [m] along the body's heading and across it
 GRID_RESOLUTION = 0.1  # [m]
 HEIGHT_OFFSET = 0.5  # [m] subtracted, as Isaac Lab's `height_scan`
+PERCEPTIVE_OBS_GROUPS = {"actor": ["policy", "perception"], "critic": ["policy", "perception"]}
 
 
 def grid_points(size: tuple[float, float], res: float, device: str | torch.device) -> torch.Tensor:
@@ -42,22 +44,18 @@ def grid_points(size: tuple[float, float], res: float, device: str | torch.devic
 
 
 def ground_height_map(env: ManagerBasedEnv) -> HeightMap:
-    """The static ground of `env`: its generator terrain, level ground, or the boxes every env builds alike."""
+    """The static ground of `env`: the Mixed generator terrain, or the boxes every env builds alike (strip, course)."""
     terrain = env.scene.terrain
     if isinstance(terrain, MixedTerrainImporter):
         return rasterize(terrain.surface_meshes, env.device)
-    if terrain is not None:
-        if terrain.cfg.terrain_type == "plane":
-            return HeightMap.flat(env.device)
-        raise NotImplementedError(f"no height map of a {type(terrain).__name__} ground yet")
-    boxes = static_boxes(env.cfg.scene)
+    boxes = static_boxes(env.cfg.scene) if terrain is None else []
     if not boxes:
-        raise ValueError("the env has neither a terrain nor static boxes to map")
+        raise NotImplementedError(f"no height map of this env's ground ({type(terrain).__name__})")
     return rasterize(boxes, env.device, env_frame=True)
 
 
 class height_map(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes like functions
-    """Heights of the ground on a yaw-aligned grid around a body: body z - ground z - `offset`, per point.
+    """Heights of the ground on a yaw-aligned grid around a body: body z - ground z - `HEIGHT_OFFSET`, per point.
 
     The live grounds (`Runtime.surface_at`) override the static map where they lie, so a policy sees the snow's
     surface and its prints rather than the pit floor under them.
@@ -68,10 +66,7 @@ class height_map(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes
         asset_cfg = cast(SceneEntityCfg, cfg.params["asset_cfg"])
         self.robot = cast(Articulation, env.scene[asset_cfg.name])
         self.body = self.robot.find_bodies(asset_cfg.body_names)[0][0]
-        params = cfg.params
-        self.points = grid_points(
-            params.get("size", GRID_SIZE), params.get("resolution", GRID_RESOLUTION), env.device
-        )
+        self.points = grid_points(GRID_SIZE, GRID_RESOLUTION, env.device)
         self.map = ground_height_map(env)
 
     def ground(self, xy_w: torch.Tensor) -> torch.Tensor:
@@ -88,14 +83,7 @@ class height_map(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes
                 z = torch.where(live.isnan(), z, live + z_origin)
         return z
 
-    def __call__(
-        self,
-        env: ManagerBasedEnv,
-        asset_cfg: SceneEntityCfg,
-        size: tuple[float, float] = GRID_SIZE,
-        resolution: float = GRID_RESOLUTION,
-        offset: float = HEIGHT_OFFSET,
-    ) -> torch.Tensor:
+    def __call__(self, env: ManagerBasedEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:
         pos = self.robot.data.body_pos_w.torch[:, self.body]
         quat = self.robot.data.body_quat_w.torch[:, self.body]
         num_envs, n = pos.shape[0], self.points.shape[0]
@@ -103,32 +91,32 @@ class height_map(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes
             quat.repeat_interleave(n, dim=0), self.points.repeat(num_envs, 1)
         ).view(num_envs, n, 3)
         points = pos[:, None] + offsets
-        return pos[:, None, 2] - self.ground(points[..., :2]) - offset
+        return pos[:, None, 2] - self.ground(points[..., :2]) - HEIGHT_OFFSET
 
 
 @configclass
 class PerceptionCfg(ObsGroup):
-    """The group a perceptive actor adds to `policy`; `add_perception` fills in the body."""
-
-    height_map: ObsTerm | None = None
-
-    def __post_init__(self) -> None:
-        self.enable_corruption = True
-        self.concatenate_terms = True
-
-
-def height_map_term(body: str) -> ObsTerm:
-    return ObsTerm(
-        func=height_map,
-        params={"asset_cfg": SceneEntityCfg("robot", body_names=body)},
-        noise=Unoise(n_min=-0.1, n_max=0.1),
-        clip=(-1.0, 1.0),
-    )
+    height_map: ObsTerm = MISSING
 
 
 def add_perception(cfg: LocomotionVelocityRoughEnvCfg, body: str) -> None:
     """Give `cfg` the `perception` group: the height map around `body`, noisy as the `policy` group is."""
-    group = PerceptionCfg()
-    group.height_map = height_map_term(body)
-    group.enable_corruption = cfg.observations.policy.enable_corruption
-    cfg.observations.perception = group  # ty: ignore[missing-attribute]  # the observations take any group
+    cfg.observations.perception = PerceptionCfg(  # ty: ignore[missing-attribute]  # the observations take any group
+        height_map=ObsTerm(
+            func=height_map,
+            params={"asset_cfg": SceneEntityCfg("robot", body_names=body)},
+            noise=Unoise(n_min=-0.1, n_max=0.1),
+            clip=(-1.0, 1.0),
+        ),
+        enable_corruption=cfg.observations.policy.enable_corruption,
+    )
+
+
+def perception_term(env: ManagerBasedRLEnv) -> height_map | None:
+    """The env's `perception` height-map term, if it has the group."""
+    manager = env.observation_manager
+    if "perception" not in manager.active_terms:
+        return None
+    names = manager.active_terms["perception"]
+    cfgs = manager._group_obs_term_cfgs["perception"]  # noqa: SLF001  # no public lookup of a class term
+    return cast(height_map, cfgs[names.index("height_map")].func)

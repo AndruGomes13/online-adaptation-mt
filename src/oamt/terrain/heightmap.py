@@ -7,7 +7,7 @@ at runtime (the soil) are read on top of it (`oamt.grounds.base.Runtime.surface_
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
@@ -36,23 +36,33 @@ class HeightMap:
     res: float
     env_frame: bool = False
 
-    @staticmethod
-    def flat(device: str | torch.device, z: float = 0.0) -> HeightMap:
-        """Level ground at `z` everywhere: lookups outside the grid read its edge."""
-        return HeightMap(torch.full((2, 2), z, device=device), -1.0, -1.0, 2.0)
-
     def query(self, xy: torch.Tensor) -> torch.Tensor:
         """Heights at `xy` (..., 2), bilinear; points off the map read its nearest edge."""
         nrow, ncol = self.heights.shape
-        u = ((xy[..., 0] - self.x0) / self.res).clamp(0.0, ncol - 1)
-        v = ((xy[..., 1] - self.y0) / self.res).clamp(0.0, nrow - 1)
-        c0 = u.floor().long().clamp(max=ncol - 2)
-        r0 = v.floor().long().clamp(max=nrow - 2)
-        fu, fv = u - c0, v - r0
         h = self.heights
-        bottom = h[r0, c0] * (1.0 - fu) + h[r0, c0 + 1] * fu
-        top = h[r0 + 1, c0] * (1.0 - fu) + h[r0 + 1, c0 + 1] * fu
-        return bottom * (1.0 - fv) + top * fv
+        return bilinear(
+            xy, (self.x0, self.y0, self.res, self.res, nrow, ncol), lambda r, c: h[r, c]
+        )
+
+
+def bilinear(
+    xy: torch.Tensor,
+    grid: tuple[float, float, float, float, int, int],
+    at: Callable[[torch.Tensor, torch.Tensor], torch.Tensor],
+) -> torch.Tensor:
+    """Bilinear lookup at `xy` (..., 2) in a grid whose node (row, column) holds `at(row, column)`.
+
+    `grid` is (x0, y0, dx, dy, rows, columns); points off the grid read its nearest edge.
+    """
+    x0, y0, dx, dy, nrow, ncol = grid
+    u = ((xy[..., 0] - x0) / dx).clamp(0.0, ncol - 1)
+    v = ((xy[..., 1] - y0) / dy).clamp(0.0, nrow - 1)
+    c0 = u.floor().long().clamp(max=ncol - 2)
+    r0 = v.floor().long().clamp(max=nrow - 2)
+    fu, fv = u - c0, v - r0
+    bottom = at(r0, c0) * (1.0 - fu) + at(r0, c0 + 1) * fu
+    top = at(r0 + 1, c0) * (1.0 - fu) + at(r0 + 1, c0 + 1) * fu
+    return bottom * (1.0 - fv) + top * fv
 
 
 def rasterize(
