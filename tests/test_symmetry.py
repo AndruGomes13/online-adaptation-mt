@@ -49,7 +49,9 @@ class FakeEnv:
 
     def __init__(self, joints: list[str], groups: dict[str, list[tuple[str, int]]]) -> None:
         self.unwrapped = self
-        self.scene = {"robot": SimpleNamespace(joint_names=joints)}
+        self.scene = {
+            "robot": SimpleNamespace(joint_names=joints)
+        }  # read by Isaac Lab's function only
         self.action_manager = SimpleNamespace(
             get_term=lambda _: SimpleNamespace(_joint_names=joints)
         )
