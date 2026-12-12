@@ -32,6 +32,7 @@ from oamt.grounds.base import (
 )
 from oamt.grounds.patch import Patch
 from oamt.grounds.soil_kernels import carve, rise
+from oamt.terrain.heightmap import bilinear
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
@@ -242,17 +243,12 @@ class SoilField(Runtime):
 
     def surface_at(self, xy: torch.Tensor) -> torch.Tensor:
         """The carved surface [m, env frame] at `xy` (envs, points, 2), bilinear between nodes; NaN off the patch."""
-        x0, y0, dx, dy, nrow, ncol = self.grid
-        u = ((xy[..., 0] - x0) / dx).clamp(0.0, ncol - 1)
-        v = ((xy[..., 1] - y0) / dy).clamp(0.0, nrow - 1)
-        c0 = u.floor().long().clamp(max=ncol - 2)
-        r0 = v.floor().long().clamp(max=nrow - 2)
-        fu, fv = u - c0, v - r0
+        ncol = self.grid[5]
         elevations = wp.to_torch(self.elevations)
-        start = self.offsets.long()[:, None] + r0 * ncol + c0
-        bottom = elevations[start] * (1.0 - fu) + elevations[start + 1] * fu
-        top = elevations[start + ncol] * (1.0 - fu) + elevations[start + ncol + 1] * fu
-        z = self.base + self.patch.depth * (bottom * (1.0 - fv) + top * fv)
+        start = self.offsets.long()[:, None]
+        z = self.base + self.patch.depth * bilinear(
+            xy, self.grid, lambda r, c: elevations[start + r * ncol + c]
+        )
         return torch.where(self.patch.contains(xy), z, torch.nan)
 
     def _rise(self, offsets: torch.Tensor, step: float) -> None:

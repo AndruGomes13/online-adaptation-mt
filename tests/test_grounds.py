@@ -9,7 +9,7 @@ import torch
 import warp as wp
 from isaaclab.sim import CuboidCfg
 
-from oamt.grounds.base import add_walls, immovable_apart
+from oamt.grounds.base import GroundsTerm, add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import GravelCfg
 from oamt.grounds.patch import Patch
@@ -17,6 +17,8 @@ from oamt.grounds.soil import SNOW, Foot, SoilCfg, SoilField
 from oamt.grounds.soil_kernels import carve, rise
 from oamt.grounds.water import WaterCfg
 from oamt.strip.layout import StripLayout
+from oamt.tasks.perception import height_map
+from oamt.terrain.heightmap import HeightMap
 
 BED = Patch(length=0.4, width=0.4, depth=0.1)  # the foot stands at its middle, (0.2, 0)
 SPHERE = Foot("foot", radius=0.03)
@@ -271,3 +273,40 @@ def test_the_soil_prints_a_sole_at_its_offset_turned_with_the_foot_body() -> Non
     rows, cols = np.nonzero(soil.elevations.numpy().reshape(nrow, ncol) < 1.0)
     assert np.ptp(rows) > 2 * np.ptp(cols)
     assert (rows.mean(), cols.mean()) == pytest.approx((nrow // 2, ncol // 2), abs=0.5)
+
+
+def _dented_soil() -> tuple[SoilField, torch.Tensor]:
+    """The soil at rest (its surface at z 0) but for one node at the bed's middle, sunk half its depth; that node."""
+    soil = _soil(SPHERE, (0.2, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+    x0, y0, dx, dy, nrow, ncol = soil.grid
+    elevations = wp.to_torch(soil.elevations)
+    elevations.fill_(1.0)
+    elevations[nrow // 2 * ncol + ncol // 2] = 0.5
+    return soil, torch.tensor([x0 + ncol // 2 * dx, y0 + nrow // 2 * dy], device="cuda")
+
+
+def test_the_soil_surface_reads_its_carving_between_nodes_and_nan_off_the_patch() -> None:
+    soil, node = _dented_soil()
+    next_node = node + torch.tensor([soil.grid[2], 0.0], device="cuda")
+    off = torch.tensor([-0.1, 0.0], device="cuda")
+    z = soil.surface_at(torch.stack([node, (node + next_node) / 2, next_node, off])[None])
+    assert z[0, :3].tolist() == pytest.approx([-0.05, -0.025, 0.0], abs=1e-6)
+    assert z[0, 3].isnan()
+
+
+def test_the_height_map_reads_the_soil_over_its_patch_and_the_static_map_elsewhere() -> None:
+    soil, node = _dented_soil()
+    grounds = object.__new__(GroundsTerm)
+    grounds._runtimes = [soil]
+    term = object.__new__(height_map)
+    term._env = SimpleNamespace(  # ty: ignore[invalid-assignment]
+        scene=soil.env.scene,
+        event_manager=SimpleNamespace(
+            _mode_term_cfgs={"interval": [SimpleNamespace(func=grounds)]}
+        ),
+    )
+    # the static map: the pit floor under the soil, 0.25 m down everywhere
+    term.map = HeightMap(torch.full((2, 2), -0.25, device="cuda"), -5.0, -5.0, 10.0, env_frame=True)
+    off = torch.tensor([-0.3, 0.0], device="cuda")
+    z = term.ground(torch.stack([node, off])[None])
+    assert z[0].tolist() == pytest.approx([-0.05, -0.25], abs=1e-6)

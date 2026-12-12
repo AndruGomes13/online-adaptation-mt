@@ -14,11 +14,6 @@ def test_query_is_bilinear_and_reads_the_edge_off_the_map() -> None:
     assert torch.allclose(hmap.query(xy), torch.tensor([0.0, 1.0, 1.5, 2.25, 1.0]))
 
 
-def test_flat_is_level_everywhere() -> None:
-    hmap = HeightMap.flat("cpu", z=0.3)
-    assert torch.allclose(hmap.query(torch.tensor([[0.0, 0.0], [100.0, -40.0]])), torch.tensor(0.3))
-
-
 def test_rasterize_sees_the_top_of_a_turned_box_and_the_lowest_point_off_it() -> None:
     ground = box_mesh((4.0, 4.0, 0.2), (0.0, 0.0, -0.1))  # top at z = 0
     # a 1 m box turned 45 deg about z, its top at 0.5

@@ -29,7 +29,7 @@ from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper  # noqa: E402
 from isaaclab_visualizers.newton import NewtonRTXVisualizerCfg  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
-from oamt.cli.eval import load_policy, task_cfgs  # noqa: E402
+from oamt.cli.eval import ExportedPolicy, load_policy, task_cfgs  # noqa: E402
 from oamt.course.env import CourseEnvCfg  # noqa: E402
 from oamt.grounds.base import GroundsTerm  # noqa: E402
 from oamt.grounds.gravel import GravelCfg  # noqa: E402
@@ -37,7 +37,7 @@ from oamt.grounds.soil import SoilField  # noqa: E402
 from oamt.grounds.water import WaterCfg  # noqa: E402
 from oamt.strip.env import Strip  # noqa: E402
 from oamt.strip.scene import GROUNDS  # noqa: E402
-from oamt.tasks.perception import HEIGHT_OFFSET, height_map  # noqa: E402
+from oamt.tasks.perception import HEIGHT_OFFSET, height_map, perception_term  # noqa: E402
 
 if TYPE_CHECKING:
     from isaaclab_visualizers.newton import NewtonRTXVisualizer
@@ -87,17 +87,6 @@ def cubes(centers: torch.Tensor, edge: float) -> tuple[torch.Tensor, torch.Tenso
     return points, (faces[None] + offsets).reshape(-1, 3).int()
 
 
-def _perception_term(env: ManagerBasedRLEnv) -> height_map | None:
-    manager = env.observation_manager
-    if "perception" not in manager.active_terms:
-        return None
-    names = manager.active_terms["perception"]
-    if "height_map" not in names:
-        return None
-    cfgs = manager._group_obs_term_cfgs["perception"]  # noqa: SLF001  # no public lookup of a class term
-    return cast(height_map, cfgs[names.index("height_map")].func)
-
-
 def perceived_points(
     term: height_map, values: torch.Tensor, follow: int
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -106,17 +95,15 @@ def perceived_points(
     quat = term.robot.data.body_quat_w.torch[follow, term.body]
     n = term.points.shape[0]
     xyz = pos + quat_apply_yaw(quat.expand(n, -1), term.points)
-    offset = term.cfg.params.get("offset", HEIGHT_OFFSET)
-    xyz[:, 2] = pos[2] - offset - values  # the observation is body z - ground z - offset
-    lo, hi = cast(ObservationTermCfg, term.cfg).clip or (-torch.inf, torch.inf)
+    xyz[:, 2] = pos[2] - HEIGHT_OFFSET - values  # the observation is body z - ground z - offset
+    lo, hi = cast(tuple[float, float], cast(ObservationTermCfg, term.cfg).clip)
     return xyz, (values <= lo + 1.0e-6) | (values >= hi - 1.0e-6)
 
 
 def _log_perception(
-    visualizer: "NewtonRTXVisualizer", term: height_map, values: torch.Tensor, follow: int
+    visualizer: "NewtonRTXVisualizer", xyz: torch.Tensor, clipped: torch.Tensor
 ) -> None:
     """Stage the perceived points as two meshes of cubes: read in range, and clipped."""
-    xyz, clipped = perceived_points(term, values, follow)
     for name, mask, color in (("seen", ~clipped, SEEN), ("clipped", clipped, CLIPPED)):
         # an empty group keeps one hidden cube: the viewer wants a mesh to update
         centers = xyz[mask] if mask.any() else xyz[:1]
@@ -149,19 +136,23 @@ def viridis(t: np.ndarray) -> np.ndarray:
     return np.stack([np.interp(t, knots, _VIRIDIS[:, c]) for c in range(3)], axis=-1)
 
 
-def inset(frame: np.ndarray, term: height_map, values: torch.Tensor) -> np.ndarray:
+def inset(
+    frame: np.ndarray, term: height_map, values: torch.Tensor, clipped: torch.Tensor
+) -> np.ndarray:
     """`frame` with the height map drawn top-down in its top-right corner: forward up, the robot's left on the left.
 
     Brighter is higher ground (lower values), over the median +- `INSET_RANGE`; clipped points are red.
     """
     xs, ys = term.points[:, 0].unique(), term.points[:, 1].unique()
-    grid = values.reshape(len(ys), len(xs))  # rows along y, x fastest (`grid_points`)
-    lo, hi = cast(ObservationTermCfg, term.cfg).clip or (-1.0, 1.0)
-    ground = (-grid.T.flip(0, 1)).cpu().numpy()  # rows: x, front first; columns: y, left (+y) first
+
+    def top_down(t: torch.Tensor) -> np.ndarray:
+        """Rows: x, front first; columns: y, left (+y) first (`grid_points` has rows along y, x fastest)."""
+        return t.reshape(len(ys), len(xs)).T.flip(0, 1).cpu().numpy()
+
+    ground = -top_down(values)
     scaled = (ground - np.median(ground) + INSET_RANGE) / (2 * INSET_RANGE)
     rgb = viridis(np.clip(scaled, 0.0, 1.0))
-    clipped = ((grid <= lo + 1.0e-6) | (grid >= hi - 1.0e-6)).T.flip(0, 1).cpu().numpy()
-    rgb[clipped] = CLIPPED
+    rgb[top_down(clipped)] = CLIPPED
     image = (np.kron(rgb, np.ones((INSET_CELL, INSET_CELL, 1))) * 255).astype(np.uint8)
     h, w = image.shape[:2]
     out = frame.copy()
@@ -280,8 +271,8 @@ def main(
             term = cast(GroundsTerm, events.get_term_cfg("grounds").func)
             fields = [r for r in term.runtimes if isinstance(r, SoilField)]
         # only for a policy that reads it: the strip and course build the group for any policy
-        reads = getattr(pi, "groups", None) or getattr(pi, "obs_groups", [])
-        term = _perception_term(base) if perception and "perception" in reads else None
+        reads = pi.groups if isinstance(pi, ExportedPolicy) else pi.obs_groups
+        perceived = perception_term(base) if perception and "perception" in reads else None
         robot = base.scene["robot"]
         offset = torch.tensor(eye, device=device)
         look = torch.tensor([0.6, 0.0, -0.2], device=device)
@@ -296,13 +287,16 @@ def main(
                         tuple((pos + offset).tolist()), tuple((pos + look).tolist())
                     )
                     _log_soils(visualizer, fields, base)
-                    values = obs["perception"][follow] if term is not None else None
-                    if term is not None and values is not None:
-                        _log_perception(visualizer, term, values, follow)
+                    seen = None
+                    if perceived is not None:
+                        values = obs["perception"][follow]
+                        xyz, clipped = perceived_points(perceived, values, follow)
+                        _log_perception(visualizer, xyz, clipped)
+                        seen = (perceived, values, clipped)
                     frame = visualizer.render_rgb_array()
                     assert frame is not None
-                    if term is not None and values is not None:
-                        frame = inset(frame, term, values)
+                    if seen is not None:
+                        frame = inset(frame, *seen)
                     writer.append_data(frame)
                 obs, _, dones, _ = env.step(pi(obs))
                 pi.reset(dones)

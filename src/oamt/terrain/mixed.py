@@ -98,7 +98,7 @@ class MixedTerrainImporter(TerrainImporter):
             )
 
     def import_mesh(self, name: str, mesh: trimesh.Trimesh) -> None:
-        """Keeps the mesh: Isaac Lab 3's importer no longer does."""
+        """Also keeps the mesh, for the height map."""
         super().import_mesh(name, mesh)
         self.surface_meshes.append(mesh)
 

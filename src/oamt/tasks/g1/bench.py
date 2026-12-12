@@ -13,7 +13,7 @@ from oamt.grounds.soil import Foot
 from oamt.tasks import mdp as oamt_mdp
 from oamt.tasks.bench import EventsCfgTiles, blind_on_physx, use_mixed_ground
 from oamt.tasks.g1.rwm import FOOT, ObservationsCfgRwm
-from oamt.tasks.perception import add_perception
+from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception
 from oamt.tasks.rma import (
     RMA_ACTOR,
     RMA_OBS_GROUPS,
@@ -110,12 +110,9 @@ class G1BenchMixedSymPPORunnerCfg(G1BenchMixedPPORunnerCfg):
 
 
 @configclass
-class G1BenchMixedPerceptivePPORunnerCfg(G1BenchMixedPPORunnerCfg):
-    """A left-right mirrored copy of each sample, the height map's grid flipped with it."""
-
+class G1BenchMixedPerceptivePPORunnerCfg(G1BenchMixedSymPPORunnerCfg):
     experiment_name = "g1_bench_mixed_perceptive"
-    obs_groups = {"actor": ["policy", "perception"], "critic": ["policy", "perception"]}
-    algorithm = with_symmetry(G1BenchMixedPPORunnerCfg().algorithm)
+    obs_groups = PERCEPTIVE_OBS_GROUPS
 
 
 @configclass

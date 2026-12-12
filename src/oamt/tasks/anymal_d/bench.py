@@ -24,7 +24,7 @@ from oamt.tasks.bench import (
     blind_on_physx,
     use_mixed_ground,
 )
-from oamt.tasks.perception import add_perception
+from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception
 from oamt.tasks.symmetry import with_symmetry
 from oamt.terrain.tiles import TileTerrainImporterCfg
 
@@ -137,15 +137,12 @@ class BenchMixedPPORunnerCfg(BenchPPORunnerCfg):
 
 
 @configclass
-class BenchMixedPerceptivePPORunnerCfg(BenchMixedPPORunnerCfg):
-    """Mirrored copies of each sample (left-right, front-back, both), the height map's grid flipped with them."""
-
-    experiment_name = "anymal_d_bench_mixed_perceptive"
-    obs_groups = {"actor": ["policy", "perception"], "critic": ["policy", "perception"]}
+class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_sym"
     algorithm = with_symmetry(BenchMixedPPORunnerCfg().algorithm)
 
 
 @configclass
-class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
-    experiment_name = "anymal_d_bench_mixed_sym"
-    algorithm = with_symmetry(BenchMixedPPORunnerCfg().algorithm)
+class BenchMixedPerceptivePPORunnerCfg(BenchMixedSymPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_perceptive"
+    obs_groups = PERCEPTIVE_OBS_GROUPS

@@ -22,14 +22,13 @@ import oamt.tasks  # noqa: F401
 from oamt.grounds.base import started_grounds
 from oamt.grounds.soil import SoilField
 from oamt.strip.env import Strip
-from oamt.tasks.perception import height_map
+from oamt.tasks.perception import height_map, perception_term
 
 
 def term(env: ManagerBasedRLEnv) -> height_map:
-    manager = env.observation_manager
-    names = manager.active_terms["perception"]
-    cfg = manager._group_obs_term_cfgs["perception"][names.index("height_map")]  # noqa: SLF001
-    return cast(height_map, cfg.func)
+    found = perception_term(env)
+    assert found is not None, "the task has no perception group"
+    return found
 
 
 def raw(env: ManagerBasedRLEnv) -> torch.Tensor:
@@ -80,19 +79,19 @@ def snow(robot: str) -> None:
         env = cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg).unwrapped)
         env.reset()
         soil = next(g for g in started_grounds(env) if isinstance(g, SoilField))
-        robot = env.scene["robot"]
+        articulation = env.scene["robot"]
         pit = cast(Strip, env.cfg).strip.layout().pit
         actions = torch.zeros(env.num_envs, env.action_manager.total_action_dim, device=env.device)
-        pose = robot.data.root_pose_w.torch.clone()
+        pose = articulation.data.root_pose_w.torch.clone()
         pose[:, 0] = env.scene.env_origins[:, 0] + pit.x + pit.length / 2
-        robot.write_root_pose_to_sim_index(root_pose=pose)
+        articulation.write_root_pose_to_sim_index(root_pose=pose)
         t = term(env)
         with torch.inference_mode():
             for _ in range(5):
                 env.step(actions)
             before = raw(env)
             # the ground under each grid point: true soil surface where the point is over the patch
-            body = robot.data.body_pos_w.torch[:, t.body]
+            body = articulation.data.body_pos_w.torch[:, t.body]
             ground = body[:, None, 2] - before - 0.5
             print(f"ground z under the grid (world): {ground.min():.3f} .. {ground.max():.3f}")
             print(f"pit floor z {pit.z - pit.depth:.3f}, snow rest surface z {pit.z:.3f}")

@@ -16,11 +16,11 @@ import torch
 from isaaclab_rl.rsl_rl import RslRlPpoAlgorithmCfg, RslRlSymmetryCfg
 from tensordict import TensorDict
 
-from oamt.tasks.perception import height_map
-
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
     from isaaclab.envs.mdp.actions.joint_actions import JointAction
+
+    from oamt.tasks.perception import height_map
 
 LEFT_RIGHT, FRONT_BACK = "left_right", "front_back"
 # polar vectors (velocity, gravity), axial ones (angular velocity) and the (vx, vy, yaw rate) command
