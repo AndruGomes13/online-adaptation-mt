@@ -12,6 +12,7 @@ from isaaclab.utils import configclass
 
 from oamt.tasks.anymal_d.rma import BenchMixedRmaAdaptEnvCfg
 from oamt.tasks.g1.bench import G1BenchMixedRmaAdaptEnvCfg
+from oamt.tasks.perception import add_perception
 
 if TYPE_CHECKING:  # a mixin: typed as the velocity env config, `object` at runtime
     from isaaclab.envs import ManagerBasedEnv
@@ -58,6 +59,7 @@ class Tiles(_VelocityEnvCfg):
         self.episode_length_s = DURATION_S
         # the generator keeps its curriculum layout; only the level moves stop
         self.curriculum.terrain_levels = None
+        add_perception(self, self.perception_body)  # ty: ignore[missing-attribute]  # the robots' configs set it
         for group in vars(self.observations).values():
             if isinstance(group, ObservationGroupCfg):
                 group.enable_corruption = False

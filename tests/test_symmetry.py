@@ -8,6 +8,7 @@ import pytest
 import torch
 from tensordict import TensorDict
 
+from oamt.tasks.perception import grid_points
 from oamt.tasks.symmetry import (
     FRONT_BACK,
     LEFT_RIGHT,
@@ -48,6 +49,7 @@ class FakeEnv:
     """The parts of an env that ours and Isaac Lab's symmetry functions read (hashable, as `_transform` needs)."""
 
     def __init__(self, joints: list[str], groups: dict[str, list[tuple[str, int]]]) -> None:
+        points = grid_points((1.6, 1.0), 0.1, "cpu")
         self.unwrapped = self
         self.scene = {
             "robot": SimpleNamespace(joint_names=joints)
@@ -58,6 +60,11 @@ class FakeEnv:
         self.observation_manager = SimpleNamespace(
             active_terms={g: [name for name, _ in terms] for g, terms in groups.items()},
             group_obs_term_dim={g: [(size,) for _, size in terms] for g, terms in groups.items()},
+            # the height map's points, for its grid flip
+            _group_obs_term_cfgs={
+                g: [SimpleNamespace(func=SimpleNamespace(points=points)) for _ in terms]
+                for g, terms in groups.items()
+            },
         )
 
 
@@ -69,17 +76,22 @@ def policy_terms(joints: int) -> list[tuple[str, int]]:
     return [*BASE_TERMS, ("joint_pos", joints), ("joint_vel", joints), ("actions", joints)]
 
 
-def test_anymal_matches_isaac_lab() -> None:
+def test_anymal_matches_isaac_lab_with_its_height_scan_as_the_perception_group() -> None:
     anymal = pytest.importorskip("isaaclab_tasks.core.velocity.mdp.symmetry.anymal")
     joints = ANYMAL_JOINTS.copy()
     random.Random(0).shuffle(joints)  # resolved by name, whatever the backend's order
-    env = fake_env(joints, {"policy": policy_terms(12)})
-    obs = TensorDict({"policy": torch.randn(5, 48)}, batch_size=[5])
-    actions = torch.randn(5, 12)
-    obs_aug, actions_aug = compute_symmetric_states(env, obs, actions)
-    expected_obs, expected_actions = anymal.compute_symmetric_states(env, obs, actions)
+    ours = fake_env(joints, {"policy": policy_terms(12), "perception": [("height_map", 187)]})
+    theirs = fake_env(joints, {"policy": [*policy_terms(12), ("height_scan", 187)]})
+    policy, scan, actions = torch.randn(5, 48), torch.randn(5, 187), torch.randn(5, 12)
+    obs = TensorDict({"policy": policy, "perception": scan}, batch_size=[5])
+    obs_aug, actions_aug = compute_symmetric_states(ours, obs, actions)
+    expected_obs, expected_actions = anymal.compute_symmetric_states(
+        theirs, TensorDict({"policy": torch.cat([policy, scan], dim=1)}, batch_size=[5]), actions
+    )
     assert obs_aug is not None and actions_aug is not None
-    assert torch.equal(obs_aug["policy"], expected_obs["policy"])
+    assert torch.equal(
+        torch.cat([obs_aug["policy"], obs_aug["perception"]], dim=1), expected_obs["policy"]
+    )
     assert torch.equal(actions_aug, expected_actions)
 
 
@@ -87,11 +99,14 @@ def test_anymal_matches_isaac_lab() -> None:
     ("joints", "kinds"), [(ANYMAL_JOINTS, (LEFT_RIGHT, FRONT_BACK)), (G1_JOINTS, (LEFT_RIGHT,))]
 )
 def test_each_mirror_undoes_itself(joints: list[str], kinds: tuple[str, ...]) -> None:
-    env = fake_env(joints, {"policy": policy_terms(len(joints))})
-    for kind in kinds:
-        perm, sign = map(torch.tensor, group_symmetry(env, "policy", kind, tuple(joints)))
-        x = torch.randn(4, 12 + 3 * len(joints))
-        assert torch.equal((x[:, perm] * sign)[:, perm] * sign, x)
+    env = fake_env(
+        joints, {"policy": policy_terms(len(joints)), "perception": [("height_map", 187)]}
+    )
+    for group, size in (("policy", 12 + 3 * len(joints)), ("perception", 187)):
+        for kind in kinds:
+            perm, sign = map(torch.tensor, group_symmetry(env, group, kind, tuple(joints)))
+            x = torch.randn(4, size)
+            assert torch.equal((x[:, perm] * sign)[:, perm] * sign, x)
 
 
 def test_g1_swaps_sides_and_negates_roll_and_yaw() -> None:

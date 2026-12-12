@@ -139,10 +139,10 @@ def test_an_export_runs_on_the_groups_its_inputs_name(tmp_path: Path) -> None:
     assert torch.equal(policy(obs), torch.full((2, 3), -3.0))
 
 
-def test_strip_and_course_keep_the_rma_history() -> None:
+def test_strip_and_course_keep_the_rma_history_and_the_height_map() -> None:
     for cfg in (StripEnvCfg(), CourseEnvCfg(), G1StripEnvCfg(), G1CourseEnvCfg()):
         groups = {n for n, g in vars(cfg.observations).items() if g is not None}
-        assert groups == {"policy", "history"}
+        assert groups == {"policy", "history", "perception"}
         history = cfg.observations.history  # ty: ignore[missing-attribute]  # added by `Walk`
         assert history.history_length == HISTORY_LENGTH and history.velocity_commands is None
 
