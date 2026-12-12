@@ -144,6 +144,10 @@ def compute_symmetric_states(
     return obs_aug, actions_aug
 
 
+# TODO: try symmetry as the default for the blind PPO, RMA and RWM runners too: on the blind ANYmal it removed the
+# sideways drift and raised forward tracking (#51). RMA's and RWM's own groups (`env_factors`, `height_scan`,
+# `history`, the world model's) need mirrors in `MIRRORED_GROUPS` first, or the critic sees them unmirrored next to
+# mirrored actions.
 def with_symmetry(algorithm: RslRlPpoAlgorithmCfg) -> RslRlPpoAlgorithmCfg:
     """A copy of `algorithm` that also trains on the mirrored copies (data augmentation, no mirror loss)."""
     algorithm = copy.deepcopy(algorithm)
