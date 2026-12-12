@@ -60,11 +60,13 @@ for _module, _prefix, _robot, _variant, _runner in [
     (_BENCH, "Bench", "AnymalD", "Compliant-Soft", "CompliantPPORunner"),
     (_BENCH, "Bench", "AnymalD", "Rough", "RoughPPORunner"),
     (_BENCH, "Bench", "AnymalD", "Mixed", "MixedPPORunner"),
+    (_BENCH, "Bench", "AnymalD", "Mixed-Sym", "MixedSymPPORunner"),
     (_RMA, "Bench", "AnymalD", "Compliant-Rma", "CompliantRmaPPORunner"),
     (_RMA, "Bench", "AnymalD", "Compliant-Rma-Adapt", "CompliantRmaAdaptRunner"),
     (_RMA, "Bench", "AnymalD", "Mixed-Rma", "MixedRmaPPORunner"),
     (_RMA, "Bench", "AnymalD", "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
     (_G1_BENCH, "G1Bench", "G1", "Mixed", "MixedPPORunner"),
+    (_G1_BENCH, "G1Bench", "G1", "Mixed-Sym", "MixedSymPPORunner"),
     (_G1_BENCH, "G1Bench", "G1", "Mixed-Rma", "MixedRmaPPORunner"),
     (_G1_BENCH, "G1Bench", "G1", "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
 ]:

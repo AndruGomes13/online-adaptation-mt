@@ -24,6 +24,7 @@ from oamt.tasks.bench import (
     blind_on_physx,
     use_mixed_ground,
 )
+from oamt.tasks.symmetry import with_symmetry
 from oamt.terrain.tiles import TileTerrainImporterCfg
 
 
@@ -94,6 +95,9 @@ class BenchMixedEnvCfg(BenchRoughEnvCfg):
         use_mixed_ground(self)
 
 
+BenchMixedSymEnvCfg = BenchMixedEnvCfg  # the runner adds the symmetry
+
+
 @configclass
 class BenchPPORunnerCfg(AnymalDRoughPPORunnerCfg):
     max_iterations = 1500
@@ -119,3 +123,9 @@ class BenchMixedPPORunnerCfg(BenchPPORunnerCfg):
     # TODO: give the critic RMA phase 1's privileged groups (`env_factors`, `height_scan`; the env must build them, as
     # RMA's Mixed env does), so that PPO vs RMA compares the actors and not the critics.
     experiment_name = "anymal_d_bench_mixed"
+
+
+@configclass
+class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_sym"
+    algorithm = with_symmetry(BenchMixedPPORunnerCfg().algorithm)
