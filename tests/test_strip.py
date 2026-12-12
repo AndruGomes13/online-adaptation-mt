@@ -1,8 +1,9 @@
-"""The strip: its geometry, sand lattice mask, divergence check, crossing tracker and grounds."""
+"""The strip: its geometry, sand lattice mask, divergence check, crossing tracker, grounds and velocity command."""
 
 import math
 import runpy
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast, get_args
 
 import numpy as np
@@ -323,3 +324,66 @@ def test_a_material_task_is_its_material_suite_condition(ground: str) -> None:
     )
     named, _ = resolve_task_config(task, None, overrides=[])
     assert to_dict(named) == to_dict(suite)
+
+
+def _strip_command(pos: torch.Tensor, yaw: torch.Tensor, origin: torch.Tensor, **gains: float):  # noqa: ANN202
+    """The strip's velocity command alone, on a robot at `pos` heading `yaw`: no env or simulator."""
+    from isaaclab.envs.mdp.commands import UniformVelocityCommandCfg  # noqa: PLC0415
+
+    from oamt.strip.env import StripVelocityCommand, StripVelocityCommandCfg  # noqa: PLC0415
+
+    command = object.__new__(StripVelocityCommand)
+    command.cfg = StripVelocityCommandCfg(
+        heading_command=True,
+        ranges=UniformVelocityCommandCfg.Ranges(
+            lin_vel_x=(0.0, 1.0), lin_vel_y=(0.0, 0.0), ang_vel_z=(-1.0, 1.0), heading=(0.0, 0.0)
+        ),
+        **gains,
+    )
+    # stand-ins for the env and the robot with what the command reads
+    scene = SimpleNamespace(env_origins=origin)
+    command._env = SimpleNamespace(step_dt=0.02, scene=scene)  # ty: ignore[invalid-assignment]
+    data = SimpleNamespace(
+        root_pos_w=SimpleNamespace(torch=pos), heading_w=SimpleNamespace(torch=yaw)
+    )
+    command.robot = SimpleNamespace(data=data)  # ty: ignore[invalid-assignment]
+    n = len(pos)
+    command.vel_command_b, command.heading_target = torch.zeros(n, 3), torch.zeros(n)
+    command.heading_integral = torch.zeros(n)
+    return command
+
+
+def test_pure_pursuit_with_the_integral_steers_a_turning_policy_back_to_the_centreline() -> None:
+    bias = -0.1  # [rad/s] the policy's own turn, on top of the commanded yaw rate
+    origin = torch.tensor([[3.0, -7.0, 0.0]])  # an env origin off the world's axes
+    for y0 in (0.3, -0.3):
+        # a unicycle at 1 m/s, 30 s
+        pos, yaw = origin + torch.tensor([[0.0, y0, 0.0]]), torch.zeros(1)
+        command = _strip_command(
+            pos,
+            yaw,
+            origin,
+            lookahead=1.0,
+            heading_control_stiffness=1.0,
+            heading_integral_gain=0.5,
+        )
+        dt = command._env.step_dt  # noqa: SLF001
+        for _ in range(int(30.0 / dt)):
+            command._update_command()  # noqa: SLF001  # as the command manager does each env step
+            yaw += (command.vel_command_b[:, 2] + bias) * dt
+            pos[:, 0] += torch.cos(yaw) * dt
+            pos[:, 1] += torch.sin(yaw) * dt
+        assert yaw.item() == pytest.approx(0.0, abs=1e-3)
+        assert (pos - origin)[0, 1].item() == pytest.approx(0.0, abs=1e-3)
+        # the integral holds the policy's turn
+        assert command.heading_integral.item() * 0.5 == pytest.approx(-bias, abs=1e-3)
+
+
+def test_the_heading_integral_stops_at_the_yaw_rate_limit() -> None:
+    origin = torch.zeros(1, 3)
+    # a robot that does not turn, 1 rad off its heading target, for 10 s
+    command = _strip_command(origin.clone(), torch.ones(1), origin, heading_integral_gain=0.5)
+    for _ in range(500):
+        command._update_command()  # noqa: SLF001
+    assert command.heading_integral.item() * 0.5 == pytest.approx(-1.0)
+    assert command.vel_command_b[0, 2].item() == pytest.approx(-1.0)

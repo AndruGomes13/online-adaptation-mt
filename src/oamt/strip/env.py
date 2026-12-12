@@ -20,6 +20,7 @@ from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass
+from isaaclab.utils.math import wrap_to_pi
 from isaaclab_tasks.core.velocity.velocity_env_cfg import (
     EventsCfg,
     RoughPhysicsCfg,
@@ -49,7 +50,13 @@ STRIP_ENV = "oamt.strip.crossing_env:StripEnv"
 
 
 class StripVelocityCommand(UniformVelocityCommand):
-    """Constant forward speed per env, heading held at 0 (+x)."""
+    """Constant forward speed per env, heading held at 0 (+x), or steered back to the centreline (y = 0).
+
+    `heading_integral_gain` adds an integral term to Isaac Lab's proportional heading loop, which alone leaves a
+    turning policy at a steady heading error. `lookahead` aims at the centreline that far ahead (pure pursuit),
+    which also takes back a sideways offset. Both 0 (default) is Isaac Lab's command. With both on, ki <= kp^2
+    (kp: `heading_control_stiffness`) is stable at any speed.
+    """
 
     cfg: StripVelocityCommandCfg
 
@@ -59,6 +66,7 @@ class StripVelocityCommand(UniformVelocityCommand):
         self.speeds = torch.tensor(
             [speeds[i % len(speeds)] for i in range(n)], dtype=torch.float, device=env.device
         )
+        self.heading_integral = torch.zeros(n, device=env.device)
         super().__init__(cfg, env)
 
     def set_speeds(self, speeds: Sequence[float]) -> None:
@@ -69,14 +77,40 @@ class StripVelocityCommand(UniformVelocityCommand):
         self.vel_command_b[env_ids, 0] = self.speeds[env_ids]
         self.vel_command_b[env_ids, 1:] = 0.0
         self.heading_target[env_ids] = 0.0
+        self.heading_integral[env_ids] = 0.0
         self.is_heading_env[env_ids] = True
         self.is_standing_env[env_ids] = False
+
+    def _update_command(self) -> None:
+        cfg = self.cfg
+        if cfg.lookahead > 0.0:
+            # env frames are only shifted, so the world heading is the env frame's
+            y = self.robot.data.root_pos_w.torch[:, 1] - self._env.scene.env_origins[:, 1]
+            self.heading_target[:] = torch.atan(-y / cfg.lookahead)
+        if cfg.heading_integral_gain <= 0.0:
+            super()._update_command()
+            return
+        # every strip env is a heading env and none stands (`_resample_command`)
+        error = wrap_to_pi(self.heading_target - self.robot.data.heading_w.torch)
+        low, high = cfg.ranges.ang_vel_z
+        # held where the integral term alone would reach the yaw-rate limit (no windup)
+        limit = max(abs(low), abs(high)) / cfg.heading_integral_gain
+        self.heading_integral.add_(error * self._env.step_dt).clamp_(-limit, limit)
+        rate = (
+            cfg.heading_control_stiffness * error
+            + cfg.heading_integral_gain * self.heading_integral
+        )
+        self.vel_command_b[:, 2] = rate.clamp(low, high)
 
 
 @configclass
 class StripVelocityCommandCfg(UniformVelocityCommandCfg):
     class_type: type = StripVelocityCommand
     speeds: list[float] = [0.5]  # [m/s] commanded per env, cycled over the envs
+    # [m] steer at the centreline this far ahead; 0 holds the heading at 0
+    lookahead: float = 0.0
+    # [1/s^2] on the heading error, next to `heading_control_stiffness`; 0: proportional only, as Isaac Lab
+    heading_integral_gain: float = 0.0
 
 
 @configclass
@@ -158,13 +192,19 @@ class Walk(_VelocityEnvCfg):
         scene.robot.spawn.make_uninstanceable = True
 
         command = self.commands.base_velocity
+        # NOTE: the strips and the course steer back to the centreline (pure pursuit + integral), so a policy's own
+        # turning or sideways drift doesn't decide the crossing; `veered` then means failing to follow the path.
+        # The drift still shows in `steady_lateral_speed_mps` and `steady_yaw_rate_radps`. For Isaac Lab's
+        # open-loop heading command: lookahead=0, heading_integral_gain=0, heading_control_stiffness=0.5.
         self.commands.base_velocity = StripVelocityCommandCfg(
             asset_name=command.asset_name,
             resampling_time_range=(1.0e6, 1.0e6),
             rel_standing_envs=0.0,
             rel_heading_envs=1.0,
             heading_command=True,
-            heading_control_stiffness=command.heading_control_stiffness,
+            heading_control_stiffness=1.0,
+            lookahead=1.0,
+            heading_integral_gain=0.5,
             ranges=command.ranges,
         )
         # only the policy observation and RMA's history of it are needed; the other groups read the contact sensor
