@@ -246,6 +246,22 @@ def test_play_mode_works_on_the_strip_and_course() -> None:
         assert not cfg.observations.policy.enable_corruption
 
 
+def test_newton_holds_the_full_friction_in_every_direction() -> None:
+    from oamt.course.env import CourseEnvCfg, G1CourseEnvCfg  # noqa: PLC0415
+    from oamt.strip.env import G1StripEnvCfg, StripEnvCfg  # noqa: PLC0415
+    from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg  # noqa: PLC0415
+
+    for cfg in (
+        StripEnvCfg(),
+        CourseEnvCfg(),
+        G1StripEnvCfg(),
+        G1CourseEnvCfg(),
+        BenchMixedEnvCfg(),
+    ):
+        newton = cfg.sim.physics.newton_mjwarp  # ty: ignore[missing-attribute]  # the preset
+        assert newton.solver_cfg.cone == "elliptic"
+
+
 def test_the_g1_walks_on_its_soles_with_only_the_walk_terminations() -> None:
     from oamt.course.env import G1CourseEnvCfg  # noqa: PLC0415
     from oamt.strip.env import G1StripEnvCfg  # noqa: PLC0415

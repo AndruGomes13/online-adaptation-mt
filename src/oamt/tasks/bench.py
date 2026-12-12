@@ -39,6 +39,10 @@ def blind_on_physx(cfg: LocomotionVelocityRoughEnvCfg) -> None:
     assert isinstance(physics, RoughPhysicsCfg)
     # the rough preset picks Newton; the project trains on PhysX (the preset field is typed loosely)
     physics.default = physics.ovphysx
+    # Newton (the strip and course evals, a physics=newton_mjwarp run): MuJoCo's pyramidal cone, the preset's, holds a
+    # contact only up to |f_x| + |f_y| <= mu f_n and creeps below it, so a foot pushing diagonally gets about mu / sqrt(2)
+    # (0.2 on 0.3 ice); the elliptic cone holds the full mu in every direction, as PhysX does
+    physics.newton_mjwarp.solver_cfg.cone = "elliptic"
     cfg.scene.height_scanner = None
     cfg.observations.policy.height_scan = None
 
