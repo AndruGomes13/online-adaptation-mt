@@ -1,4 +1,4 @@
-"""Isaac Lab's rough terrain generator plus flat compliant tiles in some of its curriculum columns."""
+"""Isaac Lab's rough terrain generator plus flat compliant tiles and sand pits in some of its curriculum columns."""
 
 from __future__ import annotations
 
@@ -15,10 +15,12 @@ from isaaclab.terrains import (
 from isaaclab.terrains.trimesh.utils import make_plane
 from isaaclab.utils import configclass
 
-from oamt.terrain.layout import contact_levels, tile_value
-from oamt.terrain.tiles import spawn_tile, tile_prim_name
+from oamt.sand.rft_kernels import SandTiles
+from oamt.terrain.layout import contact_levels, grid_min, tile_value
+from oamt.terrain.tiles import spawn_sand_pit, spawn_tile, tile_prim_name
 
 COMPLIANT_TILE = "compliant_flat"
+SAND_TILE = "sand_pit"
 BOX_THICKNESS = 0.5
 
 
@@ -45,15 +47,17 @@ def column_sub_terrains(gen: TerrainGeneratorCfg) -> list[str]:
 
 
 class MixedTerrainImporter(TerrainImporter):
-    """Compliant boxes on the `COMPLIANT_TILE` tiles of the generator terrain.
+    """Compliant boxes on the `COMPLIANT_TILE` tiles of the generator terrain, sand pits on its `SAND_TILE` tiles.
 
-    The parent builds every sub-terrain; the stiffness levels are spread over those tiles as evenly as their
-    count allows (60 tiles over 8 levels with the rough preset), shuffled.
+    The parent builds every sub-terrain; the stiffness levels are spread over the compliant tiles as evenly as their
+    count allows (60 tiles over 8 levels with the rough preset), shuffled. The sand pits deepen linearly down the
+    rows; `oamt.sand.rft_action` reads their sand from `sand_tiles`.
     """
 
     cfg: MixedTerrainImporterCfg
     compliant_tiles: list[tuple[int, int, float]]  # (row, column, stiffness)
     tile_stiffness: torch.Tensor  # (num_rows, num_cols) [N/m], 0 on the other tiles
+    sand_tiles: SandTiles | None  # None without a sand column
 
     def __init__(self, cfg: MixedTerrainImporterCfg) -> None:
         gen = cfg.terrain_generator
@@ -89,6 +93,36 @@ class MixedTerrainImporter(TerrainImporter):
                 damping[level],
             )
             self.terrain_prim_paths.append(prim_path)
+        self.sand_tiles = self._spawn_sand_pits(origins)
+
+    def _spawn_sand_pits(self, origins: np.ndarray) -> SandTiles | None:
+        cfg, gen = self.cfg, self.cfg.terrain_generator
+        assert gen is not None
+        columns = [j for j, name in enumerate(column_sub_terrains(gen)) if name == SAND_TILE]
+        if not columns:
+            return None
+        lo, hi = cfg.sand_depth_range
+        if not 0.0 < lo <= hi or not 0.0 < 2.0 * cfg.sand_rim < min(gen.size):
+            raise ValueError(f"Bad sand pits: depth {cfg.sand_depth_range}, rim {cfg.sand_rim}.")
+        depths = np.linspace(lo, hi, gen.num_rows)
+        for j in columns:
+            for i in range(gen.num_rows):
+                prim_path = f"{cfg.prim_path}/sand_{i}_{j}"
+                center = (float(origins[i, j, 0]), float(origins[i, j, 1]))
+                spawn_sand_pit(
+                    prim_path,
+                    cfg.physics_material,
+                    center,
+                    gen.size,
+                    float(depths[i]),
+                    cfg.sand_rim,
+                    BOX_THICKNESS,
+                )
+                self.terrain_prim_paths.append(prim_path)
+        depth = torch.zeros(gen.num_rows, gen.num_cols)
+        depth[:, columns] = torch.tensor(depths, dtype=torch.float).unsqueeze(1)
+        x_min, y_min = grid_min(gen.num_rows, gen.num_cols, gen.size)
+        return SandTiles(depth.to(self.device), x_min, y_min, gen.size, cfg.sand_rim)
 
     def stiffness_at(self, positions_w: torch.Tensor) -> torch.Tensor:
         """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...).
@@ -108,3 +142,6 @@ class MixedTerrainImporterCfg(TerrainImporterCfg):
     stiffness: list[float] = [0.0]  # [N/m], 0 = rigid
     damping: list[float] = [0.0]
     layout_seed: int = 0
+    # [m] sand in the pits of the `SAND_TILE` columns, easiest row to hardest
+    sand_depth_range: tuple[float, float] = (0.05, 0.3)
+    sand_rim: float = 0.1  # [m] of rigid ground inside each pit tile's edges

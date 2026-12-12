@@ -1,4 +1,4 @@
-"""The benchmark grounds every method trains on: flat, compliant tiles, rough, and rough with compliant columns.
+"""The benchmark grounds: flat, compliant tiles, rough, rough with compliant columns, and that plus sand pits.
 
 Upstream: robotic_world_model `config/anymal_d_bench/` (newton-eval, #25).
 """
@@ -13,7 +13,14 @@ from isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg import (
 from isaaclab_tasks.core.velocity.config.anymal_d.rough_env_cfg import AnymalDRoughEnvCfg
 
 from oamt.grounds.soil import Foot
-from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
+from oamt.sand.rft_action import RFTBodyCfg, SphereColliderCfg
+from oamt.tasks.anymal_d.common import (
+    FOOT,
+    FOOT_NAMES,
+    ObservationsCfgRwm,
+    RewardsCfgTrain,
+    pin_joint_order,
+)
 from oamt.tasks.bench import (
     DR_DAMPING,
     DR_STIFFNESS,
@@ -23,6 +30,7 @@ from oamt.tasks.bench import (
     EventsCfgTiles,
     blind_on_physx,
     use_mixed_ground,
+    use_mixed_sand_ground,
 )
 from oamt.terrain.tiles import TileTerrainImporterCfg
 
@@ -94,6 +102,21 @@ class BenchMixedEnvCfg(BenchRoughEnvCfg):
         use_mixed_ground(self)
 
 
+# the sand acts on the spherical feet
+SAND_BODIES = [
+    RFTBodyCfg(body_names=list(FOOT_NAMES), collider=SphereColliderCfg(radius=FOOT.radius))
+]
+
+
+@configclass
+class BenchMixedSandEnvCfg(BenchRoughEnvCfg):
+    events: EventsCfgTiles = EventsCfgTiles()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        use_mixed_sand_ground(self, SAND_BODIES, "base")
+
+
 @configclass
 class BenchPPORunnerCfg(AnymalDRoughPPORunnerCfg):
     max_iterations = 1500
@@ -119,3 +142,8 @@ class BenchMixedPPORunnerCfg(BenchPPORunnerCfg):
     # TODO: give the critic RMA phase 1's privileged groups (`env_factors`, `height_scan`; the env must build them, as
     # RMA's Mixed env does), so that PPO vs RMA compares the actors and not the critics.
     experiment_name = "anymal_d_bench_mixed"
+
+
+@configclass
+class BenchMixedSandPPORunnerCfg(BenchPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_sand"

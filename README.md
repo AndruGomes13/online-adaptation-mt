@@ -57,6 +57,11 @@ uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-AnymalD --num_envs 4096 --ch
 uv run oamt-train --task Oamt-Bench-Mixed-G1 --num_envs 4096
 uv run oamt-train --task Oamt-Bench-Mixed-Rma-G1 --num_envs 4096
 uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-G1 --num_envs 4096 --checkpoint <phase1>/model_4999.pt
+# Mixed-Sand: Mixed with 5 of its 20 columns as 3D-RFT sand pits (5-30 cm deep down the curriculum); PPO and RMA
+uv run oamt-train --task Oamt-Bench-Mixed-Sand-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-Sand-Rma-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-Sand-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Mixed-Sand-G1 --num_envs 4096  # also -Rma-G1, -Rma-Adapt-G1
 # G1 evals: every -AnymalD tiles, strip and course task also exists as -G1 (the soil carves under its flat soles)
 uv run experiments/mixed_benchmark.py ppo=<ppo>/model_4999.pt rma=<rma phase 2>/model_999.pt --robot G1
 # Evaluate RMA through a TorchScript export: phase 2 reads only policy and history, so it also runs on the strips and course

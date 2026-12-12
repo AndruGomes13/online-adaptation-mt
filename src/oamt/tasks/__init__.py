@@ -67,6 +67,13 @@ for _module, _prefix, _robot, _variant, _runner in [
     (_G1_BENCH, "G1Bench", "G1", "Mixed", "MixedPPORunner"),
     (_G1_BENCH, "G1Bench", "G1", "Mixed-Rma", "MixedRmaPPORunner"),
     (_G1_BENCH, "G1Bench", "G1", "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
+    # Mixed plus sand pits (3D-RFT sand on PhysX)
+    (_BENCH, "Bench", "AnymalD", "Mixed-Sand", "MixedSandPPORunner"),
+    (_RMA, "Bench", "AnymalD", "Mixed-Sand-Rma", "MixedSandRmaPPORunner"),
+    (_RMA, "Bench", "AnymalD", "Mixed-Sand-Rma-Adapt", "MixedSandRmaAdaptRunner"),
+    (_G1_BENCH, "G1Bench", "G1", "Mixed-Sand", "MixedSandPPORunner"),
+    (_G1_BENCH, "G1Bench", "G1", "Mixed-Sand-Rma", "MixedSandRmaPPORunner"),
+    (_G1_BENCH, "G1Bench", "G1", "Mixed-Sand-Rma-Adapt", "MixedSandRmaAdaptRunner"),
 ]:
     gym.register(
         id=f"Oamt-Bench-{_variant}-{_robot}",

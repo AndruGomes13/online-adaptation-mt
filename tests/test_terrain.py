@@ -7,6 +7,7 @@ from isaaclab.terrains import TerrainGenerator, TerrainGeneratorCfg
 from isaaclab.terrains.config.rough import ROUGH_TERRAINS_CFG
 from isaaclab.utils import replace
 
+from oamt.sand import rft_kernels
 from oamt.terrain import layout
 from oamt.terrain.mixed import COMPLIANT_TILE, SunkenFlatTerrainCfg, column_sub_terrains
 
@@ -77,3 +78,15 @@ def test_generator_tiles_round_trip_through_tile_index() -> None:
     rows, cols = layout.tile_index(origins, n_rows, n_cols, size)
     assert rows.tolist() == [[i] * n_cols for i in range(n_rows)]
     assert cols.tolist() == [list(range(n_cols))] * n_rows
+
+
+def test_sand_lookup_finds_the_generator_tiles() -> None:
+    """The sand kernels' tile grid is the generator's: rows along x, columns along y."""
+    gen = TerrainGenerator(replace(ROUGH_TERRAINS_CFG, seed=0, curriculum=True), device="cpu")
+    n_rows, n_cols, size = gen.cfg.num_rows, gen.cfg.num_cols, gen.cfg.size
+    depth = 0.01 * (1.0 + torch.arange(n_rows * n_cols, dtype=torch.float)).reshape(n_rows, n_cols)
+    x_min, y_min = layout.grid_min(n_rows, n_cols, size)
+    tiles = rft_kernels.SandTiles(depth, x_min, y_min, size, rim=0.1)
+    origins = torch.as_tensor(gen.terrain_origins, dtype=torch.float).reshape(1, -1, 3)
+    _, found = rft_kernels.query(tiles.geometry(), origins)
+    torch.testing.assert_close(found.reshape(n_rows, n_cols), depth)

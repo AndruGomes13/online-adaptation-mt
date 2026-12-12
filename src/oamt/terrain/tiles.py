@@ -85,6 +85,53 @@ def spawn_tile(
     spawn_cuboid(prim_path, cfg, translation=(center_xy[0], center_xy[1], -0.5 * thickness))
 
 
+_COLOR_SAND = (0.80, 0.70, 0.48)
+_COLOR_RIM = (0.45, 0.45, 0.45)
+SAND_SURFACE_THICKNESS = 0.02  # [m] of the collision-free sand surface box
+
+
+def spawn_sand_pit(
+    prim_path: str,
+    material: RigidBodyMaterialBaseCfg,
+    center_xy: tuple[float, float],
+    size_xy: tuple[float, float],
+    depth: float,
+    rim: float,
+    thickness: float,
+) -> None:
+    """A rigid pit filling a tile, for the virtual sand of `oamt.sand.rft_action`.
+
+    The floor's top at -depth; four walls `rim` wide along the tile's edges, up to z = 0; and inside them the sand's
+    surface at z = 0, a thin box without collision that the height scans and the renderer see but physics does not.
+    """
+    from isaaclab.sim.spawners.shapes import spawn_cuboid  # noqa: PLC0415  # loads pxr, which must wait for Kit on Isaac Sim
+
+    (cx, cy), (sx, sy) = center_xy, size_xy
+    physics = tile_material(material, 0.0, 0.0)
+    collision = sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True)
+    inner = (sx - 2 * rim, sy - 2 * rim)
+    # name, centre offset, size, top z, collides
+    for name, (dx, dy), size, z_top, collide in (
+        ("floor", (0.0, 0.0), (sx, sy, thickness), -depth, True),
+        ("rim_x0", (-(sx - rim) / 2, 0.0), (rim, sy, depth), 0.0, True),
+        ("rim_x1", ((sx - rim) / 2, 0.0), (rim, sy, depth), 0.0, True),
+        ("rim_y0", (0.0, -(sy - rim) / 2), (inner[0], rim, depth), 0.0, True),
+        ("rim_y1", (0.0, (sy - rim) / 2), (inner[0], rim, depth), 0.0, True),
+        ("surface", (0.0, 0.0), (*inner, SAND_SURFACE_THICKNESS), 0.0, False),
+    ):
+        cfg = sim_utils.CuboidCfg(
+            size=size,
+            collision_props=collision if collide else None,
+            physics_material=physics if collide else None,
+            visual_material=sim_utils.PreviewSurfaceCfg(
+                diffuse_color=_COLOR_RIM if collide else _COLOR_SAND
+            ),
+        )
+        spawn_cuboid(
+            f"{prim_path}/{name}", cfg, translation=(cx + dx, cy + dy, z_top - size[2] / 2)
+        )
+
+
 class TileTerrainImporter(TerrainImporter):
     cfg: TileTerrainImporterCfg
     tile_level: torch.Tensor  # (num_rows, num_cols) index into cfg.stiffness
