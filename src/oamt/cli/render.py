@@ -1,7 +1,7 @@
 """Render a policy in a task as a path-traced mp4 (Newton OVRTX), the camera following one robot.
 
-The renderer draws only the scene's USD, so each frame adds the soil height fields' current surface as a mesh, each
-water pool gets a translucent box, and gravel stones get their own material.
+The renderer draws only the scene's USD, so each frame adds the soil height fields' current surface and the sand pits'
+surfaces as meshes, each water pool gets a translucent box, and gravel stones get their own material.
 """
 
 from dataclasses import replace
@@ -32,6 +32,7 @@ from oamt.grounds.soil import SoilField  # noqa: E402
 from oamt.grounds.water import WaterCfg  # noqa: E402
 from oamt.strip.env import Strip  # noqa: E402
 from oamt.strip.scene import GROUNDS  # noqa: E402
+from oamt.terrain.tiles import SAND_COLOR  # noqa: E402
 
 if TYPE_CHECKING:
     from isaaclab_visualizers.newton import NewtonRTXVisualizer
@@ -109,6 +110,27 @@ def _log_soils(
             )
 
 
+def _log_sand(visualizer: "NewtonRTXVisualizer", env: ManagerBasedRLEnv) -> None:
+    """Stage each sand pit's surface inside its rim, whose USD colour the renderer drops, for the next frame."""
+    tiles = getattr(env.scene.terrain, "sand_tiles", None)
+    if tiles is None:
+        return
+    (sx, sy), rim = tiles.tile_size, tiles.rim
+    flat = torch.full((2, 2), 0.002, device=tiles.depth.device)  # just above the USD surface
+    for i, j in torch.nonzero(tiles.depth).tolist():
+        x0, y0 = tiles.x_min + i * sx + rim, tiles.y_min + j * sy + rim
+        points, normals, triangles = grid_mesh(flat, x0, y0, sx - 2 * rim, sy - 2 * rim)
+        visualizer.log_mesh(
+            f"sand_{i}_{j}",
+            wp.from_torch(points, dtype=wp.vec3),
+            wp.from_torch(triangles.flatten()),
+            normals=wp.from_torch(normals, dtype=wp.vec3),
+            color=SAND_COLOR,
+            roughness=1.0,
+            backface_culling=False,
+        )
+
+
 @app.default
 def main(
     task: str,
@@ -175,6 +197,7 @@ def main(
                         tuple((pos + offset).tolist()), tuple((pos + look).tolist())
                     )
                     _log_soils(visualizer, fields, base)
+                    _log_sand(visualizer, base)
                     frame = visualizer.render_rgb_array()
                     assert frame is not None
                     writer.append_data(frame)

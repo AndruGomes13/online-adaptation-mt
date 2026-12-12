@@ -85,7 +85,7 @@ def spawn_tile(
     spawn_cuboid(prim_path, cfg, translation=(center_xy[0], center_xy[1], -0.5 * thickness))
 
 
-_COLOR_SAND = (0.80, 0.70, 0.48)
+SAND_COLOR = (0.80, 0.70, 0.48)
 _COLOR_RIM = (0.45, 0.45, 0.45)
 SAND_SURFACE_THICKNESS = 0.02  # [m] of the collision-free sand surface box
 
@@ -124,7 +124,7 @@ def spawn_sand_pit(
             collision_props=collision if collide else None,
             physics_material=physics if collide else None,
             visual_material=sim_utils.PreviewSurfaceCfg(
-                diffuse_color=_COLOR_RIM if collide else _COLOR_SAND
+                diffuse_color=_COLOR_RIM if collide else SAND_COLOR
             ),
         )
         spawn_cuboid(
