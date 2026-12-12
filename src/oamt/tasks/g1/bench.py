@@ -22,6 +22,7 @@ from oamt.tasks.rma import (
     add_history,
     height_scan_term,
 )
+from oamt.tasks.symmetry import with_symmetry
 
 FOOT_NAMES = ["left_ankle_roll_link", "right_ankle_roll_link"]
 BASE = "torso_link"
@@ -47,6 +48,11 @@ class G1BenchMixedEnvCfg(G1BenchEnvCfg):
     def __post_init__(self) -> None:
         super().__post_init__()
         use_mixed_ground(self)
+
+
+@configclass
+class G1BenchMixedSymEnvCfg(G1BenchMixedEnvCfg):
+    """The blind Mixed task; its runner adds the symmetry augmentation."""
 
 
 @configclass
@@ -86,6 +92,14 @@ class G1BenchMixedRmaAdaptEnvCfg(G1BenchMixedRmaEnvCfg):
 @configclass
 class G1BenchMixedPPORunnerCfg(G1RoughPPORunnerCfg):
     experiment_name = "g1_bench_mixed"
+
+
+@configclass
+class G1BenchMixedSymPPORunnerCfg(G1BenchMixedPPORunnerCfg):
+    """Blind Mixed PPO with a left-right mirrored copy of each sample."""
+
+    experiment_name = "g1_bench_mixed_sym"
+    algorithm = with_symmetry(G1BenchMixedPPORunnerCfg().algorithm)
 
 
 @configclass
