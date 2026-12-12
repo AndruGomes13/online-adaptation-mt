@@ -40,6 +40,8 @@ The other mounted disks on some of these (`/home/shared_data/ssd` on Telesto, `/
 
 - Before starting a job, run `nvidia-smi` and use only GPUs that are idle. Pin your GPU with `CUDA_VISIBLE_DEVICES`.
 - You may use every idle GPU, but don't take one that someone else is using.
+- Exception: if no idle GPU is free anywhere and someone's job uses only a small part of a GPU, you may share it, as long as your job fits in the remaining memory.
+- If someone starts a job on a GPU you are already using, leave it running: never kill another person's process.
 
 #### Vulcan (Slurm cluster: be conservative)
 
