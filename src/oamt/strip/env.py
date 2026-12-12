@@ -192,13 +192,19 @@ class Walk(_VelocityEnvCfg):
         scene.robot.spawn.make_uninstanceable = True
 
         command = self.commands.base_velocity
+        # NOTE: the strips and the course steer back to the centreline (pure pursuit + integral), so a policy's own
+        # turning or sideways drift doesn't decide the crossing; `veered` then means failing to follow the path.
+        # The drift still shows in `steady_lateral_speed_mps` and `steady_yaw_rate_radps`. For Isaac Lab's
+        # open-loop heading command: lookahead=0, heading_integral_gain=0, heading_control_stiffness=0.5.
         self.commands.base_velocity = StripVelocityCommandCfg(
             asset_name=command.asset_name,
             resampling_time_range=(1.0e6, 1.0e6),
             rel_standing_envs=0.0,
             rel_heading_envs=1.0,
             heading_command=True,
-            heading_control_stiffness=command.heading_control_stiffness,
+            heading_control_stiffness=1.0,
+            lookahead=1.0,
+            heading_integral_gain=0.5,
             ranges=command.ranges,
         )
         # only the policy observation and RMA's history of it are needed; the other groups read the contact sensor
