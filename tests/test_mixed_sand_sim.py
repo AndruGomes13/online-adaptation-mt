@@ -104,18 +104,13 @@ def test_sand_pits_carry_the_robots(task: str, num_feet: int, sole: float) -> No
         )
         assert not ended[in_sand].any(), "a robot in the sand was terminated"
 
-        # the contact rewards count the feet carried by the sand as in contact, with timers kept across steps
-        # (one `SandContacts` per reward term's selection of the sensor's bodies, made once)
-        assert 1 <= len(term.contacts) <= 2, list(term.contacts)
-        for contacts in term.contacts.values():
-            assert isinstance(contacts, SandContacts) and len(contacts.sensor_ids) == num_feet
-            sensed = contacts.sensor.data.net_forces_w.torch[:, contacts.sensor_ids].norm(dim=-1)
-            stance = contacts.in_contact()
-            assert (stance[in_sand].sum(dim=1) >= num_feet - 1).all()
-            assert (sensed[in_sand] < 1.0).all(), "a foot in the sand touches the pit"
-            assert (contacts.contact_time[in_sand].amax(dim=1) > MEASURE_S).all(), (
-                contacts.contact_time
-            )
+        # the air-time reward counts the feet carried by the sand as in contact, with its timers kept across steps
+        contacts = env.reward_manager.get_term_cfg("feet_air_time").func
+        assert isinstance(contacts, SandContacts) and len(contacts.sensor_ids) == num_feet
+        sensed = contacts.sensor.data.net_forces_w.torch[:, contacts.sensor_ids].norm(dim=-1)
+        assert (sensed[in_sand] < 1.0).all(), "a foot in the sand touches the pit"
+        assert (contacts.in_contact()[in_sand].sum(dim=1) >= num_feet - 1).all()
+        assert (contacts.contact_time[in_sand].amax(dim=1) > MEASURE_S).all(), contacts.contact_time
 
         obs = env.observation_manager.compute()
         factors = cast(torch.Tensor, obs["env_factors"])

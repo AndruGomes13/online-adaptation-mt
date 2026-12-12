@@ -63,11 +63,11 @@ def test_stress_matches_torch_reference(plastic: bool) -> None:
 
 
 def _tiles(depth: list[list[float]], rim: float, tile: float = 8.0) -> SandGeometry:
-    """Tiles of `tile` m centred on the origin, the sand's surface at z = 0."""
+    """Tiles of `tile` m centred on the origin."""
     grid = torch.tensor(depth)
     rows, cols = grid.shape
     x_min, y_min = -0.5 * tile * rows, -0.5 * tile * cols
-    return SandTiles(grid, torch.zeros_like(grid), x_min, y_min, (tile, tile), rim).geometry()
+    return SandTiles(grid, x_min, y_min, (tile, tile), rim).geometry()
 
 
 def test_tiles_find_sand_inside_the_rims_and_on_the_grid_only() -> None:
@@ -86,9 +86,8 @@ def test_tiles_find_sand_inside_the_rims_and_on_the_grid_only() -> None:
             [-4.0, 9.0, 0.0],
         ]
     )[None]
-    surface, depth = rft_kernels.query(geo, points)
+    _, depth = rft_kernels.query(geo, points)
     assert depth[0].tolist() == pytest.approx([0.1, 0.2, 0.0, 0.3, 0.0, 0.1, 0.0, 0.0, 0.0])
-    assert surface[0].tolist() == pytest.approx([0.0] * 9)
 
 
 def test_flat_bed_is_per_env() -> None:

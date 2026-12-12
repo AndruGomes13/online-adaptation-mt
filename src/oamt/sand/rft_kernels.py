@@ -1,13 +1,14 @@
 """Warp kernels of the 3D-RFT sand: where the sand is, and its wrench on the bodies.
 
-The functions mirror the torch reference `oamt.sand.rft3d` one to one. One thread per (env, surface element); an
-element above the sand returns at once.
+`rft_stress` mirrors the torch reference `oamt.sand.rft3d.rft_alpha`. The wrench kernels run one thread per (env,
+surface element); an element above the sand returns at once.
 
-The sand is a flat bed per env (`SandGeometry.tiled == 0`) or the pits of a terrain tile grid (`tiled == 1`): per
-tile a surface height, a sand depth (0: no sand) and a rigid rim `rim` wide inside its edges. Rows index x, columns
-y, from (`x_min`, `y_min`); points off the grid find no sand.
+The sand is a flat bed per env (`SandGeometry.tiled == 0`) or the pits of a terrain tile grid (`tiled == 1`), whose
+surface is at z = 0: per tile a sand depth (0: no sand) and a rigid rim `rim` wide inside its edges. Rows index x,
+columns y, from (`x_min`, `y_min`); points off the grid find no sand.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import torch
@@ -25,7 +26,6 @@ class SandGeometry:
     tiled: int
     env_surface_z: wp.array[float]  # flat bed: world surface height per env [m]
     env_depth: wp.array[float]  # flat bed: sand depth per env [m] (0: none)
-    tile_surface_z: wp.array2d[float]  # tiles: world surface height per tile [m]
     tile_depth: wp.array2d[float]  # tiles: sand depth per tile [m] (0: none)
     x_min: float
     y_min: float
@@ -36,24 +36,20 @@ class SandGeometry:
 
 @dataclass
 class SandTiles:
-    """Sand pits in the tiles of a terrain grid; grids are (num_rows, num_cols), lengths in m."""
+    """Sand pits in the tiles of a terrain grid, their surface at z = 0; lengths in m."""
 
-    depth: torch.Tensor  # sand over each pit's floor, 0 on the other tiles
-    surface_z: torch.Tensor  # world height of each pit's surface
+    depth: torch.Tensor  # (num_rows, num_cols), 0 on the tiles without sand
     x_min: float  # world corner of the grid
     y_min: float
     tile_size: tuple[float, float]
     rim: float  # rigid ground inside each tile's edges
 
     def geometry(self) -> SandGeometry:
-        """The kernels' view of the tiles; it shares `depth` and `surface_z`, which must stay contiguous."""
-        dev = str(self.depth.device)
+        """The kernels' view of the tiles; it shares `depth`, which must stay contiguous."""
         geo = SandGeometry()
         geo.tiled = 1
-        geo.env_surface_z = wp.zeros(1, dtype=float, device=dev)
-        geo.env_depth = wp.zeros(1, dtype=float, device=dev)
+        geo.env_surface_z = geo.env_depth = wp.zeros(1, dtype=float, device=str(self.depth.device))
         geo.tile_depth = wp.from_torch(self.depth)
-        geo.tile_surface_z = wp.from_torch(self.surface_z)
         geo.x_min, geo.y_min = self.x_min, self.y_min
         geo.tile_x, geo.tile_y = self.tile_size
         geo.rim = self.rim
@@ -66,7 +62,6 @@ def bed_geometry(surface_z: torch.Tensor, depth: torch.Tensor) -> SandGeometry:
     geo.tiled = 0
     geo.env_surface_z = wp.from_torch(surface_z)
     geo.env_depth = wp.from_torch(depth)
-    geo.tile_surface_z = wp.zeros((1, 1), dtype=float, device=str(depth.device))
     geo.tile_depth = wp.zeros((1, 1), dtype=float, device=str(depth.device))
     geo.x_min = geo.y_min = 0.0
     geo.tile_x = geo.tile_y = 1.0
@@ -91,7 +86,7 @@ def sand_column(geo: SandGeometry, env: int, p: wp.vec3) -> wp.vec2:
     dv = wp.min(v - float(col), float(col + 1) - v) * geo.tile_y
     if du < geo.rim or dv < geo.rim:
         return wp.vec2(0.0, 0.0)
-    return wp.vec2(geo.tile_surface_z[row, col], geo.tile_depth[row, col])
+    return wp.vec2(0.0, geo.tile_depth[row, col])
 
 
 @wp.func
@@ -209,18 +204,28 @@ def sand_under(
     depth[env, i] = column[1]
 
 
+def launch(
+    kernel: wp.Kernel,
+    dim: tuple[int, ...],
+    inputs: Sequence[object],
+    outputs: Sequence[object],
+    device: torch.device,
+) -> None:
+    """`wp.launch` on torch's current stream, so that it orders with the torch ops around it."""
+    stream = None if device.type == "cpu" else wp.stream_from_torch(device)
+    wp.launch(kernel, dim=dim, inputs=inputs, outputs=outputs, device=str(device), stream=stream)
+
+
 def query(geo: SandGeometry, points_w: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """The sand under world points (envs, M, 3): its surface height and its depth, each (envs, M), 0 off the sand."""
-    num_envs, m = points_w.shape[:2]
-    surface = torch.zeros(num_envs, m, device=points_w.device)
+    surface = torch.zeros(points_w.shape[:2], device=points_w.device)
     depth = torch.zeros_like(surface)
-    wp.launch(
+    launch(
         sand_under,
-        dim=(num_envs, m),
-        inputs=[geo, wp.from_torch(points_w.contiguous(), dtype=wp.vec3)],
-        outputs=[wp.from_torch(surface), wp.from_torch(depth)],
-        device=str(points_w.device),
-        stream=None if points_w.device.type == "cpu" else wp.stream_from_torch(points_w.device),
+        tuple(surface.shape),
+        [geo, wp.from_torch(points_w.contiguous(), dtype=wp.vec3)],
+        [wp.from_torch(surface), wp.from_torch(depth)],
+        points_w.device,
     )
     return surface, depth
 

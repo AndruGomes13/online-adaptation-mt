@@ -103,16 +103,14 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 - The sand can lie in tiles of the terrain (`terrain=True`): each element looks up the sand under it in the
   generator's tile grid (`SandTiles`, one depth per tile, none within the rim of a tile's edge), so a foot starts and
   stops feeling it as it crosses into and out of a pit. The material (xi, mu) is drawn per env on reset.
-- Elastoplastic 3D-RFT (`ElastoplasticCfg`, on by default in the Mixed-Sand tasks). 3D-RFT's stress flips with the
-  sign of the velocity, so applied explicitly per 5 ms substep to a light link (an ANYmal foot is 0.3 kg, a G1 ankle
-  0.4) it chatters: the foot reverses every substep at ~1.5 m/s. Each body in the sand now has an anchor; the sand is
-  a spring of 10^4 N/m from the anchor to the body until the spring's force reaches 3D-RFT's resistance to moving
-  that way, where it yields (the force is 3D-RFT's, the anchor follows). A 40 N s/m drag damps what is left. A
-  standing ANYmal's feet in sand then move at 0.3 m/s RMS (0.2 on rigid ground) and the sand carries 0.9 of its
-  weight.
-- Mixed-Sand tasks (`Oamt-Bench-Mixed-Sand-{AnymalD,G1}`, `-Rma`, `-Rma-Adapt`): half the Mixed compliant columns
-  become sand pits, 5 cm deep in the first curriculum row to 30 cm in the last. A pit is a rigid floor below the
-  sand, a rim up to z = 0 and a collision-free top at z = 0 that the height scans hit. The contact sensor does not
-  see the sand, so the air-time and slide rewards count a foot the sand carries (over 1 N) as in contact
+- Elastoplastic 3D-RFT (`ElastoplasticCfg`, on in the Mixed-Sand tasks). Applied explicitly per 5 ms substep to a
+  light link (an ANYmal foot is 0.3 kg, a G1 ankle 0.4), pure 3D-RFT chatters: its stress flips with the sign of the
+  velocity, and the foot reverses every substep at ~1.5 m/s. Instead each body in the sand holds to an anchor by a
+  10^4 N/m spring that yields at 3D-RFT's resistance to moving that way (the force is then 3D-RFT's and the anchor
+  follows), plus a 40 N s/m drag. A standing ANYmal's feet in sand then move at 0.3 m/s RMS (0.2 on rigid ground).
+- Mixed-Sand tasks (`Oamt-Bench-Mixed-Sand-{AnymalD,G1}`, `-Rma`, `-Rma-Adapt`): the Mixed terrain with 5 of its 20
+  columns as sand pits (5 compliant, 10 rough), 5 cm deep in the first curriculum row to 30 cm in the last. A pit is a
+  rigid floor and rim, with a collision-free surface at z = 0 that the height scans hit. The contact sensor does not
+  see the sand, so the air-time and slide rewards also count a foot the sand pushes over 1 N as in contact
   (`contacts.py`); a base below the sand's surface ends the episode; the RMA env factors add the sand's depth under
   each foot and its material.

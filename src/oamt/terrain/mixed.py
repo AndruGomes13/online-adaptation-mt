@@ -24,14 +24,6 @@ SAND_TILE = "sand_pit"
 BOX_THICKNESS = 0.5
 
 
-def sand_depths(depth_range: tuple[float, float], num_rows: int) -> np.ndarray:
-    """Sand depth [m] per curriculum row: shallow on the easiest row, deep on the hardest, linear in between."""
-    lo, hi = depth_range
-    if not 0.0 < lo <= hi:
-        raise ValueError(f"sand_depth_range must satisfy 0 < lo <= hi, got {depth_range}.")
-    return np.linspace(lo, hi, num_rows)
-
-
 def sunken_flat_terrain(
     difficulty: float, cfg: SunkenFlatTerrainCfg
 ) -> tuple[list[trimesh.Trimesh], np.ndarray]:
@@ -58,8 +50,8 @@ class MixedTerrainImporter(TerrainImporter):
     """Compliant boxes on the `COMPLIANT_TILE` tiles of the generator terrain, sand pits on its `SAND_TILE` tiles.
 
     The parent builds every sub-terrain; the stiffness levels are spread over the compliant tiles as evenly as their
-    count allows (60 tiles over 8 levels with the rough preset), shuffled. A sand pit deepens with its row
-    (`sand_depths`); the sand itself is `oamt.sand.rft_action`'s, which reads `sand_tiles`.
+    count allows (60 tiles over 8 levels with the rough preset), shuffled. The sand pits deepen linearly down the
+    rows; `oamt.sand.rft_action` reads their sand from `sand_tiles`.
     """
 
     cfg: MixedTerrainImporterCfg
@@ -109,12 +101,10 @@ class MixedTerrainImporter(TerrainImporter):
         columns = [j for j, name in enumerate(column_sub_terrains(gen)) if name == SAND_TILE]
         if not columns:
             return None
-        if not 0.0 < 2.0 * cfg.sand_rim < min(gen.size):
-            raise ValueError(
-                f"sand_rim must be positive and leave room for sand, got {cfg.sand_rim}."
-            )
-        depths = sand_depths(cfg.sand_depth_range, gen.num_rows)
-        depth = torch.zeros(gen.num_rows, gen.num_cols, device=self.device)
+        lo, hi = cfg.sand_depth_range
+        if not 0.0 < lo <= hi or not 0.0 < 2.0 * cfg.sand_rim < min(gen.size):
+            raise ValueError(f"Bad sand pits: depth {cfg.sand_depth_range}, rim {cfg.sand_rim}.")
+        depths = np.linspace(lo, hi, gen.num_rows)
         for j in columns:
             for i in range(gen.num_rows):
                 prim_path = f"{cfg.prim_path}/sand_{i}_{j}"
@@ -129,17 +119,10 @@ class MixedTerrainImporter(TerrainImporter):
                     BOX_THICKNESS,
                 )
                 self.terrain_prim_paths.append(prim_path)
-                depth[i, j] = float(depths[i])
+        depth = torch.zeros(gen.num_rows, gen.num_cols)
+        depth[:, columns] = torch.tensor(depths, dtype=torch.float).unsqueeze(1)
         x_min, y_min = grid_min(gen.num_rows, gen.num_cols, gen.size)
-        return SandTiles(
-            depth=depth,
-            # the sunken sub-terrain's origin, at the height of its neighbours' edges
-            surface_z=torch.tensor(origins[..., 2], dtype=torch.float, device=self.device),
-            x_min=x_min,
-            y_min=y_min,
-            tile_size=gen.size,
-            rim=cfg.sand_rim,
-        )
+        return SandTiles(depth.to(self.device), x_min, y_min, gen.size, cfg.sand_rim)
 
     def stiffness_at(self, positions_w: torch.Tensor) -> torch.Tensor:
         """Stiffness [N/m] of the ground below world positions, (..., 2|3) -> (...).
@@ -159,6 +142,6 @@ class MixedTerrainImporterCfg(TerrainImporterCfg):
     stiffness: list[float] = [0.0]  # [N/m], 0 = rigid
     damping: list[float] = [0.0]
     layout_seed: int = 0
-    # [m] sand over the pits' floors, easiest row to hardest, on the `SAND_TILE` columns
+    # [m] sand in the pits of the `SAND_TILE` columns, easiest row to hardest
     sand_depth_range: tuple[float, float] = (0.05, 0.3)
     sand_rim: float = 0.1  # [m] of rigid ground inside each pit tile's edges

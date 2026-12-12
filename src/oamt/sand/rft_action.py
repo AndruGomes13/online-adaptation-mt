@@ -1,18 +1,13 @@
 """Granular terrain (sand) for PhysX: virtual sand whose 3D-RFT resistive forces act on chosen bodies.
 
-PhysX simulates only the hard ground. The sand lies over it in one of two ways:
+PhysX simulates only the hard ground. The sand lies over it as a flat bed per env, `depth` above the env origin (the
+ground must be a plane; use `reset_root_on_sand` as the root reset event), or with `terrain=True` in the terrain's
+sand pits (`env.scene.terrain.sand_tiles`, as `MixedTerrainImporter` builds them).
 
-- a flat bed per env, `depth` above the env origin (the ground must be a plane), with `reset_root_on_sand` as the
-  root reset event;
-- with `terrain=True`, the sand pits of the terrain (`env.scene.terrain.sand_tiles`, e.g. `MixedTerrainImporter`'s).
-
-Each listed body is covered with surface elements. Every element finds the sand under its own position, and the
-submerged ones receive the 3D-RFT stress; the summed wrench (about the centre of mass, where the simulator applies
-external forces) acts on the body at every physics substep. Unlisted bodies pass through the sand. The material is
-drawn per env (`SandBedCfg`), so robots sharing a pit may feel different sand.
-
-Pure 3D-RFT chatters on light links (a robot's feet); `elastoplastic` selects the stable variant of
-`oamt.sand.rft_kernels`.
+Each listed body is covered with surface elements; the submerged ones receive the 3D-RFT stress, and the summed
+wrench (about the centre of mass, where the simulator applies external forces) acts on the body at every physics
+substep. Unlisted bodies pass through the sand. The material is drawn per env, so robots sharing a pit may feel
+different sand. Pure 3D-RFT chatters on light links such as feet; `elastoplastic` selects the stable variant.
 
 Usage: add `sand = RFTSandActionCfg(asset_name="robot", bodies=[RFTBodyCfg(...)])` to the task's actions. It is an
 action term (with no action dimensions) because `ActionManager.apply_action` runs at every physics substep on PhysX;
@@ -24,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import MISSING
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 import torch
 import warp as wp
@@ -45,10 +40,6 @@ if TYPE_CHECKING:  # importing the env classes loads USD, which must wait for Ki
     from isaaclab.envs import ManagerBasedEnv
 
 
-class _Resettable(Protocol):
-    def reset(self, env_ids: torch.Tensor) -> None: ...
-
-
 def _uniform(lo: float, hi: float, n: int, device: torch.device | str) -> torch.Tensor:
     return lo + (hi - lo) * torch.rand(n, device=device)
 
@@ -61,7 +52,7 @@ def _vec3(t: torch.Tensor) -> wp.array[wp.vec3]:
 class SandBedCfg:
     """Per-env sand: depth (flat bed only) and material, each drawn uniformly from its range at every reset."""
 
-    # [m] sand above the hard ground (0: hard ground only); unused on the terrain's pits, which set their own
+    # [m] sand above the hard ground (0: hard ground only)
     depth_range: tuple[float, float] = (0.15, 0.15)
     rho_c_range: tuple[float, float] = (1150.0, 1150.0)  # [kg/m^3] critical (packed bulk) density
     mu_int_range: tuple[float, float] = (0.6, 0.6)  # internal friction (~0.5-0.7 for dry sand)
@@ -144,13 +135,13 @@ class RFTSandAction(ActionTerm):
                 areas.append(grid.areas)
                 elem_body.append(torch.full((len(grid.areas),), len(body_ids), dtype=torch.int32))
                 body_ids.append(body_id)
-        self.body_ids = torch.tensor(body_ids, device=self.device)  # asset index of each sand body
         dev = self.device
-        self._points = _vec3(torch.cat(points).to(dev).contiguous())
-        self._normals = _vec3(torch.cat(normals).to(dev).contiguous())
-        self._areas = wp.from_torch(torch.cat(areas).to(dev).contiguous())
+        self.body_ids = torch.tensor(body_ids, device=dev)  # asset index of each sand body
+        self._points = _vec3(torch.cat(points).to(dev))
+        self._normals = _vec3(torch.cat(normals).to(dev))
+        self._areas = wp.from_torch(torch.cat(areas).to(dev))
         self._elem_body = wp.from_torch(torch.cat(elem_body).to(dev))
-        self._body_ids = wp.from_torch(self.body_ids.to(torch.int32))
+        self._body_ids = wp.from_torch(self.body_ids.int())
         self.bed = SandBed(cfg.bed, self.num_envs, dev)
         all_envs = torch.arange(self.num_envs, device=dev)
         if cfg.terrain:
@@ -168,14 +159,20 @@ class RFTSandAction(ActionTerm):
             self.geometry = rft_kernels.bed_geometry(self.bed.surface_z, self.bed.depth)
             self.bed.resample(all_envs, self._env.scene.env_origins)
         self._xi, self._mu = wp.from_torch(self.bed.xi), wp.from_torch(self.bed.mu_surf)
+        shape = (self.num_envs, len(body_ids))
         # sand force on each body, mean over the physics substeps of the last env step, world frame [N]
-        self.body_force = torch.zeros(self.num_envs, len(body_ids), 3, device=dev)
-        # elastoplastic sand: each body's anchor (world frame) and whether it has one
-        self.anchor = torch.zeros(self.num_envs, len(body_ids), 3, device=dev)
-        self.anchored = torch.zeros(self.num_envs, len(body_ids), dtype=torch.int32, device=dev)
+        self.body_force = torch.zeros(*shape, 3, device=dev)
+        # the wrench of the current substep, and the elastoplastic state: each body's anchor (world frame), whether
+        # it has one, and its submerged element count
+        self._force = torch.zeros(*shape, 3, device=dev)
+        self._torque = torch.zeros(*shape, 3, device=dev)
+        self.anchor = torch.zeros(*shape, 3, device=dev)
+        self.anchored = torch.zeros(shape, dtype=torch.int32, device=dev)
         self._submerged = torch.zeros_like(self.anchored)
-        # `oamt.sand.contacts` timers, made on first use, reset with the term
-        self.contacts: dict[tuple[str, tuple[str, ...], bool], _Resettable] = {}
+        self._wp_force, self._wp_torque = _vec3(self._force), _vec3(self._torque)
+        self._wp_anchor = _vec3(self.anchor)
+        self._wp_anchored = wp.from_torch(self.anchored)
+        self._wp_submerged = wp.from_torch(self._submerged)
         self._raw_actions = torch.zeros(self.num_envs, 0, device=dev)
         self._substep = 0
 
@@ -200,8 +197,6 @@ class RFTSandAction(ActionTerm):
         ]
         self.body_force[ids] = 0.0
         self.anchored[ids] = 0
-        for contacts in self.contacts.values():
-            contacts.reset(ids)
         # the flat bed is drawn by `reset_root_on_sand`, before the robot is placed
         if self.cfg.terrain:
             self.bed.resample_material(ids)
@@ -216,86 +211,48 @@ class RFTSandAction(ActionTerm):
         )
 
     def compute_wrench(self) -> tuple[torch.Tensor, torch.Tensor]:
-        """Sand force and moment about the centre of mass of every body, world frame, each [N, B, 3]."""
-        if self.cfg.elastoplastic is not None:
-            return self._elastoplastic_wrench(self.cfg.elastoplastic)
-        data = self._asset.data
-        force = torch.zeros_like(self.body_force)
-        torque = torch.zeros_like(self.body_force)
-        wp.launch(
-            rft_kernels.rft_wrench,
-            dim=(self.num_envs, self._areas.shape[0]),
-            inputs=[
-                self.geometry,
-                self._xi,
-                self._mu,
-                self.cfg.v_eps,
-                int(self.cfg.plastic),
-                _vec3(data.body_link_pos_w.torch),
-                wp.from_torch(data.body_link_quat_w.torch, dtype=wp.quat),
-                _vec3(data.body_link_lin_vel_w.torch),
-                _vec3(data.body_link_ang_vel_w.torch),
-                _vec3(data.body_com_pos_w.torch),
-                self._elem_body,
-                self._body_ids,
-                self._points,
-                self._normals,
-                self._areas,
-            ],
-            outputs=[_vec3(force), _vec3(torque)],
-            device=str(force.device),
-            stream=None if force.device.type == "cpu" else wp.stream_from_torch(force.device),
-        )
-        return force, torque
+        """Sand force and moment about the centre of mass of every body, world frame, each [N, B, 3].
 
-    def _elastoplastic_wrench(self, cfg: ElastoplasticCfg) -> tuple[torch.Tensor, torch.Tensor]:
-        data = self._asset.data
-        dev = self.body_force.device
-        device = str(dev)
-        stream = None if dev.type == "cpu" else wp.stream_from_torch(dev)
-        com = _vec3(data.body_com_pos_w.torch)
-        anchor, anchored = _vec3(self.anchor), wp.from_torch(self.anchored)
-        submerged = wp.from_torch(self._submerged)
-        force = torch.zeros_like(self.body_force)
-        torque = torch.zeros_like(self.body_force)
+        The returned tensors are overwritten at the next call.
+        """
+        data, dev = self._asset.data, self._force.device
+        pose = [data.body_link_pos_w.warp, data.body_link_quat_w.warp]
+        com = data.body_com_pos_w.warp
+        elements = [self._elem_body, self._body_ids, self._points, self._normals, self._areas]
+        dim = (self.num_envs, self._areas.shape[0])
+        wrench = [self._wp_force, self._wp_torque]
+        self._force.zero_()
+        self._torque.zero_()
+        ep = self.cfg.elastoplastic
+        if ep is None:
+            rft = [self.geometry, self._xi, self._mu, self.cfg.v_eps, int(self.cfg.plastic)]
+            vel = [data.body_link_lin_vel_w.warp, data.body_link_ang_vel_w.warp]
+            inputs = [*rft, *pose, *vel, com, *elements]
+            rft_kernels.launch(rft_kernels.rft_wrench, dim, inputs, wrench, dev)
+            return self._force, self._torque
         self._submerged.zero_()
-        wp.launch(
+        rft_kernels.launch(
             rft_kernels.rft_yield,
-            dim=(self.num_envs, self._areas.shape[0]),
-            inputs=[
-                self.geometry,
-                self._xi,
-                self._mu,
-                _vec3(data.body_link_pos_w.torch),
-                wp.from_torch(data.body_link_quat_w.torch, dtype=wp.quat),
-                com,
-                self._elem_body,
-                self._body_ids,
-                self._points,
-                self._normals,
-                self._areas,
-                anchor,
-            ],
-            outputs=[_vec3(force), _vec3(torque), submerged],
-            device=device,
-            stream=stream,
+            dim,
+            [self.geometry, self._xi, self._mu, *pose, com, *elements, self._wp_anchor],
+            [*wrench, self._wp_submerged],
+            dev,
         )
-        wp.launch(
+        rft_kernels.launch(
             rft_kernels.elastoplastic_update,
-            dim=tuple(self.anchored.shape),
-            inputs=[
+            tuple(self.anchored.shape),
+            [
                 com,
-                _vec3(data.body_com_lin_vel_w.torch),
+                data.body_com_lin_vel_w.warp,
                 self._body_ids,
-                cfg.stiffness,
-                cfg.damping,
-                submerged,
+                ep.stiffness,
+                ep.damping,
+                self._wp_submerged,
             ],
-            outputs=[anchor, anchored, _vec3(force), _vec3(torque)],
-            device=device,
-            stream=stream,
+            [self._wp_anchor, self._wp_anchored, *wrench],
+            dev,
         )
-        return force, torque
+        return self._force, self._torque
 
     def sand_under(self, points_w: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Surface height and depth [m] of the sand under world points (envs, M, 3), each (envs, M); 0 off it."""
