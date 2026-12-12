@@ -50,9 +50,7 @@ class G1BenchMixedEnvCfg(G1BenchEnvCfg):
         use_mixed_ground(self)
 
 
-@configclass
-class G1BenchMixedSymEnvCfg(G1BenchMixedEnvCfg):
-    """The blind Mixed task; its runner adds the symmetry augmentation."""
+G1BenchMixedSymEnvCfg = G1BenchMixedEnvCfg  # the runner adds the symmetry
 
 
 @configclass
@@ -96,8 +94,6 @@ class G1BenchMixedPPORunnerCfg(G1RoughPPORunnerCfg):
 
 @configclass
 class G1BenchMixedSymPPORunnerCfg(G1BenchMixedPPORunnerCfg):
-    """Blind Mixed PPO with a left-right mirrored copy of each sample."""
-
     experiment_name = "g1_bench_mixed_sym"
     algorithm = with_symmetry(G1BenchMixedPPORunnerCfg().algorithm)
 

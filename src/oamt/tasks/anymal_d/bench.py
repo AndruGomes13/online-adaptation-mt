@@ -95,9 +95,7 @@ class BenchMixedEnvCfg(BenchRoughEnvCfg):
         use_mixed_ground(self)
 
 
-@configclass
-class BenchMixedSymEnvCfg(BenchMixedEnvCfg):
-    """The blind Mixed task; its runner adds the symmetry augmentation."""
+BenchMixedSymEnvCfg = BenchMixedEnvCfg  # the runner adds the symmetry
 
 
 @configclass
@@ -129,7 +127,5 @@ class BenchMixedPPORunnerCfg(BenchPPORunnerCfg):
 
 @configclass
 class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
-    """Blind Mixed PPO with the mirrored copies (left-right, front-back, both), as Isaac Lab's symmetric ANYmal."""
-
     experiment_name = "anymal_d_bench_mixed_sym"
     algorithm = with_symmetry(BenchMixedPPORunnerCfg().algorithm)

@@ -45,7 +45,7 @@ BASE_TERMS = [
 
 
 class FakeEnv:
-    """The few parts of a `ManagerBasedRLEnv` the symmetry functions read (weak-referenceable, as an env is)."""
+    """The parts of an env that ours and Isaac Lab's symmetry functions read (hashable, as `_transform` needs)."""
 
     def __init__(self, joints: list[str], groups: dict[str, list[tuple[str, int]]]) -> None:
         self.unwrapped = self
@@ -59,6 +59,10 @@ class FakeEnv:
         )
 
 
+def fake_env(joints: list[str], groups: dict[str, list[tuple[str, int]]]) -> "ManagerBasedRLEnv":
+    return cast("ManagerBasedRLEnv", FakeEnv(joints, groups))
+
+
 def policy_terms(joints: int) -> list[tuple[str, int]]:
     return [*BASE_TERMS, ("joint_pos", joints), ("joint_vel", joints), ("actions", joints)]
 
@@ -67,7 +71,7 @@ def test_anymal_matches_isaac_lab() -> None:
     anymal = pytest.importorskip("isaaclab_tasks.core.velocity.mdp.symmetry.anymal")
     joints = ANYMAL_JOINTS.copy()
     random.Random(0).shuffle(joints)  # resolved by name, whatever the backend's order
-    env = cast("ManagerBasedRLEnv", FakeEnv(joints, {"policy": policy_terms(12)}))
+    env = fake_env(joints, {"policy": policy_terms(12)})
     obs = TensorDict({"policy": torch.randn(5, 48)}, batch_size=[5])
     actions = torch.randn(5, 12)
     obs_aug, actions_aug = compute_symmetric_states(env, obs, actions)
@@ -81,7 +85,7 @@ def test_anymal_matches_isaac_lab() -> None:
     ("joints", "kinds"), [(ANYMAL_JOINTS, (LEFT_RIGHT, FRONT_BACK)), (G1_JOINTS, (LEFT_RIGHT,))]
 )
 def test_each_mirror_undoes_itself(joints: list[str], kinds: tuple[str, ...]) -> None:
-    env = cast("ManagerBasedRLEnv", FakeEnv(joints, {"policy": policy_terms(len(joints))}))
+    env = fake_env(joints, {"policy": policy_terms(len(joints))})
     for kind in kinds:
         perm, sign = map(torch.tensor, group_symmetry(env, "policy", kind, tuple(joints)))
         x = torch.randn(4, 12 + 3 * len(joints))
@@ -103,14 +107,12 @@ def test_g1_swaps_sides_and_negates_roll_and_yaw() -> None:
 
 
 def test_g1_gets_one_mirrored_copy_and_leaves_other_groups_alone() -> None:
-    env = FakeEnv(G1_JOINTS, {"policy": policy_terms(len(G1_JOINTS))})
+    env = fake_env(G1_JOINTS, {"policy": policy_terms(len(G1_JOINTS))})
     n = len(G1_JOINTS)
     obs = TensorDict(
         {"policy": torch.randn(3, 12 + 3 * n), "history": torch.randn(3, 7)}, batch_size=[3]
     )
-    obs_aug, actions_aug = compute_symmetric_states(
-        cast("ManagerBasedRLEnv", env), obs, torch.randn(3, n)
-    )
+    obs_aug, actions_aug = compute_symmetric_states(env, obs, torch.randn(3, n))
     assert obs_aug is not None and actions_aug is not None
     assert obs_aug.batch_size[0] == 6 and actions_aug.shape == (6, n)
     assert torch.equal(obs_aug["history"], obs["history"].repeat(2, 1))
@@ -121,6 +123,6 @@ def test_g1_gets_one_mirrored_copy_and_leaves_other_groups_alone() -> None:
 
 
 def test_an_unknown_term_is_refused() -> None:
-    env = FakeEnv(ANYMAL_JOINTS, {"policy": [*policy_terms(12), ("foot_contacts", 4)]})
+    env = fake_env(ANYMAL_JOINTS, {"policy": [*policy_terms(12), ("foot_contacts", 4)]})
     with pytest.raises(NotImplementedError, match="policy/foot_contacts"):
-        group_symmetry(cast("ManagerBasedRLEnv", env), "policy", LEFT_RIGHT, tuple(ANYMAL_JOINTS))
+        group_symmetry(env, "policy", LEFT_RIGHT, tuple(ANYMAL_JOINTS))
