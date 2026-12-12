@@ -65,19 +65,15 @@ class SandCfg:
 
 
 def collision_props(margin: float) -> list[CollisionFragment]:
-    """Collision of a shape inflated by `margin` [m]: Newton's contact margin, with no gap, and PhysX's rest offset.
+    """Collision inflated by `margin` [m]: Newton's contact margin with no gap, which OVPhysX reads as its rest offset.
 
-    OVPhysX reads Newton's margin as its rest offset and margin + gap as its contact offset, which it raises to 0.1 mm
-    above the rest offset when they are equal. With that sliver PhysX starts a contact only once it is due, and a
-    foot crossing from one box onto the next, from the ice slab onto the exit runway, takes forces beyond the
-    friction cone there: PhysX-trained policies stall at the end of the ice, where they cross on Newton. A contact
-    offset `PHYSX_CONTACT_BAND` beyond the rest offset lets PhysX see a contact coming, as on the training terrain.
-    Newton keeps no gap: one would change MuJoCo's contacts.
+    OVPhysX otherwise sets its contact offset only 0.1 mm past the rest offset, which gives forces beyond the friction
+    cone at box seams; `PHYSX_CONTACT_BAND` widens it. A Newton gap would change MuJoCo's contacts.
     """
     return [
         sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
         NewtonCollisionCfg(contact_margin=margin, contact_gap=0.0),
-        PhysxCollisionCfg(contact_offset=margin + PHYSX_CONTACT_BAND, rest_offset=margin),
+        PhysxCollisionCfg(contact_offset=margin + PHYSX_CONTACT_BAND),
     ]
 
 

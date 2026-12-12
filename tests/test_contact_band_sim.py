@@ -1,9 +1,4 @@
-"""Sim test of PhysX's contacts on the strip; opt-in: RUN_SIM_TESTS=1 uv run pytest tests/test_contact_band_sim.py.
-
-OVPhysX reads Newton's contact margin as its rest offset and margin + gap as its contact offset. With the strip's
-margin and no gap, PhysX starts a contact only 0.1 mm ahead of its rest distance, and PhysX-trained policies stall
-where the ice slab meets the exit runway (`oamt.sand.mpm.collision_props`).
-"""
+"""Sim test of PhysX's contacts on the strip; opt-in: RUN_SIM_TESTS=1 uv run pytest tests/test_contact_band_sim.py."""
 
 import os
 

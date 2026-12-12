@@ -18,11 +18,10 @@ import isaaclab.sim as sim_utils  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.assets import RigidObjectCfg  # noqa: E402
 from isaaclab.scene import InteractiveScene, InteractiveSceneCfg  # noqa: E402
-from isaaclab_newton.sim.schemas import NewtonCollisionCfg  # noqa: E402
 from isaaclab_tasks.core.velocity.velocity_env_cfg import RoughPhysicsCfg  # noqa: E402
 
 from oamt.sand import calibration as cal  # noqa: E402
-from oamt.sand.mpm import SandCfg, add_sand, kinematic_box_cfg, sand_diverged  # noqa: E402
+from oamt.sand.mpm import SandCfg, add_sand, collision_props, kinematic_box_cfg, sand_diverged  # noqa: E402
 
 app = cyclopts.App(help=__doc__)
 
@@ -63,10 +62,7 @@ def _scene_cfg(sand: SandCfg) -> InteractiveSceneCfg:
             size=FOOT_SIZE,
             rigid_props=sim_utils.UsdPhysicsRigidBodyCfg(),
             mass_props=sim_utils.MassCfg(mass=1.0),  # set per experiment
-            collision_props=[
-                sim_utils.UsdPhysicsCollisionCfg(),
-                NewtonCollisionCfg(contact_margin=sand.particle_spacing, contact_gap=0.0),
-            ],
+            collision_props=collision_props(sand.particle_spacing),
         ),
         init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0, 0.0, BED[2] + FOOT_SIZE[2] / 2)),
     )
