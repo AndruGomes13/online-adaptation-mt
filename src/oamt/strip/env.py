@@ -52,15 +52,10 @@ STRIP_ENV = "oamt.strip.crossing_env:StripEnv"
 class StripVelocityCommand(UniformVelocityCommand):
     """Constant forward speed per env, heading held at 0 (+x), or steered back to the centreline (y = 0).
 
-    The yaw rate follows the heading error, as Isaac Lab's heading command does, plus an optional integral term:
-    with a proportional term alone, a policy that turns on its own while asked to go straight settles at a heading
-    error (`heading_integral_gain`). With `lookahead` the heading target points at the centreline that far ahead
-    (pure pursuit), which also takes back a sideways offset. Both off (the default) is Isaac Lab's command.
-
-    With both on, the loop linearised about the centreline at speed v (the policy tracking its yaw rate at once), with
-    kp the `heading_control_stiffness` and ki the `heading_integral_gain`, is stable while
-    kp (kp v / lookahead + ki) > ki v / lookahead: at every speed if ki <= kp^2. kp 0.5 and ki 0.5 at 1 m/s and 1 m
-    sit on the edge and oscillate.
+    `heading_integral_gain` adds an integral term to Isaac Lab's proportional heading loop, which alone leaves a
+    turning policy at a steady heading error. `lookahead` aims at the centreline that far ahead (pure pursuit),
+    which also takes back a sideways offset. Both 0 (default) is Isaac Lab's command. With both on, ki <= kp^2
+    (kp: `heading_control_stiffness`) is stable at any speed.
     """
 
     cfg: StripVelocityCommandCfg
@@ -91,7 +86,7 @@ class StripVelocityCommand(UniformVelocityCommand):
         if cfg.lookahead > 0.0:
             # env frames are only shifted, so the world heading is the env frame's
             y = self.robot.data.root_pos_w.torch[:, 1] - self._env.scene.env_origins[:, 1]
-            self.heading_target[:] = torch.atan2(-y, torch.full_like(y, cfg.lookahead))
+            self.heading_target[:] = torch.atan(-y / cfg.lookahead)
         if cfg.heading_integral_gain <= 0.0:
             super()._update_command()
             return

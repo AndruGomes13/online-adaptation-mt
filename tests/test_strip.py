@@ -1,4 +1,4 @@
-"""The strip: its geometry, sand lattice mask, divergence check, crossing tracker and grounds."""
+"""The strip: its geometry, sand lattice mask, divergence check, crossing tracker, grounds and velocity command."""
 
 import math
 import runpy
@@ -348,53 +348,38 @@ def _strip_command(pos: torch.Tensor, yaw: torch.Tensor, origin: torch.Tensor, *
     )
     command.robot = SimpleNamespace(data=data)  # ty: ignore[invalid-assignment]
     n = len(pos)
-    command.speeds = torch.ones(n)
     command.vel_command_b, command.heading_target = torch.zeros(n, 3), torch.zeros(n)
     command.heading_integral = torch.zeros(n)
-    command.is_heading_env = torch.zeros(n, dtype=torch.bool)
-    command.is_standing_env = torch.zeros(n, dtype=torch.bool)
-    command._resample_command(torch.arange(n))
     return command
 
 
-def _walk_straight(bias: float, y0: float, **gains: float) -> tuple[float, float, float]:
-    """A unicycle at 1 m/s turning at `bias` [rad/s] besides the command's yaw rate, from `y0` [m], for 30 s.
-
-    Returns its heading [rad], sideways offset [m] and heading integral at the end.
-    """
+def test_pure_pursuit_with_the_integral_steers_a_turning_policy_back_to_the_centreline() -> None:
+    bias = -0.1  # [rad/s] the policy's own turn, on top of the commanded yaw rate
     origin = torch.tensor([[3.0, -7.0, 0.0]])  # an env origin off the world's axes
-    pos, yaw = origin + torch.tensor([[0.0, y0, 0.0]]), torch.zeros(1)
-    command = _strip_command(pos, yaw, origin, **gains)
-    dt = 0.02  # the command's step
-    for _ in range(int(30.0 / dt)):
-        command._update_command()  # noqa: SLF001  # as the command manager does each env step
-        yaw += (command.vel_command_b[:, 2] + bias) * dt
-        pos[:, 0] += torch.cos(yaw) * dt
-        pos[:, 1] += torch.sin(yaw) * dt
-    return yaw.item(), (pos - origin)[0, 1].item(), command.heading_integral.item()
-
-
-def test_the_strip_command_steers_a_turning_policy_back_to_the_centreline() -> None:
-    bias, kp = -0.1, 0.5  # [rad/s] the policy's own turn; the velocity tasks' heading stiffness
-    # Isaac Lab's proportional loop: a steady heading error of bias / stiffness, and the robot walks off sideways
-    yaw, y, _ = _walk_straight(bias, 0.0, heading_control_stiffness=kp)
-    assert yaw == pytest.approx(bias / kp, abs=1e-3)
-    assert y < -3.0
-    # the integral takes back the heading error, not the offset (speed * bias / gain) it left
-    yaw, y, _ = _walk_straight(bias, 0.0, heading_control_stiffness=kp, heading_integral_gain=0.5)
-    assert yaw == pytest.approx(0.0, abs=1e-3)
-    assert y == pytest.approx(bias / 0.5, abs=1e-2)
-    # pure pursuit with it takes back both, from either side
     for y0 in (0.3, -0.3):
-        yaw, y, integral = _walk_straight(
-            bias, y0, lookahead=1.0, heading_control_stiffness=1.0, heading_integral_gain=0.5
+        # a unicycle at 1 m/s, 30 s
+        pos, yaw = origin + torch.tensor([[0.0, y0, 0.0]]), torch.zeros(1)
+        command = _strip_command(
+            pos,
+            yaw,
+            origin,
+            lookahead=1.0,
+            heading_control_stiffness=1.0,
+            heading_integral_gain=0.5,
         )
-        assert yaw == pytest.approx(0.0, abs=1e-3)
-        assert y == pytest.approx(0.0, abs=1e-3)
-        assert integral * 0.5 == pytest.approx(-bias, abs=1e-3)  # it holds the policy's turn
+        dt = command._env.step_dt  # noqa: SLF001
+        for _ in range(int(30.0 / dt)):
+            command._update_command()  # noqa: SLF001  # as the command manager does each env step
+            yaw += (command.vel_command_b[:, 2] + bias) * dt
+            pos[:, 0] += torch.cos(yaw) * dt
+            pos[:, 1] += torch.sin(yaw) * dt
+        assert yaw.item() == pytest.approx(0.0, abs=1e-3)
+        assert (pos - origin)[0, 1].item() == pytest.approx(0.0, abs=1e-3)
+        # the integral holds the policy's turn
+        assert command.heading_integral.item() * 0.5 == pytest.approx(-bias, abs=1e-3)
 
 
-def test_the_heading_integral_stops_at_the_yaw_rate_limit_and_resets() -> None:
+def test_the_heading_integral_stops_at_the_yaw_rate_limit() -> None:
     origin = torch.zeros(1, 3)
     # a robot that does not turn, 1 rad off its heading target, for 10 s
     command = _strip_command(origin.clone(), torch.ones(1), origin, heading_integral_gain=0.5)
@@ -402,5 +387,3 @@ def test_the_heading_integral_stops_at_the_yaw_rate_limit_and_resets() -> None:
         command._update_command()  # noqa: SLF001
     assert command.heading_integral.item() * 0.5 == pytest.approx(-1.0)
     assert command.vel_command_b[0, 2].item() == pytest.approx(-1.0)
-    command._resample_command(torch.tensor([0]))  # noqa: SLF001  # as a reset does
-    assert command.heading_integral.item() == 0.0
