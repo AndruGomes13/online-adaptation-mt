@@ -107,10 +107,6 @@ class PathSet:
         self.turn = _turns(self.points, self.last)
         self.facing = torch.tensor([spec.facing for spec in specs], device=device)
 
-    def extent(self) -> float:
-        """The farthest any path gets from its start [m]."""
-        return self.points.norm(dim=-1).max().item()
-
 
 def _resample(waypoints: Iterable[tuple[float, float]]) -> tuple[torch.Tensor, list[int]]:
     """Points about `SPACING` apart along the polyline, its first and last included, and the corners' indices."""
@@ -190,7 +186,9 @@ def pursue(
     sideways = speed[:, None] * torch.stack(
         (c * unit[:, 0] + s * unit[:, 1], -s * unit[:, 0] + c * unit[:, 1]), dim=1
     )
-    velocity = torch.where(facing[:, None], torch.stack((forward, 0.0 * forward), dim=1), sideways)
+    velocity = torch.where(
+        facing[:, None], torch.stack((forward, torch.zeros_like(forward)), dim=1), sideways
+    )
     return velocity, error
 
 
@@ -280,8 +278,9 @@ class PathTracker:
         """Advance one step.
 
         `t` [s] since the run began, the closest path point `index` and the base `pos (N, 2)`, both in the start
-        frame; arriving within `arrived` [m] of the path's end finishes it. `lin_vel_error` is the base's planar speed off the command's, `yaw_rate_error` its yaw rate minus the
-        command's: on the straights, where the command holds the heading, that is the robot's own turning.
+        frame; arriving within `arrived` [m] of the path's end finishes it. `lin_vel_error` is the base's planar speed
+        off the command's, `yaw_rate_error` its yaw rate minus the command's: on the straights, where the command holds
+        the heading, that is the robot's own turning.
         """
         paths, path = self.paths, self.path
         point = paths.points[path, index]
@@ -307,8 +306,8 @@ class PathTracker:
         one_hot = torch.nn.functional.one_hot(turn, 2).bool() & active[:, None]
         self.steps += one_hot
         self.cross_track += torch.where(one_hot, cross_track[:, None], 0.0)
-        self.progress += torch.where(one_hot, (s - self.s).clamp(min=0.0)[:, None], 0.0)
-        self.s.copy_(torch.where(active, s.maximum(self.s), self.s))
+        self.progress += torch.where(one_hot, (s - self.s)[:, None], 0.0)
+        self.s.copy_(torch.where(active, s, self.s))
         self.max_cross_track.copy_(
             torch.where(active, self.max_cross_track.maximum(cross_track), self.max_cross_track)
         )
