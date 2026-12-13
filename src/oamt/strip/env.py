@@ -54,8 +54,8 @@ class StripVelocityCommand(UniformVelocityCommand):
 
     `heading_integral_gain` adds an integral term to Isaac Lab's proportional heading loop, which alone leaves a
     turning policy at a steady heading error. `lookahead` aims at the centreline that far ahead (pure pursuit),
-    which also takes back a sideways offset. Both 0 (default) is Isaac Lab's command. With both on, ki <= kp^2
-    (kp: `heading_control_stiffness`) is stable at any speed.
+    which also takes back a sideways offset. With both on, ki <= kp^2 (kp: `heading_control_stiffness`) is stable
+    at any speed.
     """
 
     cfg: StripVelocityCommandCfg
@@ -108,9 +108,9 @@ class StripVelocityCommandCfg(UniformVelocityCommandCfg):
     class_type: type = StripVelocityCommand
     speeds: list[float] = [0.5]  # [m/s] commanded per env, cycled over the envs
     # [m] steer at the centreline this far ahead; 0 holds the heading at 0
-    lookahead: float = 0.0
-    # [1/s^2] on the heading error, next to `heading_control_stiffness`; 0: proportional only, as Isaac Lab
-    heading_integral_gain: float = 0.0
+    lookahead: float = 1.0
+    # [1/s^2] on the heading error, next to `heading_control_stiffness`; 0: proportional only
+    heading_integral_gain: float = 0.5
 
 
 @configclass
@@ -202,9 +202,6 @@ class Walk(_VelocityEnvCfg):
             rel_standing_envs=0.0,
             rel_heading_envs=1.0,
             heading_command=True,
-            heading_control_stiffness=1.0,
-            lookahead=1.0,
-            heading_integral_gain=0.5,
             ranges=command.ranges,
         )
         # only the policy observation and RMA's history of it are needed; the other groups read the contact sensor

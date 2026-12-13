@@ -359,14 +359,7 @@ def test_pure_pursuit_with_the_integral_steers_a_turning_policy_back_to_the_cent
     for y0 in (0.3, -0.3):
         # a unicycle at 1 m/s, 30 s
         pos, yaw = origin + torch.tensor([[0.0, y0, 0.0]]), torch.zeros(1)
-        command = _strip_command(
-            pos,
-            yaw,
-            origin,
-            lookahead=1.0,
-            heading_control_stiffness=1.0,
-            heading_integral_gain=0.5,
-        )
+        command = _strip_command(pos, yaw, origin)
         dt = command._env.step_dt  # noqa: SLF001
         for _ in range(int(30.0 / dt)):
             command._update_command()  # noqa: SLF001  # as the command manager does each env step
@@ -376,14 +369,16 @@ def test_pure_pursuit_with_the_integral_steers_a_turning_policy_back_to_the_cent
         assert yaw.item() == pytest.approx(0.0, abs=1e-3)
         assert (pos - origin)[0, 1].item() == pytest.approx(0.0, abs=1e-3)
         # the integral holds the policy's turn
-        assert command.heading_integral.item() * 0.5 == pytest.approx(-bias, abs=1e-3)
+        ki = command.cfg.heading_integral_gain
+        assert command.heading_integral.item() * ki == pytest.approx(-bias, abs=1e-3)
 
 
 def test_the_heading_integral_stops_at_the_yaw_rate_limit() -> None:
     origin = torch.zeros(1, 3)
-    # a robot that does not turn, 1 rad off its heading target, for 10 s
-    command = _strip_command(origin.clone(), torch.ones(1), origin, heading_integral_gain=0.5)
+    # a robot that does not turn, 1 rad off its heading target, for 10 s; integral term only
+    command = _strip_command(origin.clone(), torch.ones(1), origin, heading_control_stiffness=0.0)
     for _ in range(500):
         command._update_command()  # noqa: SLF001
-    assert command.heading_integral.item() * 0.5 == pytest.approx(-1.0)
+    ki = command.cfg.heading_integral_gain
+    assert command.heading_integral.item() * ki == pytest.approx(-1.0)
     assert command.vel_command_b[0, 2].item() == pytest.approx(-1.0)
