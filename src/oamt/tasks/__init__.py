@@ -158,19 +158,23 @@ for _id, _entry, _cfg, _runner in [
 
 
 for _ground in (g for g in PITS if g != "gravel"):  # gravel runs on PhysX: `arena_env_cfg`
-    # the arena as a place to learn: record with `oamt-rwm record`, adapt a Mixed RWM checkpoint
-    gym.register(
-        id=f"Oamt-Arena-{_ground.title().replace('_', '')}-AnymalD-WorldModel",
-        entry_point=_ARENA,
-        disable_env_checker=True,
-        kwargs={
-            "default_agent": "rsl_rl",
-            "env_cfg_entry_point": _lazy_cfg(
-                "oamt.arena.env:arena_env_cfg", _ground, "AnymalD", True
-            ),
-            "rsl_rl_cfg_entry_point": f"{_RWM}:BenchMixedRwmURunnerCfg",
-        },
-    )
+    # the arena as a place to learn: record with `oamt-rwm record`, adapt a Mixed RWM-U checkpoint
+    for _phase, _runner in (
+        ("WorldModel", "BenchMixedRwmURunnerCfg"),
+        ("Adapt", "ArenaAdaptRunnerCfg"),
+    ):
+        gym.register(
+            id=f"Oamt-Arena-{_ground.title().replace('_', '')}-AnymalD-{_phase}",
+            entry_point=_ARENA,
+            disable_env_checker=True,
+            kwargs={
+                "default_agent": "rsl_rl",
+                "env_cfg_entry_point": _lazy_cfg(
+                    "oamt.arena.env:arena_env_cfg", _ground, "AnymalD", True
+                ),
+                "rsl_rl_cfg_entry_point": f"{_RWM}:{_runner}",
+            },
+        )
 
 for _robot, _runner in _WALK_RUNNER.items():
     for _ground in PITS:
