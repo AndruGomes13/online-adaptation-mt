@@ -101,7 +101,8 @@ class G1ArenaProfilesEnvCfg(ArenaProfiles, g1.G1BenchEnvCfg):
 def profiles_env_cfg(ground: str, robot: str = "AnymalD") -> ArenaProfiles:
     """`robot` tracking the profiles on `ground`: 6 runs of each, on gravel 2.
 
-    The G1 walks forward only, so it tracks the profiles without backward or sideways walking.
+    The G1 walks forward only, so it tracks the profiles without backward or sideways walking. Overriding the
+    profiles later keeps this number of envs: set `scene.num_envs` to match.
     """
     cfg = {"AnymalD": ArenaProfilesEnvCfg, "G1": G1ArenaProfilesEnvCfg}[robot]()
     cfg.arena.ground = ground

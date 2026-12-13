@@ -136,7 +136,8 @@ class G1ArenaPathsEnvCfg(ArenaPaths, g1.G1BenchEnvCfg):
 def paths_env_cfg(ground: str, robot: str = "AnymalD") -> ArenaPaths:
     """`robot` following the paths on `ground`: 4 runs of each (path, speed) pair, on gravel 1.
 
-    The G1 walks forward only, so it follows the paths that face along.
+    The G1 walks forward only, so it follows the paths that face along. Overriding the paths or speeds later keeps
+    this number of envs: set `scene.num_envs` to match.
     """
     cfg = {"AnymalD": ArenaPathsEnvCfg, "G1": G1ArenaPathsEnvCfg}[robot]()
     cfg.arena.ground = ground
