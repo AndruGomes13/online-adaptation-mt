@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import isaaclab.sim as sim_utils
+import newton
 import numpy as np
 import torch
 import warp as wp
@@ -45,7 +46,6 @@ MPM_MAX_ITERATIONS = 36  # rheology solver iterations per step (Newton default 2
 PROXY_RELAXATION_MODE = "aitken"
 COUPLING_ITERATIONS = 5  # rigid-sand coupling iterations per step
 SAND_NAME = "sand"  # the scene entity the sand is spawned as
-
 # [m] how far ahead of its rest distance PhysX starts a contact of a collider with a margin (`collision_props`)
 PHYSX_CONTACT_BAND = 0.002
 
@@ -62,9 +62,9 @@ def _validate_reset_on_shared_grid(
 
     The check refuses any grid-backed warm start, but a particle warm start never reads its grid stress field back.
     """
-    data = self._last_step_data
     if self._stress_warmstart in ("grid", "smoothed"):
         return _validate_reset(self, world_mask)
+    data = self._last_step_data
     stress, data.ws_stress_field = data.ws_stress_field, None
     try:
         return _validate_reset(self, world_mask)
@@ -72,7 +72,10 @@ def _validate_reset_on_shared_grid(
         data.ws_stress_field = stress
 
 
-SolverImplicitMPM._validate_reset_warmstart_fields = _validate_reset_on_shared_grid  # noqa: SLF001
+if (
+    newton.__version__ == "1.6.1"
+):  # a later Newton must be checked again: it may read the field back
+    SolverImplicitMPM._validate_reset_warmstart_fields = _validate_reset_on_shared_grid  # noqa: SLF001
 
 
 @dataclass(frozen=True)

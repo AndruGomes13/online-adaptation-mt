@@ -73,8 +73,9 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   upstream reasons.
 - **One shared MPM grid with a particle stress warm start** (`separate_worlds=False`). Newton 1.6.1's per-world grids
   weaken the sand of worlds packed beside each other (a pushed box meets 180-270 N instead of about 340 N; fixed in
-  Newton 1.9). 4-env strip runs crossed 0/32 with 7 blow-ups; on the shared grid 12/28 with 1, as one world alone
-  (6/12). Newton 1.6.1 refuses per-env resets on a shared grid, so `mpm.py` patches its private check
+  Newton 1.9). 4-env strip runs on per-world grids crossed 1/24 with 2 blow-ups; on the shared grid 12/28 with 1, as
+  one world alone (6/12). The envs' sand is kept apart only by their spacing, so a blow-up can throw particles into a
+  neighbour's. Newton 1.6.1 refuses per-env resets on a shared grid, so `mpm.py` patches its private check
   (`_validate_reset_warmstart_fields`); drop the patch once Newton allows it. MPM results from before this change are
   not comparable.
 

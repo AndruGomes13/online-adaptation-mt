@@ -49,7 +49,7 @@ def test_resetting_one_env_clears_only_its_sand_history() -> None:
             return [wp.to_torch(s.mpm.particle_stress).clone() for s in states]  # ty: ignore[missing-attribute]
 
         before = stress()
-        assert all(float(s[world == 1].abs().max()) > 0.0 for s in before)
+        assert all(float(s[world == w].abs().max()) > 0.0 for s in before for w in (0, 1))
 
         reset_sand_history(env, torch.tensor([0], device=env.device))
 
