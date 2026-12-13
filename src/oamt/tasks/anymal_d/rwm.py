@@ -279,12 +279,11 @@ class ArenaAdaptRunnerCfg(BenchMixedRwmUImaginationRunnerCfg):
 
     The world model is fitted to the arena's real steps; the policy is updated on them and on rollouts imagined from
     them, penalized with the ensemble's disagreement. Its real-step budget is the env count x 24 x the iterations.
-    For a model-free baseline on the same steps: `agent.algorithm.num_imagined_envs=0`.
     """
 
     experiment_name = "anymal_d_arena_adapt"
     run_name = "adapt"
-    max_iterations = 300
+    max_iterations = 500
 
     def __post_init__(self) -> None:
         super().__post_init__()

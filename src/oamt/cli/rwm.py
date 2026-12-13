@@ -151,7 +151,7 @@ def forecast(
     seed: int = 42,
     device: str = "cuda:0",
     overrides: tuple[str, ...] = (),
-) -> dict[int, float]:
+) -> None:
     """Relative error of a world model's autoregressive forecasts along a dataset's recorded actions.
 
     Each forecast is conditioned on the recorded history before its start, then rolls the model's mean prediction
@@ -182,8 +182,7 @@ def forecast(
     algorithm.use_real_rollouts = False
     algorithm.num_imagined_envs = 1  # MBPOPPO refuses to train on nothing; nothing is trained here
     env = DatasetEnv(env_cfg, agent_cfg, str(dataset.resolve()), num_envs, device)
-    replay = algorithm.world_model_cfg
-    replay.replay_buffer_capacity = num_envs * (int(env.max_episode_length) + 1)
+    algorithm.world_model_cfg.replay_buffer_capacity = num_envs * (int(env.max_episode_length) + 1)
     alg = cast(MBPOPPO, create_rsl_rl_runner(env, agent_cfg).alg)
     torch.manual_seed(seed)
     with torch.inference_mode():
@@ -193,19 +192,16 @@ def forecast(
             obs, rewards, dones, extras = env.step(torch.zeros(num_envs, env.num_actions))
             alg.process_env_step(obs, rewards, dones, extras)
     dynamics = alg.dynamics
-    batches = -(-num_trajectories // dynamics.num_eval_trajectories)
-    errors = {}
+    dynamics.num_eval_trajectories = num_trajectories
     for horizon in horizons:
         dynamics.eval_trajectory_length = horizon
-        with torch.inference_mode():
-            results = [dynamics.evaluate() for _ in range(batches)]
-        if not results[0]:
+        result = dynamics.evaluate()
+        if not result:
             raise ValueError(
                 f"no recorded episode covers a {horizon}-step forecast and its history"
             )
-        errors[horizon] = float(torch.stack([r["autoregressive_error"] for r in results]).mean())
-        print(f"forecast {horizon:4d} steps: relative error {errors[horizon]:.4f}")  # noqa: T201  # CLI report
-    return errors
+        error = float(result["autoregressive_error"])
+        print(f"forecast {horizon:4d} steps: relative error {error:.4f}")  # noqa: T201  # CLI report
 
 
 @app.command
