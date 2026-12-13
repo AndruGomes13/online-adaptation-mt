@@ -43,6 +43,9 @@ def blind_on_physx(cfg: LocomotionVelocityRoughEnvCfg) -> None:
     # contact only up to |f_x| + |f_y| <= mu f_n and creeps below it, so a foot pushing diagonally gets about mu / sqrt(2)
     # (0.2 on 0.3 ice); the elliptic cone holds the full mu in every direction, as PhysX does
     physics.newton_mjwarp.solver_cfg.cone = "elliptic"
+    # and the friction rows a hundredth of the normal row's regularization, so a foot pushed below the limit holds
+    # as on PhysX instead of creeping
+    physics.newton_mjwarp.solver_cfg.impratio = 100.0
     cfg.scene.height_scanner = None
     cfg.observations.policy.height_scan = None
 
