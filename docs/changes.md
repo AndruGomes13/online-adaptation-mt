@@ -122,5 +122,5 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   compliant, 10 rough), 5 cm deep in the first curriculum row to 30 cm in the last; a pit is a rigid floor and rim.
   The contact sensor does not see the sand, so the air-time reward also counts a foot the sand pushes over 1 N as in
   contact (`contacts.py`); a base below the sand's surface ends the episode.
-  Its sand reaches down to rho_c 500: under an ANYmal-D foot sphere, the G1 box's fit (3310) sinks 2.3 cm at 15 kg
-  where the strip's MPM sand sinks 8.9 cm. Only the MPM firm sand (friction 0.9) matches it.
+  Its sand reaches down to rho_c 500: at 15 kg, a 3.15 cm ANYmal-D foot sphere sinks 2.3 cm under the G1 box's fit
+  (3310) against 8.9 cm in the strip's MPM sand. The fit matches the MPM firm sand (friction 0.9) at 15-20 kg.
