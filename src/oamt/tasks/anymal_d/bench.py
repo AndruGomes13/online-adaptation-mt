@@ -7,10 +7,12 @@ from typing import cast
 
 from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 from isaaclab.utils import configclass
+from isaaclab_rl.rsl_rl import RslRlSymmetryCfg
 from isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg import (
     AnymalDRoughPPORunnerCfg,
 )
 from isaaclab_tasks.core.velocity.config.anymal_d.rough_env_cfg import AnymalDRoughEnvCfg
+from isaaclab_tasks.core.velocity.mdp.symmetry import anymal
 
 from oamt.grounds.soil import Foot
 from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
@@ -94,6 +96,9 @@ class BenchMixedEnvCfg(BenchRoughEnvCfg):
         use_mixed_ground(self)
 
 
+BenchMixedSymEnvCfg = BenchMixedEnvCfg  # the runner adds the symmetry
+
+
 @configclass
 class BenchPPORunnerCfg(AnymalDRoughPPORunnerCfg):
     max_iterations = 1500
@@ -119,3 +124,15 @@ class BenchMixedPPORunnerCfg(BenchPPORunnerCfg):
     # TODO: give the critic RMA phase 1's privileged groups (`env_factors`, `height_scan`; the env must build them, as
     # RMA's Mixed env does), so that PPO vs RMA compares the actors and not the critics.
     experiment_name = "anymal_d_bench_mixed"
+
+
+@configclass
+class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_sym"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        # Isaac Lab's mirrors follow the robot's joint order, the pinned one on PhysX (not on Newton)
+        self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
+            use_data_augmentation=True, data_augmentation_func=anymal.compute_symmetric_states
+        )
