@@ -121,12 +121,6 @@ class ArenaPaths(Arena):
             rel_standing_envs=0.0,
             ranges=replace(command.ranges, heading=None),
         )
-        self.scene.num_envs = 4 * self.pairs()
-
-    def pairs(self) -> int:
-        """How many (path, speed) pairs the envs cycle over."""
-        command = cast(ArenaPathCommandCfg, self.commands.base_velocity)
-        return len(command.paths) * len(command.speeds)
 
 
 @configclass
@@ -136,19 +130,22 @@ class ArenaPathsEnvCfg(ArenaPaths, BenchFlatEnvCfg):
 
 @configclass
 class G1ArenaPathsEnvCfg(ArenaPaths, g1.G1BenchEnvCfg):
-    """The G1's benchmark task following the arena's paths that face along: it walks forward only."""
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        command = cast(ArenaPathCommandCfg, self.commands.base_velocity)
-        command.paths = [name for name, spec in PATHS.items() if spec.facing]
-        self.scene.num_envs = 4 * self.pairs()
+    """The G1's benchmark task following the arena's paths."""
 
 
 def paths_env_cfg(ground: str, robot: str = "AnymalD") -> ArenaPaths:
+    """`robot` following the paths on `ground`: 4 runs of each (path, speed) pair, on gravel 1.
+
+    The G1 walks forward only, so it follows the paths that face along.
+    """
     cfg = {"AnymalD": ArenaPathsEnvCfg, "G1": G1ArenaPathsEnvCfg}[robot]()
     cfg.arena.ground = ground
+    command = cast(ArenaPathCommandCfg, cfg.commands.base_velocity)
+    if robot == "G1":
+        command.paths = [name for name, spec in PATHS.items() if spec.facing]
+    runs = 4
     if ground == "gravel":
         use_physx(cfg)
-        cfg.scene.num_envs = cfg.pairs()  # ~3.5k stones each
+        runs = 1  # ~3.5k stones each
+    cfg.scene.num_envs = runs * len(command.paths) * len(command.speeds)
     return cfg
