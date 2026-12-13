@@ -241,14 +241,14 @@ def summarize(out: Path) -> None:
         ),
         *(
             _table(
-                f"Arena tracking, mean over segments: {title}",
+                f"Arena tracking: {title}",
                 {g: _column(e, f"Tracking/{key}") for g, e in tracking.items()},
                 3,
             )
             for key, title in (
-                ("speed_error_mps", "planar speed error [m/s]"),
-                ("yaw_rate_error_radps", "yaw rate error [rad/s]"),
-                ("response_s", "response time [s]"),
+                ("speed_error_mps", "planar speed error, mean over segments [m/s]"),
+                ("yaw_rate_error_radps", "size of the yaw rate error, mean over segments [rad/s]"),
+                ("response_s", "response time, mean over segments [s]"),
                 ("fell", "fell"),
                 ("left", "left the arena"),
             )
