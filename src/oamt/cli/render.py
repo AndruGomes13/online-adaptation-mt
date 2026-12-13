@@ -24,6 +24,7 @@ from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper  # noqa: E402
 from isaaclab_visualizers.newton import NewtonRTXVisualizerCfg  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
+from oamt.arena.env import Arena  # noqa: E402
 from oamt.cli.eval import load_policy, task_cfgs  # noqa: E402
 from oamt.course.env import CourseEnvCfg  # noqa: E402
 from oamt.grounds.base import GroundsTerm  # noqa: E402
@@ -62,11 +63,13 @@ def grid_mesh(
 
 
 def _add_water(env_cfg: ManagerBasedRLEnvCfg) -> None:
-    """A translucent box filling each water pool of a strip or course."""
+    """A translucent box filling each water pool of a strip, course or arena."""
     if isinstance(env_cfg, Strip):
         pairs = [(env_cfg.strip.ground, env_cfg.strip.layout().pit)]
     elif isinstance(env_cfg, CourseEnvCfg):
         pairs = [(g, env_cfg.course.patch(i)) for i, g in enumerate(env_cfg.course.grounds)]
+    elif isinstance(env_cfg, Arena):
+        pairs = [(env_cfg.arena.ground, env_cfg.arena.patch)]
     else:
         return
     for name, patch in pairs:

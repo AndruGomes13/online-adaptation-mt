@@ -269,10 +269,15 @@ def material_env_cfg(ground: str, long: bool = False, robot: str = "AnymalD") ->
     }.items():
         setattr(cfg.strip, field, value)
     if ground == "gravel":
-        physics = cfg.sim.physics
-        assert isinstance(physics, RoughPhysicsCfg)
-        physics.default = physics.ovphysx
+        use_physx(cfg)
     return cfg
+
+
+def use_physx(cfg: Walk) -> None:
+    """Gravel's stones hold on PhysX only."""
+    physics = cfg.sim.physics
+    assert isinstance(physics, RoughPhysicsCfg)
+    physics.default = physics.ovphysx
 
 
 def strip_task(task: str) -> str:
@@ -280,7 +285,10 @@ def strip_task(task: str) -> str:
     spec = gym.spec(task)
     if spec.entry_point == STRIP_ENV:
         return task
-    module, name = spec.kwargs["env_cfg_entry_point"].split(":")
+    entry = spec.kwargs["env_cfg_entry_point"]
+    if not isinstance(entry, str):
+        raise ValueError(f"{task} is not a velocity task to put on the strip")
+    module, name = entry.split(":")
     base = getattr(importlib.import_module(module), name)
     if f"{task}-Strip" not in gym.registry:
         gym.register(

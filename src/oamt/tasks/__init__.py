@@ -1,5 +1,6 @@
 """Gym registrations. Importing this module registers every task."""
 
+import importlib
 from collections.abc import Callable
 
 import gymnasium as gym
@@ -106,13 +107,10 @@ for _task_id, _env, _runner in [
     )
 
 
-def _material_cfg(ground: str, long: bool, robot: str) -> Callable[[], object]:
-    def cfg() -> object:
-        from oamt.strip.env import material_env_cfg  # noqa: PLC0415  # loads the configs only when used
-
-        return material_env_cfg(ground, long, robot)
-
-    return cfg
+def _lazy_cfg(entry: str, *args: object) -> Callable[[], object]:
+    """`entry` (module:function) called with `args`, imported only when the task is made."""
+    module, name = entry.split(":")
+    return lambda: getattr(importlib.import_module(module), name)(*args)
 
 
 def material_task(ground: str, long: bool = False, robot: str = "AnymalD") -> str:
@@ -123,10 +121,11 @@ def material_task(ground: str, long: bool = False, robot: str = "AnymalD") -> st
 _G1_RUNNER = f"{_G1_BENCH}:G1BenchMixedPPORunnerCfg"
 # the strip and course tasks' runner, per robot
 _WALK_RUNNER = {"AnymalD": f"{_BENCH}:BenchFlatPPORunnerCfg", "G1": _G1_RUNNER}
-_TILES, _STRIP, _COURSE = (
+_TILES, _STRIP, _COURSE, _ARENA = (
     "oamt.mixed_tiles.tiles_env:TilesEnv",
     "oamt.strip.crossing_env:StripEnv",
     "oamt.course.course_env:CourseEnv",
+    "oamt.arena.arena_env:ArenaEnv",
 )
 for _id, _entry, _cfg, _runner in [
     (
@@ -152,8 +151,19 @@ for _id, _entry, _cfg, _runner in [
         },
     )
 
+
 for _robot, _runner in _WALK_RUNNER.items():
     for _ground in PITS:
+        gym.register(
+            id=f"Oamt-Arena-{_ground.title().replace('_', '')}-{_robot}",
+            entry_point=_ARENA,
+            disable_env_checker=True,
+            kwargs={
+                "default_agent": "rsl_rl",
+                "env_cfg_entry_point": _lazy_cfg("oamt.arena.env:arena_env_cfg", _ground, _robot),
+                "rsl_rl_cfg_entry_point": _runner,
+            },
+        )
         for _long in (False, True):
             gym.register(
                 id=material_task(_ground, _long, _robot),
@@ -161,7 +171,9 @@ for _robot, _runner in _WALK_RUNNER.items():
                 disable_env_checker=True,
                 kwargs={
                     "default_agent": "rsl_rl",
-                    "env_cfg_entry_point": _material_cfg(_ground, _long, _robot),
+                    "env_cfg_entry_point": _lazy_cfg(
+                        "oamt.strip.env:material_env_cfg", _ground, _long, _robot
+                    ),
                     "rsl_rl_cfg_entry_point": _runner,
                 },
             )
