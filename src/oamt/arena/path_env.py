@@ -12,7 +12,9 @@ from oamt.arena.path_task import ArenaPathCommand, ArenaPathCommandCfg, ArenaPat
 from oamt.arena.paths import PATHS, Outcome, PathSet, PathTracker, episode_log
 from oamt.course.env import diverged
 
-EPISODE_SLACK = 5.0  # [s] past the longest run's timeout, so that the run ends its episode
+EPISODE_SLACK = (
+    5.0  # [s] past the longest run's timeout: the episode's length, which the runs end first
+)
 
 
 class PathEnv(ArenaEnv):
@@ -35,14 +37,12 @@ class PathEnv(ArenaEnv):
             )
         longest = paths.length.max().item() / min(command.speeds)
         cfg.arena.max_time = command.timeout_factor * longest + EPISODE_SLACK
+        super().__init__(cfg, render_mode, **kwargs)  # resets nothing
+        mass = float(self.scene["robot"].data.body_mass.torch[0].sum())
         self.tracker = PathTracker(
-            paths, cfg.scene.num_envs, cfg.sim.dt * cfg.decimation, mass=0.0, device=cfg.sim.device
+            self.command.paths, self.num_envs, self.step_dt, mass, self.device
         )
         self._tracked_step = -1
-        super().__init__(cfg, render_mode, **kwargs)
-        robot = self.scene["robot"]
-        self.tracker.paths = self.command.paths  # on the sim device
-        self.tracker.mass = float(robot.data.body_mass.torch[0].sum())
         self._start(torch.arange(self.num_envs, device=self.device))
 
     @property

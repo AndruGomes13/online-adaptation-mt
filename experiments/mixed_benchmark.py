@@ -39,9 +39,8 @@ STRIP_ARGS = ["--num-envs", "96", "--episodes-per-env", "1"]
 STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"]
 # 64 crossings or course runs: a share's 95% interval is at most about +-0.12
 ARGS_64 = ["--num-envs", "64", "--episodes-per-env", "1"]
-# 4 runs of each (path, speed) pair; gravel's stones allow 1
-PATHS_ARGS = ["--num-envs", "40", "--episodes-per-env", "1"]
-GRAVEL_PATHS_ARGS = ["--num-envs", "10", "--episodes-per-env", "1"]
+# the task's own envs: 4 runs of each (path, speed) pair, gravel 1
+PATHS_ARGS = ["--episodes-per-env", "1"]
 
 
 def conditions(robot: Robot) -> dict[str, tuple[str, list[str]]]:
@@ -54,10 +53,7 @@ def conditions(robot: Robot) -> dict[str, tuple[str, list[str]]]:
         **{f"long_{g}": (material_task(g, long=True, robot=robot), ARGS_64) for g in PITS},
         "course": (f"Oamt-Course-{robot}", ARGS_64),
         **{
-            f"paths_{g}": (
-                arena_task("Paths", g, robot),
-                GRAVEL_PATHS_ARGS if g == "gravel" else PATHS_ARGS,
-            )
+            f"paths_{g}": (arena_task("Paths", g, robot), PATHS_ARGS)
             for g in (PITS if robot == "AnymalD" else ())
         },
     }

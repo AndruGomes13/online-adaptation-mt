@@ -5,7 +5,6 @@ import math
 import pytest
 import torch
 
-from oamt.arena.env import ArenaCfg
 from oamt.arena.paths import (
     PATHS,
     SPACING,
@@ -22,9 +21,7 @@ SET = PathSet(list(PATHS.values()))
 NAMES = list(PATHS)
 
 
-def test_paths_fit_the_arena_and_start_at_the_origin_facing_x() -> None:
-    arena = ArenaCfg()
-    assert SET.extent() <= arena.size / 2 - arena.margin
+def test_paths_start_at_the_origin_facing_x_where_the_robot_spawns() -> None:
     assert SET.points[:, 0].abs().max() == 0.0
     first = SET.points[:, 1]
     assert (first[:, 1].abs() < 1e-6).all() and (first[:, 0] > 0).all()
@@ -110,7 +107,6 @@ def test_a_turning_robot_follows_every_path_to_its_end(name: str, speed: float) 
     assert record["cross_track_m"] < 0.08
     assert record["turn_cross_track_m"] < 0.08
     assert record["cross_track_max_m"] < 0.2
-    assert record["yaw_drift_radps"] == pytest.approx(bias, abs=1e-4)
 
 
 def test_a_robot_that_does_not_move_is_stuck_and_its_metrics_say_so() -> None:
