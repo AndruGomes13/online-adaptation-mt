@@ -1,8 +1,10 @@
-"""What the benchmark sets on any robot's rough velocity task: PhysX, no height scan, and the compliant grounds."""
+"""What the benchmark sets on any robot's rough velocity task: PhysX, no height scan, the compliant grounds and sand."""
 
 from typing import cast
 
 from isaaclab.managers import EventTermCfg as EventTerm
+from isaaclab.managers import SceneEntityCfg
+from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 from isaaclab.utils import configclass, replace
 from isaaclab_tasks.core.velocity.velocity_env_cfg import (
@@ -11,8 +13,15 @@ from isaaclab_tasks.core.velocity.velocity_env_cfg import (
     RoughPhysicsCfg,
 )
 
+from oamt.sand import contacts as sand_contacts
+from oamt.sand.rft_action import ElastoplasticCfg, RFTBodyCfg, RFTSandActionCfg, SandBedCfg
 from oamt.tasks import mdp as oamt_mdp
-from oamt.terrain.mixed import COMPLIANT_TILE, MixedTerrainImporterCfg, SunkenFlatTerrainCfg
+from oamt.terrain.mixed import (
+    COMPLIANT_TILE,
+    SAND_TILE,
+    MixedTerrainImporterCfg,
+    SunkenFlatTerrainCfg,
+)
 
 # Ground compliance levels [N/m]; damping scales with sqrt(k) to keep the damping ratio of the soft level.
 HARD_STIFFNESS = 0.0
@@ -76,3 +85,35 @@ def use_mixed_ground(cfg: LocomotionVelocityRoughEnvCfg) -> None:
         "static_friction_range": DR_STATIC_FRICTION,
         "dynamic_friction_range": DR_DYNAMIC_FRICTION,
     }
+
+
+# the sand material per env: xi 0.6x-1.4x the calibrated 3.5e6 N/m^3 (`NEWTON_SAND_MU06`)
+SAND_DR = SandBedCfg(
+    rho_c_range=(2000.0, 4600.0), mu_int_range=(0.6, 0.6), mu_surf_range=(0.5, 1.0)
+)
+
+
+def add_sand_pits(
+    cfg: LocomotionVelocityRoughEnvCfg, bodies: list[RFTBodyCfg], base_body: str
+) -> None:
+    """Turn 5 of the Mixed ground's 20 columns into sand pits (10 rough, 5 compliant, 5 sand).
+
+    The sand acts on `bodies`; the air-time reward counts its support as contact, and the episode ends when
+    `base_body` (not a sand body, so it falls through the sand) sinks below the sand's surface.
+    """
+    terrain = cfg.scene.terrain
+    assert terrain.terrain_generator is not None
+    terrain.terrain_generator.sub_terrains[SAND_TILE] = SunkenFlatTerrainCfg(proportion=0.5)
+    # elastoplastic: pure 3D-RFT chatters on the feet
+    cfg.actions.sand = RFTSandActionCfg(  # ty: ignore[missing-attribute]  # the actions cfg takes any term
+        asset_name="robot",
+        bodies=bodies,
+        bed=SAND_DR,
+        terrain=True,
+        elastoplastic=ElastoplasticCfg(),
+    )
+    cfg.rewards.feet_air_time.func = sand_contacts.feet_air_time
+    cfg.terminations.base_in_sand = DoneTerm(  # ty: ignore[missing-attribute]
+        func=sand_contacts.body_below_sand,
+        params={"asset_cfg": SceneEntityCfg("robot", body_names=base_body)},
+    )
