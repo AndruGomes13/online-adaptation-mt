@@ -1,7 +1,11 @@
 """G1 left-right symmetry augmentation for PPO (rsl_rl `symmetry_cfg`): a mirrored copy of each sample.
 
-The mirror is a column permutation and a sign per column, built term by term from the observation manager. Groups
-not in `MIRRORED_GROUPS` are copied unmirrored, as in Isaac Lab. The ANYmal uses Isaac Lab's own function.
+The mirror is a column permutation and a sign per column, built term by term from the observation manager. Only
+the `policy` group is mirrored; the other groups are copied unmirrored, as in Isaac Lab. The ANYmal uses Isaac Lab's
+own function.
+
+TODO: symmetry could be the default for the blind PPO, RMA and RWM runners, but RMA's and RWM's own groups
+(`env_factors`, `height_scan`, `history`, the world model's) need mirrors first.
 """
 
 from __future__ import annotations
@@ -13,7 +17,6 @@ from tensordict import TensorDict
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
-    from isaaclab.envs.mdp.actions.joint_actions import JointAction
 
 # polar vectors (velocity, gravity), axial ones (angular velocity) and the (vx, vy, yaw rate) command
 _VECTOR_SIGNS = {
@@ -23,10 +26,6 @@ _VECTOR_SIGNS = {
     "velocity_commands": (1.0, -1.0, -1.0),
 }
 _JOINT_TERMS = ("joint_pos", "joint_vel", "actions")
-# TODO: symmetry could be the default for the blind PPO, RMA and RWM runners, but RMA's and RWM's own groups
-# (`env_factors`, `height_scan`, `history`, the world model's) need mirrors here first.
-MIRRORED_GROUPS = ("policy",)
-
 # From the joint axes in the USD: the roll and yaw joints (the waist's `torso_joint` is a yaw) and the fingers
 # `one` to `six` (z axes) negate; the finger `zero` (y axis) does not.
 _NEGATED = (
@@ -84,16 +83,13 @@ def compute_symmetric_states(
 ) -> tuple[TensorDict | None, torch.Tensor | None]:
     """rsl_rl's `data_augmentation_func`: the samples followed by their mirrored copy."""
     base = cast("ManagerBasedRLEnv", env.unwrapped)
-    term = cast("JointAction", base.action_manager.get_term("joint_pos"))
-    # the actions' joint order, which the joint terms share
-    joints = tuple(term._joint_names)  # noqa: SLF001
+    # the order of the actions and joint observations, which take every joint
+    joints = tuple(base.scene["robot"].joint_names)
     obs_aug = None
     if obs is not None:
         obs_aug = obs.repeat(2)
-        for group in MIRRORED_GROUPS:
-            if group in obs:
-                mirrored = _apply(obs[group], *group_symmetry(base, group, joints))
-                obs_aug[group][obs.batch_size[0] :] = mirrored
+        mirrored = _apply(obs["policy"], *group_symmetry(base, "policy", joints))
+        obs_aug["policy"][obs.batch_size[0] :] = mirrored
     actions_aug = None
     if actions is not None:
         actions_aug = torch.cat([actions, _apply(actions, *joint_symmetry(joints))])
