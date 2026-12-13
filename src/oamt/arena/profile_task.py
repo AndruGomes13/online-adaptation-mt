@@ -39,8 +39,7 @@ class ArenaProfileCommand(UniformVelocityCommand):
         super().__init__(cfg, env)
 
     def _resample_command(self, env_ids: Sequence[int] | slice) -> None:
-        self.is_heading_env[env_ids] = False
-        self.is_standing_env[env_ids] = False
+        self.vel_command_b[env_ids] = 0.0  # until the next update; a reset alone runs none
 
     def _update_command(self) -> None:
         env = cast("ManagerBasedRLEnv", self._env)

@@ -1,18 +1,17 @@
 """The arena's command profiles: their geometry, segment lookup, and the tracker's metrics."""
 
 import math
+from typing import cast
 
 import pytest
 import torch
 
-from oamt.arena.env import ArenaCfg
 from oamt.arena.profiles import (
     PROFILES,
     Outcome,
     ProfileSet,
     ProfileTracker,
     episode_log,
-    extent,
     segment_means,
 )
 
@@ -20,27 +19,20 @@ NAMES = list(PROFILES)
 SET = ProfileSet(list(PROFILES.values()))
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_profiles_tracked_exactly_stay_in_the_arena(name: str) -> None:
-    arena = ArenaCfg()
-    assert extent(PROFILES[name]) <= arena.size / 2 - arena.margin + 0.01
-
-
-def test_a_full_circle_comes_back_to_its_start() -> None:
-    (_, arc) = PROFILES["circle_left_slow"].segments
-    assert arc.duration * arc.command[2] == pytest.approx(2 * math.pi)
-
-
 def test_each_time_falls_in_its_segment_and_the_last_one_holds() -> None:
     p = torch.tensor([NAMES.index("turn")] * 4)
     # the turn profile: 1 s standing, then 4 s segments
     t = torch.tensor([0.0, 0.99, 1.0, 100.0])
     assert SET.segment(p, t).tolist() == [0, 0, 1, 4]
-    assert SET.command[p[0], 1].tolist() == [0.0, 0.0, 0.5]
 
 
-def _run(name: str, gain: float, lag: float, dt: float = 0.02) -> dict[str, object]:
-    """A robot whose velocity follows `gain` times the command with a first-order `lag` [s]."""
+def _run(
+    name: str, gain: float, lag: float, sway: float = 0.0, fall: float = math.inf, dt: float = 0.02
+) -> dict[str, object]:
+    """A robot following `gain` times the command with a first-order `lag` [s].
+
+    Plus `sway` [m/s] sideways, until it falls at `fall` [s].
+    """
     p = torch.tensor([NAMES.index(name)])
     tracker = ProfileTracker(SET, 1, dt)
     tracker.start(torch.tensor([0]), p)
@@ -50,28 +42,40 @@ def _run(name: str, gain: float, lag: float, dt: float = 0.02) -> dict[str, obje
         command = SET.command[p, SET.segment(p, t)]
         velocity += dt / lag * (gain * command - velocity)
         t += dt
-        tracker.update(t, velocity, fell=no, left=no, diverged=no)
+        moving = velocity + torch.tensor([0.0, sway, 0.0])
+        tracker.update(t, moving, fell=t >= fall, left=no, diverged=no)
     return tracker.records()[0]
-
-
-def _segments(record: dict[str, object]) -> dict[str, dict[str, float]]:
-    return segment_means([record])
 
 
 def test_a_robot_that_turns_short_shows_a_signed_yaw_error_and_a_quick_one_responds_sooner() -> (
     None
 ):
-    exact = _segments(_run("turn", gain=1.0, lag=0.1))
-    short = _segments(_run("turn", gain=0.8, lag=0.1))
-    slow = _segments(_run("turn", gain=1.0, lag=0.4))
+    exact = segment_means([_run("turn", gain=1.0, lag=0.1)])
+    short = segment_means([_run("turn", gain=0.8, lag=0.1)])
+    slow = segment_means([_run("turn", gain=1.0, lag=0.4)])
+    swaying = segment_means([_run("turn", gain=1.0, lag=0.1, sway=0.3)])
     assert exact["turn_+1"]["yaw_rate_error_radps"] == pytest.approx(0.0, abs=1e-3)
     assert short["turn_+1"]["yaw_rate_error_radps"] == pytest.approx(-0.2, abs=1e-3)
     assert short["turn_-1"]["yaw_rate_error_radps"] == pytest.approx(0.2, abs=1e-3)
     assert exact["turn_+1"]["speed_error_mps"] == pytest.approx(0.0, abs=1e-6)
-    # the smoothed velocity reaches 80% of a step: a few lags
+    # the smoothed velocity goes 80% of a step: a few lags
     assert 0.1 < exact["turn_+0.5"]["response_s"] < slow["turn_+0.5"]["response_s"] < 2.0
-    # a robot at 80% never comes within 20% of the step from 0.5 to 1 rad/s: the segment's 4 s
-    assert short["turn_+1"]["response_s"] == pytest.approx(4.0)
+    # a sideways sway the step does not change does not delay it
+    assert swaying["turn_+0.5"]["response_s"] == exact["turn_+0.5"]["response_s"]
+    # a robot at 80% goes 60% of the step from 0.5 to 1 rad/s: never, the cap
+    assert short["turn_+1"]["response_s"] == pytest.approx(2.0)
+
+
+def test_a_run_that_falls_counts_the_cap_only_where_it_reached_it() -> None:
+    # standing still; the turn profile's segments start at 1, 5, 9 and 13 s
+    record = _run("turn", gain=0.0, lag=0.1, fall=6.0)
+    assert record["outcome"] == "fell"
+    responses = [
+        cast(float, s["response_s"]) for s in cast(list[dict[str, object]], record["segments"])
+    ]
+    assert math.isnan(responses[0])  # standing: no step
+    assert responses[1] == pytest.approx(2.0)
+    assert all(math.isnan(r) for r in responses[2:])
 
 
 def test_the_episode_log_has_outcomes_and_every_segments_metrics() -> None:

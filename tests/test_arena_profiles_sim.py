@@ -16,7 +16,7 @@ from isaaclab_tasks.utils import resolve_task_config
 
 import oamt.tasks  # noqa: F401
 from oamt.arena.profile_env import ProfileEnv
-from oamt.arena.profiles import PROFILES
+from oamt.arena.profiles import PROFILES, RESPONSE_CAP
 
 TASK = "Oamt-Arena-Tracking-Foam-AnymalD"
 
@@ -43,6 +43,6 @@ def test_a_robot_standing_still_runs_every_profile_to_its_end_and_tracks_none() 
             yaw_rate = cast(list[float], segment["command"])[2]
             assert segment["yaw_rate_error_radps"] == pytest.approx(-yaw_rate, abs=0.05)
             assert cast(float, segment["speed_error_mps"]) < 0.05
-            assert segment["response_s"] == pytest.approx(4.0)  # never: the segment's length
+            assert segment["response_s"] == pytest.approx(RESPONSE_CAP)  # never
         env.reset()  # `oamt-eval` resets between policies, outside inference mode
         env.close()
