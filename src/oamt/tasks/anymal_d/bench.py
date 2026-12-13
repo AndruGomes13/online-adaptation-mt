@@ -41,6 +41,8 @@ class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
         super().__post_init__()
         blind_on_physx(self)
         pin_joint_order(self)
+        # Isaac Lab's symmetry function mirrors in the robot's joint order: PhysX's, which is `JOINT_NAMES`
+        self.scene.robot.joint_ordering = "physx"
 
 
 @configclass
@@ -132,7 +134,6 @@ class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
-        # Isaac Lab's mirrors follow the robot's joint order, the pinned one on PhysX (not on Newton)
         self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
             use_data_augmentation=True, data_augmentation_func=anymal.compute_symmetric_states
         )

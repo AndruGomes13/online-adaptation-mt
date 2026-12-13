@@ -37,7 +37,7 @@ POLICY_TERMS = [
 def fake_env() -> "ManagerBasedRLEnv":
     """The parts of an env that `compute_symmetric_states` reads."""
     env = SimpleNamespace(
-        action_manager=SimpleNamespace(get_term=lambda _: SimpleNamespace(_joint_names=G1_JOINTS)),
+        scene={"robot": SimpleNamespace(joint_names=G1_JOINTS)},
         observation_manager=SimpleNamespace(
             active_terms={"policy": [name for name, _ in POLICY_TERMS]},
             group_obs_term_dim={"policy": [(size,) for _, size in POLICY_TERMS]},
@@ -66,7 +66,8 @@ def test_g1_gets_one_mirrored_copy_and_leaves_other_groups_alone() -> None:
     obs = TensorDict(
         {"policy": torch.randn(3, 12 + 3 * n), "history": torch.randn(3, 7)}, batch_size=[3]
     )
-    obs_aug, actions_aug = compute_symmetric_states(fake_env(), obs, torch.randn(3, n))
+    actions = torch.randn(3, n)
+    obs_aug, actions_aug = compute_symmetric_states(fake_env(), obs, actions)
     assert obs_aug is not None and actions_aug is not None
     assert obs_aug.batch_size[0] == 6 and actions_aug.shape == (6, n)
     assert torch.equal(obs_aug["history"], obs["history"].repeat(2, 1))
@@ -74,3 +75,8 @@ def test_g1_gets_one_mirrored_copy_and_leaves_other_groups_alone() -> None:
     assert torch.equal(
         obs_aug["policy"][3:, 9:12], obs["policy"][:, 9:12] * torch.tensor([1.0, -1.0, -1.0])
     )
+    # the left hip roll of each joint block (positions, velocities, last actions) and of the actions
+    left, right = G1_JOINTS.index("left_hip_roll_joint"), G1_JOINTS.index("right_hip_roll_joint")
+    for start in (12, 12 + n, 12 + 2 * n):
+        assert torch.equal(obs_aug["policy"][3:, start + left], -obs["policy"][:, start + right])
+    assert torch.equal(actions_aug[3:, left], -actions[:, right])
