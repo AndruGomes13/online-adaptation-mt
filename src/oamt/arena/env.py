@@ -170,14 +170,41 @@ class ArenaEnvCfg(Arena, BenchFlatEnvCfg):
 
 
 @configclass
+class ArenaWorldModelEnvCfg(ArenaEnvCfg):
+    """The arena as a place to learn: what `Walk` drops for evaluation, back as the benchmark trains with it.
+
+    The contact sensor, the training rewards, the world model's state, goal and label groups and the base-contact
+    termination, so that recorded labels and rewards mean what they mean on Mixed. `Walk` drops the sensor for the
+    MPM sand coupler, which no arena ground uses.
+    """
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        bench = BenchFlatEnvCfg()
+        self.scene.contact_forces = bench.scene.contact_forces
+        self.rewards = bench.rewards
+        self.terminations.base_contact = bench.terminations.base_contact
+        observations = self.observations
+        observations.state = bench.observations.state
+        observations.goal = bench.observations.goal
+        observations.labels = bench.observations.labels
+        # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
+        self.compute_final_obs = True
+
+
+@configclass
 class G1ArenaEnvCfg(Arena, g1.G1BenchEnvCfg):
     """The G1's benchmark task in the arena; it walks forward only."""
 
     arena: ArenaCfg = ArenaCfg(direction=(0.0, 0.0))
 
 
-def arena_env_cfg(ground: str, robot: str = "AnymalD") -> Arena:
-    cfg = {"AnymalD": ArenaEnvCfg, "G1": G1ArenaEnvCfg}[robot]()
+def arena_env_cfg(ground: str, robot: str = "AnymalD", world_model: bool = False) -> Arena:
+    """The arena of `ground` for `robot`; with `world_model`, the ANYmal-D's learning variant."""
+    if world_model and robot != "AnymalD":
+        raise ValueError("the arena's world-model variant exists for the ANYmal-D only")
+    configs = {"AnymalD": ArenaWorldModelEnvCfg if world_model else ArenaEnvCfg, "G1": G1ArenaEnvCfg}
+    cfg = configs[robot]()
     cfg.arena.ground = ground
     if ground == "gravel":
         use_physx(cfg)

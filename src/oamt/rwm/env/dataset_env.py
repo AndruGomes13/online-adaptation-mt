@@ -23,10 +23,12 @@ class DatasetEnv(VecEnv):
     """Vectorized environment that replays recorded transitions of a velocity-tracking task.
 
     The dataset is a sequence of steps recorded at the control rate. Each row holds the physical state, the action
-    that led to it, and the contact and termination events observed with it. The sequence is split into one
-    equally long segment per environment. Stepping ignores its actions and advances every environment along its
-    segment, so the observations reproduce the physical state, the labels and the applied action of the recorded
-    transitions. Velocity commands are sampled uniformly for each step, as they are not recorded.
+    that led to it, and the contact and termination events observed with it. Each file's last row ends an episode
+    (`oamt-rwm record` writes one file per episode), as does a row whose termination label is set. The sequence is
+    split into one equally long segment per environment. Stepping ignores its actions and advances every
+    environment along its segment, so the observations reproduce the physical state, the labels and the applied
+    action of the recorded transitions; after an episode ends, an environment continues from the next episode's
+    first row. Velocity commands are sampled uniformly for each step, as they are not recorded.
     """
 
     def __init__(
@@ -54,15 +56,16 @@ class DatasetEnv(VecEnv):
             if os.path.isdir(dataset_path)
             else [dataset_path]
         )
-        data = np.concatenate(
-            [np.loadtxt(file, delimiter=",", dtype=np.float32, ndmin=2) for file in files]
-        )
+        parts = [np.loadtxt(file, delimiter=",", dtype=np.float32, ndmin=2) for file in files]
+        data = np.concatenate(parts)
+        ends = np.zeros(len(data), dtype=bool)
+        ends[np.cumsum([len(part) for part in parts]) - 1] = True
         num_steps = len(data) // num_envs
-        data = (
-            torch.from_numpy(data[: num_steps * num_envs])
-            .to(device)
-            .unflatten(0, (num_envs, num_steps))
+        data, ends = (
+            torch.from_numpy(array[: num_steps * num_envs]).to(device).unflatten(0, (num_envs, num_steps))
+            for array in (data, ends)
         )
+        self._ends = ends
         self.max_episode_length = num_steps - 1
         self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long, device=device)
 
@@ -89,12 +92,18 @@ class DatasetEnv(VecEnv):
         return self._get_observations(self.episode_length_buf)
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
-        """Advance every environment along its segment and restart it at the end of the segment."""
+        """Advance every environment along its segment and restart it at the end of the segment.
+
+        An episode ends at the end of the segment or of a file (a time-out) or at a termination label. The row after
+        it is the next episode's first, so an environment whose episode ended moves on to it: its next transition
+        starts there, not at the state before the reset.
+        """
         steps = self.episode_length_buf + 1
         final_obs = self._get_observations(steps)
-        time_outs = steps >= self.max_episode_length
+        time_outs = (steps >= self.max_episode_length) | self._ends[self._env_ids, steps]
         dones = time_outs | (final_obs["labels"][:, -1] > 0.5)
-        self.episode_length_buf = torch.where(time_outs, 0, steps)
+        following = steps + dones.long()
+        self.episode_length_buf = torch.where(following >= self.max_episode_length, 0, following)
         extras = {"final_obs": final_obs, "final_obs_every_step": True, "time_outs": time_outs}
         return (
             self.get_observations(),

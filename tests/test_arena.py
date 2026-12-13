@@ -58,3 +58,13 @@ def test_every_arena_fits_its_ground(ground: str, robot: str) -> None:
     # the preset's backend, as building the env resolves it
     cfg.sim.physics = cfg.sim.physics.default  # ty: ignore[missing-attribute]
     GROUNDS[ground].add(cfg, cfg.arena.patch)
+
+
+def test_the_world_model_arena_records_what_mixed_trains_with() -> None:
+    cfg = arena_env_cfg("ice", world_model=True)
+    assert cfg.scene.contact_forces is not None and cfg.terminations.base_contact is not None
+    assert cfg.rewards.track_lin_vel_xy_exp is not None and cfg.compute_final_obs
+    for group in ("policy", "state", "goal", "labels"):
+        assert getattr(cfg.observations, group) is not None
+    with pytest.raises(ValueError, match="ANYmal-D only"):
+        arena_env_cfg("ice", "G1", world_model=True)

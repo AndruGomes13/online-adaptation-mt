@@ -47,21 +47,30 @@ class _Dataset(Protocol):
 @torch.inference_mode()
 def _rollout(
     env: VecEnv, policy: Callable[[TensorDict], torch.Tensor], num_steps: int
-) -> torch.Tensor:
-    """Rows of (state, action that led to it, labels observed with it), shape (num_envs, num_steps, columns)."""
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rows of (state, action that led to it, labels observed with it), shape (num_envs, num_steps, columns),
+    and whether the episode ended at each row, shape (num_envs, num_steps)."""
     obs = env.get_observations()
-    rows = []
+    rows, ends = [], []
     for _ in range(num_steps):
         actions = policy(obs)
         obs, _, dones, extras = env.step(actions)
         seen = obs.select("state", "labels")
-        # Isaac Lab 3.0 fills final_obs only on steps with a reset: a fall's row is the state before the reset
-        if dones.any():
-            final, done = extras["final_obs"], dones.bool()[:, None]  # the wrapper's dones are long
+        done = dones.bool()  # the wrapper's dones are long
+        # Isaac Lab 3.0 fills final_obs only on steps with a reset: an episode's last row is the state before it
+        if done.any():
+            final = extras["final_obs"]
             for group in ("state", "labels"):
-                seen[group] = torch.where(done, final[group], seen[group])
+                seen[group] = torch.where(done[:, None], final[group], seen[group])
         rows.append(torch.cat((seen["state"], actions, seen["labels"]), dim=-1))
-    return torch.stack(rows, dim=1)
+        ends.append(done)
+    return torch.stack(rows, dim=1), torch.stack(ends, dim=1)
+
+
+def split_episodes(rows: np.ndarray, ends: np.ndarray) -> list[np.ndarray]:
+    """One env's rows cut after every row that ends an episode; the last episode may be unfinished."""
+    cuts = np.flatnonzero(ends[:-1]) + 1
+    return np.split(rows, cuts)
 
 
 @app.command
@@ -76,14 +85,16 @@ def record(
     device: str = "cuda:0",
     overrides: tuple[str, ...] = (),
 ) -> None:
-    """Record a policy's transitions as an offline dataset, one CSV per env (upstream's format).
+    """Record a policy's transitions as an offline dataset, one CSV per episode (upstream's columns).
 
-    Episodes do not time out, so a dataset's sequence breaks only at falls, which its termination label marks.
+    Episodes are given a time limit beyond the recording, but a task may end them sooner (the arena's, at its own
+    time limit or when the robot leaves it). A file never runs across a reset: its last row is the state before it,
+    and a fall's termination label is set there. `DatasetEnv` ends an episode at the end of every file.
 
     Args:
         task: A `-WorldModel` task, whose env has the state and label groups.
         checkpoint: Policy checkpoint (`model_N.pt`).
-        output: Directory for `state_action_data_<env>.csv`.
+        output: Directory for `state_action_data_<env>_<episode>.csv`.
         num_envs: Robots recorded in parallel, one file each.
         num_steps: Control steps per robot.
         seed: Environment and torch seed.
@@ -111,13 +122,18 @@ def record(
         runner.load(str(checkpoint), {"actor": True, "world_model": False}, map_location=device)
         torch.manual_seed(seed)
         env.reset()
-        data = _rollout(env, runner.get_inference_policy(device), num_steps).cpu().numpy()
+        data, ends = _rollout(env, runner.get_inference_policy(device), num_steps)
+        data, ends = data.cpu().numpy(), ends.cpu().numpy()
         env.close()
     output.mkdir(parents=True, exist_ok=True)
-    for index, rows in enumerate(data):
-        np.savetxt(output / f"state_action_data_{index}.csv", rows, fmt="%.6g", delimiter=",")
+    episodes = 0
+    for index, (rows, env_ends) in enumerate(zip(data, ends, strict=True)):
+        for episode, part in enumerate(split_episodes(rows, env_ends)):
+            name = f"state_action_data_{index}_{episode:04d}.csv"
+            np.savetxt(output / name, part, fmt="%.6g", delimiter=",")
+            episodes += 1
     falls = int(data[..., -1].sum())
-    print(f"{data.shape[0]} x {num_steps} steps, {falls} falls -> {output}")  # noqa: T201  # CLI report
+    print(f"{data.shape[0]} x {num_steps} steps, {episodes} episodes, {falls} falls -> {output}")  # noqa: T201  # CLI report
 
 
 @app.command
