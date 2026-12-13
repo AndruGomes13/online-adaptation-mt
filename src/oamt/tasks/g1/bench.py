@@ -6,6 +6,7 @@ Isaac Lab's G1 randomizes no CoM, so the env factors' CoM offset is 0.
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.utils import configclass
+from isaaclab_rl.rsl_rl import RslRlSymmetryCfg
 from isaaclab_tasks.core.velocity.config.g1.agents.rsl_rl_ppo_cfg import G1RoughPPORunnerCfg
 from isaaclab_tasks.core.velocity.config.g1.rough_env_cfg import G1RoughEnvCfg
 
@@ -22,7 +23,7 @@ from oamt.tasks.rma import (
     add_history,
     height_scan_term,
 )
-from oamt.tasks.symmetry import with_symmetry
+from oamt.tasks.symmetry import compute_symmetric_states
 
 FOOT_NAMES = ["left_ankle_roll_link", "right_ankle_roll_link"]
 BASE = "torso_link"
@@ -95,7 +96,12 @@ class G1BenchMixedPPORunnerCfg(G1RoughPPORunnerCfg):
 @configclass
 class G1BenchMixedSymPPORunnerCfg(G1BenchMixedPPORunnerCfg):
     experiment_name = "g1_bench_mixed_sym"
-    algorithm = with_symmetry(G1BenchMixedPPORunnerCfg().algorithm)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
+            use_data_augmentation=True, data_augmentation_func=compute_symmetric_states
+        )
 
 
 @configclass
