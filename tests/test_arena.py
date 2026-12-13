@@ -55,5 +55,6 @@ def test_a_fall_is_a_tilt_or_a_low_base_and_leaving_is_past_the_edge() -> None:
 @pytest.mark.parametrize("ground", list(PITS))
 def test_every_arena_fits_its_ground(ground: str, robot: str) -> None:
     cfg = arena_env_cfg(ground, robot)
+    # the preset's backend, as building the env resolves it
     cfg.sim.physics = cfg.sim.physics.default  # ty: ignore[missing-attribute]
     GROUNDS[ground].add(cfg, cfg.arena.patch)

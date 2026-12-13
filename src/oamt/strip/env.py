@@ -141,7 +141,7 @@ class WalkEventsCfg(EventsCfg):
 class Walk(_VelocityEnvCfg):
     """Mixed into a velocity task's env config: its policy (observations and actuators), on Newton.
 
-    Its command walks the robot straight ahead at `commands.base_velocity.speeds` over grounds that the env builds.
+    The robot walks straight ahead at `commands.base_velocity.speeds` over grounds that the env builds.
     """
 
     events: WalkEventsCfg = WalkEventsCfg()

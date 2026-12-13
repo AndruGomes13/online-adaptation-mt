@@ -10,7 +10,7 @@ import torch
 from isaaclab.envs import mdp
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
-from isaaclab.utils import configclass
+from isaaclab.utils import configclass, replace
 from isaaclab.utils.math import wrap_to_pi
 from isaaclab_tasks.core.velocity.velocity_env_cfg import TerminationsCfg
 
@@ -103,13 +103,12 @@ class ArenaVelocityCommand(UniformVelocityCommand):
         self.is_standing_env[env_ids] = standing
 
     def _update_command(self) -> None:
-        data = self.robot.data
-        pos = data.root_pos_w.torch[:, :2] - self._env.scene.env_origins[:, :2]
+        pos = _base_pos(self._env)[:, :2]
         arrived = (pos - self.target).norm(dim=1) < self.arena.arrived
         self.time_left.masked_fill_(arrived, 0.0)  # resampled next step
         command = steer(
             pos,
-            data.heading_w.torch,
+            self.robot.data.heading_w.torch,
             self.target,
             self.direction,
             self.speed,
@@ -119,18 +118,21 @@ class ArenaVelocityCommand(UniformVelocityCommand):
         self.vel_command_b[:] = command * ~self.is_standing_env[:, None]
 
 
+def _base_pos(env: ManagerBasedEnv) -> torch.Tensor:
+    return env.scene["robot"].data.root_pos_w.torch - env.scene.env_origins
+
+
 def fell(env: ManagerBasedRLEnv) -> torch.Tensor:
     """Tilted past 60 degrees, or the base low over what the robot walks on."""
-    arena, data = cast(Arena, env.cfg).arena, env.scene["robot"].data
+    arena = cast(Arena, env.cfg).arena
     floor = -arena.depth if GROUNDS[arena.ground].stands_on_floor else 0.0
-    z = data.root_pos_w.torch[:, 2] - env.scene.env_origins[:, 2]
-    return (data.projected_gravity_b.torch[:, 2] > FALL_GRAVITY_Z) | (z - floor < ARENA_FALL_HEIGHT)
+    tilted = env.scene["robot"].data.projected_gravity_b.torch[:, 2] > FALL_GRAVITY_Z
+    return tilted | (_base_pos(env)[:, 2] - floor < ARENA_FALL_HEIGHT)
 
 
 def left(env: ManagerBasedRLEnv) -> torch.Tensor:
     arena = cast(Arena, env.cfg).arena
-    pos = env.scene["robot"].data.root_pos_w.torch[:, :2] - env.scene.env_origins[:, :2]
-    return (pos.abs() > arena.size / 2).any(dim=1)
+    return (_base_pos(env)[:, :2].abs() > arena.size / 2).any(dim=1)
 
 
 @configclass
@@ -157,9 +159,8 @@ class Arena(Walk):
             asset_name=command.asset_name,
             resampling_time_range=(10.0, 10.0),
             rel_standing_envs=0.02,
-            heading_command=True,
             heading_control_stiffness=command.heading_control_stiffness,
-            ranges=command.ranges,
+            ranges=replace(command.ranges, heading=None),
         )
 
 
