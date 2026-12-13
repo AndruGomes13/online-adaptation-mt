@@ -45,8 +45,7 @@ class ArenaPathCommand(UniformVelocityCommand):
     def _resample_command(self, env_ids: Sequence[int] | slice) -> None:
         self.index[env_ids] = 0
         self.heading_integral[env_ids] = 0.0
-        self.is_heading_env[env_ids] = False
-        self.is_standing_env[env_ids] = False
+        self.vel_command_b[env_ids] = 0.0  # until the next update; a reset alone runs none
 
     def locate(self) -> tuple[torch.Tensor, torch.Tensor]:
         """Each env's base position and heading in its env frame, the path's start frame; moves `index` on."""
