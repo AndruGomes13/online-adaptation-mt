@@ -301,13 +301,13 @@ class PathTracker:
             new = (self.outcome == Outcome.NONE) & happened
             self.outcome[new] = outcome
             self.outcome_time[new] = t[new]
-        # this step counts if the run was still on at its start; a diverged state counts for nothing
+        # this step counts if the run was still on at its start; a diverged state counts for nothing (its NaNs too)
         active &= ~diverged
         turn = paths.turn[path, index].long()
-        one_hot = torch.nn.functional.one_hot(turn, 2) * active[:, None]
+        one_hot = torch.nn.functional.one_hot(turn, 2).bool() & active[:, None]
         self.steps += one_hot
-        self.cross_track += one_hot * cross_track[:, None]
-        self.progress += one_hot * (s - self.s).clamp(min=0.0)[:, None]
+        self.cross_track += torch.where(one_hot, cross_track[:, None], 0.0)
+        self.progress += torch.where(one_hot, (s - self.s).clamp(min=0.0)[:, None], 0.0)
         self.s.copy_(torch.where(active, s.maximum(self.s), self.s))
         self.max_cross_track.copy_(
             torch.where(active, self.max_cross_track.maximum(cross_track), self.max_cross_track)
@@ -322,7 +322,7 @@ class PathTracker:
             ),
             dim=1,
         )
-        self.sums += active[:, None] * sample
+        self.sums += torch.where(active[:, None], sample, 0.0)
 
     def records(self, env_ids: torch.Tensor | None = None) -> list[dict[str, object]]:
         """One dict per env of `env_ids` (default all): path, speed, outcome, outcome time and metrics.

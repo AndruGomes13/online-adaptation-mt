@@ -7,8 +7,9 @@ the arena's centre. The profiles stay inside the arena when tracked exactly: tur
 
 Per segment, over its steady part (`SETTLE` after its start to its end): the mean planar velocity's distance from the
 commanded one and the mean yaw rate minus the commanded one (signed, so a turning bias shows). And the
-response time: from the segment's start until the velocity, smoothed over `SMOOTHING`, is within `RESPONDED` of the
-command, as a share of the step; a segment it never responded to counts its whole length.
+response time: from the segment's start until the velocity, smoothed over `SMOOTHING`, has gone `RESPONDED` of the way
+from the previous command to this one, along the step (what the step does not change does not count). It is capped
+at `RESPONSE_CAP`, which a run that never responds counts, so that every segment weighs the same.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ import torch
 
 SETTLE = 1.0  # [s] after a segment's start, where its steady part begins
 SMOOTHING = 0.2  # [s] time constant of the smoothed velocity the response time reads
-RESPONDED = 0.2  # of the step: within this of the command, the robot has responded
+RESPONDED = 0.8  # of the step: this far along it, the robot has responded
+RESPONSE_CAP = 2.0  # [s] no longer than the shortest segment with a step
 MIN_STEP = 0.2  # [m/s, rad/s] a smaller step has no response time
 
 
@@ -204,14 +206,15 @@ class ProfileTracker:
         steady = active & (t - start >= SETTLE)
         one_hot = torch.nn.functional.one_hot(segment, self.steps.shape[1]).bool() & steady[:, None]
         self.steps += one_hot
-        self.sums += one_hot[..., None] * velocity[:, None]
-        # the response: the first time within RESPONDED of the step
+        self.sums += torch.where(one_hot[..., None], velocity[:, None], 0.0)
+        # the response: the first time RESPONDED along the step
         step = profiles.step[profile, segment]
-        near = (self.smoothed - command).norm(dim=1) <= RESPONDED * step
+        delta = command - profiles.command[profile, (segment - 1).clamp(min=0)]
+        along = ((self.smoothed - command + delta) * delta).sum(dim=1) / step.clamp(min=1e-6) ** 2
         first = (
             active
             & (step >= MIN_STEP)
-            & near
+            & (along >= RESPONDED)
             & self.response.gather(1, segment[:, None])[:, 0].isnan()
         )
         rows = first.nonzero()[:, 0]
@@ -220,7 +223,8 @@ class ProfileTracker:
     def records(self, env_ids: torch.Tensor | None = None) -> list[dict[str, object]]:
         """One dict per env of `env_ids` (default all): profile, outcome, outcome time, and per segment metrics.
 
-        Each segment has its name, command and metrics, NaN where it has no steady part or no step to respond to.
+        Each segment has its name, command and metrics, NaN where it has no steady part, no step to respond to, or
+        the run ended before it responded or reached `RESPONSE_CAP`.
         """
         profiles = self.profiles
         steps = self.steps[..., None]
@@ -228,31 +232,36 @@ class ProfileTracker:
         command = profiles.command[self.profile]
         speed_error = (mean[..., :2] - command[..., :2]).norm(dim=-1)
         yaw_error = mean[..., 2] - command[..., 2]
-        # a step the run went through without responding: its whole length
         p = self.profile
-        through = self.outcome_time[:, None] >= profiles.end[p]
-        never = through & (profiles.step[p] >= MIN_STEP) & self.response.isnan()
-        response = torch.where(never, profiles.end[p] - profiles.start[p], self.response)
-        ids = range(len(self.profile)) if env_ids is None else env_ids.tolist()
+        capped = self.outcome_time[:, None] >= profiles.start[p] + RESPONSE_CAP
+        never = capped & (profiles.step[p] >= MIN_STEP) & self.response.isnan()
+        response = torch.where(never, RESPONSE_CAP, self.response.clamp(max=RESPONSE_CAP))
+        ids = slice(None) if env_ids is None else env_ids
+        columns = [x[ids].tolist() for x in (command, speed_error, yaw_error, response)]
         rows: list[dict[str, object]] = []
-        for i in ids:
-            p = int(self.profile[i])
-            names = profiles.segment_names[p]
+        for row, (q, outcome, time) in enumerate(
+            zip(
+                p[ids].tolist(),
+                self.outcome[ids].tolist(),
+                self.outcome_time[ids].tolist(),
+                strict=True,
+            )
+        ):
             segments = [
-                {
-                    "name": name,
-                    "command": command[i, k].tolist(),
-                    "speed_error_mps": speed_error[i, k].item(),
-                    "yaw_rate_error_radps": yaw_error[i, k].item(),
-                    "response_s": response[i, k].item(),
-                }
-                for k, name in enumerate(names)
+                dict(
+                    zip(
+                        ("name", "command", *SEGMENT_METRICS),
+                        (name, *(c[row][k] for c in columns)),
+                        strict=True,
+                    )
+                )
+                for k, name in enumerate(profiles.segment_names[q])
             ]
             rows.append(
                 {
-                    "profile": profiles.names[p],
-                    "outcome": Outcome(int(self.outcome[i])).name.lower(),
-                    "outcome_time_s": self.outcome_time[i].item(),
+                    "profile": profiles.names[q],
+                    "outcome": Outcome(outcome).name.lower(),
+                    "outcome_time_s": time,
                     "segments": segments,
                 }
             )
