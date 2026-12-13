@@ -7,6 +7,9 @@ colors. Instead it adds free memory, CUDA version, free CPU/RAM/disk and how to
 launch work on each host (ssh vs sbatch). It does not rank or recommend hosts:
 which machines to prefer is up to the caller.
 
+A host whose output can't be read is reported under UNAVAILABLE; it never stops
+the check of the other hosts. A host with one broken GPU still lists the others.
+
 Usage:
   gpuavail                  # compact text table (default)
   gpuavail --json           # machine-readable JSON
@@ -68,7 +71,11 @@ def ssh(host):
         if "timed out" in reason.lower():
             reason = "ssh connection timed out"
         return {"host": host, "reachable": False, "error": reason}
-    return parse(host, out, time.time() - t0)
+    try:
+        return parse(host, out, time.time() - t0)
+    except Exception as e:  # one host with odd output must not take the whole check down
+        return {"host": host, "reachable": False,
+                "error": f"could not read the host's answer: {type(e).__name__}: {e}"}
 
 
 def gpu_count(gres):
@@ -82,7 +89,7 @@ def gpu_count(gres):
 
 
 def parse(host, out, secs):
-    h = {"host": host, "reachable": True, "launch": "ssh", "error": None,
+    h = {"host": host, "reachable": True, "launch": "ssh", "error": None, "warnings": [],
          "cuda": None, "driver": None, "gpus": [], "slurm": None}
     procs, nodes, pending, mine_slurm = {}, [], [], 0
     for line in out.splitlines():
@@ -98,11 +105,18 @@ def parse(host, out, secs):
         elif tag == "C":
             h["cuda"] = f[1] or None
         elif tag == "G":
+            # nvidia-smi mixes messages into the list when one card fails ("Unable to
+            # determine the device handle for GPU1"); keep the cards that did answer.
+            if not (len(f) >= 8 and f[1].isdigit() and f[4].isdigit() and f[5].isdigit()
+                    and int(f[5]) > 0):
+                h["warnings"].append(f"nvidia-smi: {line[2:].strip()}")
+                continue
             idx, name, util, used, total, driver, uuid = f[1:8]
             h["driver"] = driver
             name = (name.replace("NVIDIA ", "").replace("GeForce ", "")
                         .replace(" Blackwell", "").replace(" Workstation Edition", ""))
-            h["gpus"].append({"index": int(idx), "model": name, "util_pct": int(util),
+            h["gpus"].append({"index": int(idx), "model": name,
+                              "util_pct": int(util) if util.isdigit() else 0,  # "[N/A]" on some cards
                               "mem_total_gb": round(int(total) / 1024, 1),
                               "mem_free_gb": round((int(total) - int(used)) / 1024, 1),
                               "_used_pct": int(used) * 100 // int(total), "_uuid": uuid})
@@ -194,6 +208,10 @@ def text(hosts, min_mem, secs):
                        f"{h['ram_free_gb']:.0f} GB RAM free · max time {s['max_time']}")
             if h["error"]:
                 out.append(f"{'':<14} warning: {h['error']}")
+    warned = [h for h in hosts if h["reachable"] and h["warnings"]]
+    if warned:
+        out += ["", "WARNINGS: the host answered, but part of it is broken"]
+        out += [f"{h['host']:<14} {w}" for h in warned for w in h["warnings"]]
     bad = [h for h in hosts if not h["reachable"] or (h["error"] and not h.get("slurm"))]
     if bad:
         out += ["", "UNAVAILABLE"]
