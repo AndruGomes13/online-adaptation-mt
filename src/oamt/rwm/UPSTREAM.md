@@ -17,7 +17,7 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
 | `cfg.py` | `robotic_world_model` `rsl_rl/rwm_cfg.py`, `tasks/velocity/rwm_cfg.py` | class names fully qualified; no `final_obs_every_step` |
 | `oamt/tasks/anymal_d/{common,rwm}.py` | `robotic_world_model` `tasks/velocity/config/anymal_d/` | joints pinned by name (`common.JOINT_NAMES`) instead of `joint_ordering="physx"`, the same order |
 | `oamt/tasks/g1/rwm.py` | `robotic_world_model` `tasks/velocity/config/g1/` | as upstream, on Isaac Lab 3.0's identical G1 asset and rewards |
-| `env/dataset_env.py` | `robotic_world_model` `envs/dataset_env.py` | verbatim (import paths only) |
+| `env/dataset_env.py` | `robotic_world_model` `envs/dataset_env.py` | episodes end at file ends, below |
 | `oamt/cli/rwm.py` `offline` | `robotic_world_model` `scripts/train_offline.py` | a cyclopts command; dataset and ensemble are arguments |
 | `oamt/cli/rwm.py` `record` | (none: upstream ships its datasets) | writes upstream's CSV format, below |
 | (none) | `robotic_world_model` Visualize runner, pretrained models and datasets | not ported |
@@ -60,4 +60,10 @@ Upstream ships one dataset per robot (10000 steps of one robot under a phase-1 p
 recorder. `oamt-rwm record` writes the same format from any checkpoint on a `-WorldModel` task: a row per control
 step holding the state, the policy action that led to it and the labels observed with it. Episodes are given a time
 limit beyond the recording, so the only breaks are falls, whose row is the state and labels before the reset (the
-same reset-only `final_obs` as above); `DatasetEnv` ends a segment there.
+same reset-only `final_obs` as above). A task may still end episodes sooner (the arena's, at its time limit or when
+the robot leaves it), so the recorder writes one file per episode, `state_action_data_<env>_<episode>.csv`.
+
+`DatasetEnv` deviates from upstream in two ways. Each file's last row ends an episode (a time-out), as a set
+termination label does: upstream concatenates the files and splits them into equal segments, so a segment could run
+from one recorded robot into the next. And after an episode ends, an environment moves on to the next episode's
+first row; upstream stays on the row before the reset, so its next transition joined two episodes.

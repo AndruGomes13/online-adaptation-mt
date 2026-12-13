@@ -50,6 +50,9 @@ uv run oamt-eval Oamt-Course-AnymalD dev=<run>/model_1499.pt --physics newton_mj
 # Arena: a 6 m square of one ground, the robot walking to random points in it in any direction (G1: forward only)
 # Oamt-Arena-{Gravel,Foam,MemoryFoam,Ice,Water,Snow,Mud}-{AnymalD,G1}; the ground resets every episode
 uv run oamt-eval Oamt-Arena-Snow-AnymalD ppo=<run>/model_1499.pt --num-envs 32 --episodes-per-env 2
+# The arena as a place to learn (ANYmal-D): -WorldModel adds the contact sensor, rewards and world-model groups back;
+# record a policy there, one CSV per episode
+uv run oamt-rwm record Oamt-Arena-Snow-AnymalD-WorldModel <run>/model_1499.pt logs/rwm_data/arena_snow --num-envs 64 --num-steps 3000
 # RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
