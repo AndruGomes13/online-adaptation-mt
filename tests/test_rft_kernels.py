@@ -141,8 +141,8 @@ def _reference_wrench(
     lin_vel: torch.Tensor,
     ang_vel: torch.Tensor,
     v_eps: float,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Force, moment about the CoM and submerged element count of each sand body moving at `lin_vel`, `ang_vel`."""
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Force and moment about the CoM of each sand body moving at `lin_vel`, `ang_vel`."""
     ids = SAND_BODIES[elem_body]
     q = s["quat"][:, ids]
     r = _rotate(q, grid.points.expand(NUM_ENVS, -1, -1))
@@ -159,8 +159,7 @@ def _reference_wrench(
     torque = torch.zeros(*shape, 3).index_add_(
         1, elem_body, torch.linalg.cross(lever, d_force, dim=-1)
     )
-    count = torch.zeros(shape).index_add_(1, elem_body, (depth > 0).float())
-    return force, torque, count
+    return force, torque
 
 
 def _element_inputs(grid: rft3d.SurfaceGrid, elem_body: torch.Tensor) -> list[object]:
@@ -208,7 +207,7 @@ def test_wrench_matches_torch_reference_across_a_tile_edge() -> None:
     )
 
     lin_vel, ang_vel = s["lin_vel"][:, SAND_BODIES], s["ang_vel"][:, SAND_BODIES]
-    expected_f, expected_t, _ = _reference_wrench(s, grid, elem_body, lin_vel, ang_vel, 0.01)
+    expected_f, expected_t = _reference_wrench(s, grid, elem_body, lin_vel, ang_vel, 0.01)
     scale = float(expected_f.norm(dim=-1).max())
     assert scale > 10.0  # some bodies are sunk in the pit
     torch.testing.assert_close(wp.to_torch(force), expected_f, atol=1.0e-4 * scale, rtol=1.0e-4)
@@ -218,23 +217,22 @@ def test_wrench_matches_torch_reference_across_a_tile_edge() -> None:
 
 
 def test_elastoplastic_update_holds_yields_and_lets_go() -> None:
-    """One body per env, resisted by r = 100 N from moving off its anchor: hold, yield, capped drag, in, out."""
+    """One body per env, resisted by r = 100 N from moving up off its anchor, F(d) = (30, 0, -100) N."""
     stiffness, damping, r = 1.0e4, 40.0, 100.0
-    com = torch.zeros(5, 1, 3)
-    # the body 5 mm above its anchor (the spring pulls it back with 50 N), 2 cm (yields), 5 mm rising at 10 m/s
-    anchor = torch.tensor(
-        [[0.0, 0.0, -0.005], [0.0, 0.0, -0.02], [0.0, 0.0, -0.005], [0.0, 0.0, 0.0], [0.0] * 3]
-    )
-    vel = torch.zeros(5, 1, 3)
-    vel[2, 0, 2] = 10.0  # a 400 N drag, capped at r
-    anchored = torch.tensor([[1], [1], [1], [0], [1]], dtype=torch.int32)  # env 3 just entered
-    submerged = torch.tensor([[1], [1], [1], [1], [0]], dtype=torch.int32)  # env 4 just left
     up = torch.tensor([0.0, 0.0, 1.0])
-    force, torque = _vec3(up.expand(5, 1, 3) * -r), _vec3(torch.ones(5, 1, 3))
+    com = torch.zeros(7, 1, 3)
+    # envs: holds 5 mm above its anchor (the spring pulls 50 N); yields 2 cm above; holds rising at 10 m/s (a 400 N
+    # drag, capped at r); just entered; just left; holds rising at 1 m/s (40 N drag); on its anchor
+    anchor = -up * torch.tensor([0.005, 0.02, 0.005, 0.0, 0.0, 0.005, 0.0])[:, None]
+    vel = up * torch.tensor([0.0, 0.0, 10.0, 0.0, 0.0, 1.0, 0.0])[:, None, None]
+    anchored = torch.tensor([[1], [1], [1], [0], [1], [1], [1]], dtype=torch.int32)
+    submerged = torch.tensor([[1], [1], [1], [1], [0], [1], [1]], dtype=torch.int32)
+    f_d = torch.tensor([30.0, 0.0, -r])
+    force, torque = _vec3(f_d.expand(7, 1, 3)), _vec3(torch.ones(7, 1, 3))
     wp_anchor, wp_anchored = _vec3(anchor[:, None]), wp.from_torch(anchored)
     wp.launch(
         rft_kernels.elastoplastic_update,
-        dim=(5, 1),
+        dim=(7, 1),
         inputs=[
             _vec3(com),
             _vec3(vel),
@@ -246,14 +244,14 @@ def test_elastoplastic_update_holds_yields_and_lets_go() -> None:
         outputs=[wp_anchor, wp_anchored, force, torque],
         device=DEVICE,
     )
-    f, a = wp.to_torch(force)[:, 0], wp.to_torch(wp_anchor)[:, 0]
-    expected_f = -torch.stack([up * 50.0, up * r, up * (50.0 + r), 0.0 * up, 0.0 * up])
-    torch.testing.assert_close(f, expected_f)
-    # holding keeps the anchor; yielding drags it to r / K below the body; a new body anchors where it is
-    torch.testing.assert_close(
-        a[:4], torch.stack([anchor[0], -up * r / stiffness, anchor[2], com[3, 0]])
-    )
-    assert wp.to_torch(wp_anchored)[:, 0].tolist() == [1, 1, 1, 1, 0]
-    torch.testing.assert_close(
-        wp.to_torch(torque)[:, 0, 2], torch.tensor([0.5, 1.0, 0.5, 0.0, 0.0])
-    )
+    lam = torch.tensor([0.5, 1.0, 0.5, 0.0, 0.0, 0.5, 0.0])[:, None]
+    drag = up * torch.tensor([0.0, 0.0, -r, 0.0, 0.0, -damping, 0.0])[:, None]
+    torch.testing.assert_close(wp.to_torch(force)[:, 0], lam * f_d + drag)
+    torch.testing.assert_close(wp.to_torch(torque)[:, 0, 2], lam[:, 0])
+    # holding keeps the anchor, yielding drags it to r / K below the body, a new body or one on its anchor anchors
+    # where it is; the anchor of a body out of the sand is never read
+    expected_anchor = anchor.clone()
+    expected_anchor[1] = -up * r / stiffness
+    held = torch.tensor([True, True, True, True, False, True, True])
+    torch.testing.assert_close(wp.to_torch(wp_anchor)[held, 0], expected_anchor[held])
+    assert wp.to_torch(wp_anchored)[:, 0].tolist() == [1, 1, 1, 1, 0, 1, 1]

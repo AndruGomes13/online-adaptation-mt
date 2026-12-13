@@ -1,7 +1,6 @@
 """MDP terms for tasks with 3D-RFT sand (`oamt.sand.rft_action`).
 
-The sand's wrench is external, so the contact sensor reads a foot carried by the sand as in the air. `feet_air_time`
-counts a foot as in contact when the sensor sees contact or the sand pushes it harder than 1 N, with its own timers.
+The sand's wrench is external, so the contact sensor reads a foot carried by the sand as in the air.
 """
 
 from __future__ import annotations
@@ -23,7 +22,10 @@ SAND_THRESHOLD = 1.0  # [N], as the contact sensor's force threshold
 
 
 class feet_air_time(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes like functions
-    """`mdp.feet_air_time` with the sand's support as contact; its `sensor_cfg` bodies must all be sand bodies."""
+    """`mdp.feet_air_time`, with a foot in contact when the sensor sees contact or the sand pushes it over 1 N.
+
+    It keeps its own timers; its `sensor_cfg` bodies must all be sand bodies.
+    """
 
     def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRLEnv) -> None:
         super().__init__(cfg, env)

@@ -135,12 +135,13 @@ class RFTSandAction(ActionTerm):
                 areas.append(grid.areas)
                 elem_body.append(torch.full((len(grid.areas),), len(body_ids), dtype=torch.int32))
                 body_ids.append(body_id)
-        from isaaclab_newton.physics import NewtonCfg  # noqa: PLC0415  # loads USD, which must wait for Kit
+        if cfg.elastoplastic is not None:
+            from isaaclab_newton.physics import NewtonCfg  # noqa: PLC0415  # loads USD, which must wait for Kit
 
-        if cfg.elastoplastic is not None and isinstance(env.cfg.sim.physics, NewtonCfg):
-            raise ValueError(
-                "The elastoplastic sand needs PhysX: once per env step on Newton, its spring is unstable."
-            )
+            if isinstance(env.cfg.sim.physics, NewtonCfg):
+                raise ValueError(
+                    "The elastoplastic sand needs PhysX: once per env step on Newton, its spring is unstable."
+                )
         dev = self.device
         self.body_ids = torch.tensor(body_ids, device=dev)  # asset index of each sand body
         self._points = _vec3(torch.cat(points).to(dev))

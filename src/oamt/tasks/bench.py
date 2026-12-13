@@ -59,8 +59,7 @@ def blind_on_physx(cfg: LocomotionVelocityRoughEnvCfg) -> None:
 def use_mixed_ground(cfg: LocomotionVelocityRoughEnvCfg) -> None:
     """Rough terrain plus flat compliant tiles in 6 of its 20 curriculum columns, and randomized friction.
 
-    Half the flat tiles are slippery; the robot's friction is drawn once per env. `add_sand_pits` leaves 5 compliant
-    columns.
+    Half the flat tiles are slippery; the robot's friction is drawn once per env.
     """
     # configclass deep-copies the generator, so adding a sub-terrain leaves ROUGH_TERRAINS_CFG alone
     terrain = cfg.scene.terrain

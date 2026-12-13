@@ -116,8 +116,8 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   stops feeling it as it crosses into and out of a pit. The material (xi, mu) is drawn per env on reset.
 - Elastoplastic 3D-RFT (`ElastoplasticCfg`, on in Mixed-Sand): pure 3D-RFT, applied explicitly per 5 ms substep to
   a 0.3 kg foot, chatters at ~1.5 m/s. Instead each body in the sand holds to an anchor by a 10^4 N/m spring that
-  yields at 3D-RFT's resistance, plus a 40 N s/m drag capped at that resistance. A standing ANYmal's feet in sand move at 0.3 m/s RMS (0.2 on
-  rigid ground).
+  yields at 3D-RFT's resistance, plus a 40 N s/m drag capped at that resistance (it also acts while the sand
+  yields). A standing ANYmal's feet in sand move at 0.3 m/s RMS (0.2 on rigid ground).
 - Mixed-Sand (`Oamt-Bench-Mixed-Sand-AnymalD`, PPO): the Mixed terrain with 5 of its 20 columns as sand pits (5
   compliant, 10 rough), 5 cm deep in the first curriculum row to 30 cm in the last; a pit is a rigid floor and rim.
   The contact sensor does not see the sand, so the air-time reward also counts a foot the sand pushes over 1 N as in
