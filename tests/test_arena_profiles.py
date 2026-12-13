@@ -88,3 +88,16 @@ def test_the_episode_log_has_outcomes_and_every_segments_metrics() -> None:
     assert log["Tracking/backward_0.5/speed_error_mps"] == pytest.approx(0.05, abs=1e-3)
     assert "Tracking/stand/speed_error_mps" not in log
     assert log["Tracking/speed_error_mps"] > 0.0
+
+
+def test_a_diverged_step_ends_the_run_and_its_nans_count_for_nothing() -> None:
+    tracker = ProfileTracker(SET, 1, dt=0.02)
+    tracker.start(torch.tensor([0]), torch.tensor([NAMES.index("turn")]))
+    no = torch.zeros(1, dtype=torch.bool)
+    tracker.update(
+        torch.tensor([2.0]), torch.full((1, 3), math.nan), fell=no, left=no, diverged=~no
+    )
+    assert tracker.records()[0]["outcome"] == "diverged"
+    for field in (tracker.smoothed, tracker.steps, tracker.sums):
+        assert torch.equal(field, torch.zeros_like(field))
+    assert tracker.response.isnan().all()

@@ -136,7 +136,10 @@ class ProfileSet:
         self.step = torch.cat([torch.zeros_like(self.step[:, :1]), self.step], dim=1)
 
     def segment(self, profile: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-        """The segment each env is in at `t` [s]; past the profile's end, a padding slot past its last segment."""
+        """The segment each env is in at `t` [s].
+
+        Past the profile's end: the slot after its last segment, or the last itself in the longest profiles.
+        """
         ends = self.end[profile]
         return (ends <= t[:, None]).sum(dim=1).clamp(max=ends.shape[1] - 1)
 
