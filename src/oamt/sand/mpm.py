@@ -58,7 +58,7 @@ _validate_reset = SolverImplicitMPM._validate_reset_warmstart_fields  # noqa: SL
 def _validate_reset_on_shared_grid(
     self: SolverImplicitMPM, world_mask: wp.array[wp.bool] | None
 ) -> tuple[object, ...]:
-    """Newton 1.6.1's check, letting a shared grid reset some worlds when its stress warm start is on the particles.
+    """Newton's check, letting a shared grid reset some worlds when its stress warm start is on the particles.
 
     The check refuses any grid-backed warm start, but a particle warm start never reads its grid stress field back.
     """
@@ -72,9 +72,8 @@ def _validate_reset_on_shared_grid(
         data.ws_stress_field = stress
 
 
-if (
-    newton.__version__ == "1.6.1"
-):  # a later Newton must be checked again: it may read the field back
+# Checked against the source of these versions; another Newton must be checked again: it may read the field back
+if newton.__version__ in ("1.6.1", "1.9.0"):
     SolverImplicitMPM._validate_reset_warmstart_fields = _validate_reset_on_shared_grid  # noqa: SLF001
 
 
