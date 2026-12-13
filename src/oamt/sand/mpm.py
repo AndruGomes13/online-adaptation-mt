@@ -55,10 +55,12 @@ Vec3 = tuple[float, float, float]
 _validate_reset = SolverImplicitMPM._validate_reset_warmstart_fields  # noqa: SLF001
 
 
-def _validate_reset_on_shared_grid(self: SolverImplicitMPM, world_mask: wp.array | None) -> tuple:
+def _validate_reset_on_shared_grid(
+    self: SolverImplicitMPM, world_mask: wp.array[wp.bool] | None
+) -> tuple[object, ...]:
     """Newton 1.6.1's check, letting a shared grid reset some worlds when its stress warm start is on the particles.
 
-    The check refuses any grid-backed warm start, but such a solver never reads its grid stress field back.
+    The check refuses any grid-backed warm start, but a particle warm start never reads its grid stress field back.
     """
     data = self._last_step_data
     if self._stress_warmstart in ("grid", "smoothed"):
@@ -174,8 +176,8 @@ def add_sand(
             voxel_size=sand.voxel_size,
             max_iterations=MPM_MAX_ITERATIONS,
             collider_basis="pic27",
-            # Newton 1.6.1's per-world grids weaken packed worlds' sand (fixed in 1.9); a shared grid resets
-            # per world only with the warm start on the particles
+            # Newton 1.6.1's per-world grids weaken packed worlds' sand (fixed in 1.9). The envs share the grid
+            # (they are far apart); per-env resets need the particle warm start and `_validate_reset_on_shared_grid`
             separate_worlds=False,
             warmstart_mode="particles",
         ),
