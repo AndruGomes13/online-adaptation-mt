@@ -56,6 +56,7 @@ for _robot, _module in (("AnymalD", _RWM), ("G1", _G1)):
 
 for _module, _prefix, _robot, _variant, _runner in [
     (_BENCH, "Bench", "AnymalD", "Flat", "FlatPPORunner"),
+    (_BENCH, "Bench", "AnymalD", "Flat-Sym", "FlatSymPPORunner"),
     (_BENCH, "Bench", "AnymalD", "Compliant", "CompliantPPORunner"),
     (_BENCH, "Bench", "AnymalD", "Compliant-Hard", "CompliantPPORunner"),
     (_BENCH, "Bench", "AnymalD", "Compliant-Soft", "CompliantPPORunner"),

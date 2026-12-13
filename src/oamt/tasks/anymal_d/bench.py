@@ -100,6 +100,7 @@ class BenchMixedEnvCfg(BenchRoughEnvCfg):
         use_mixed_ground(self)
 
 
+BenchFlatSymEnvCfg = BenchFlatEnvCfg  # the runner adds the symmetry
 BenchMixedSymEnvCfg = BenchMixedEnvCfg  # the runner adds the symmetry
 
 
@@ -120,6 +121,17 @@ class BenchPPORunnerCfg(AnymalDRoughPPORunnerCfg):
 @configclass
 class BenchFlatPPORunnerCfg(BenchPPORunnerCfg):
     experiment_name = "anymal_d_bench_flat"
+
+
+@configclass
+class BenchFlatSymPPORunnerCfg(BenchFlatPPORunnerCfg):
+    experiment_name = "anymal_d_bench_flat_sym"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
+            use_data_augmentation=True, data_augmentation_func=anymal.compute_symmetric_states
+        )
 
 
 @configclass
