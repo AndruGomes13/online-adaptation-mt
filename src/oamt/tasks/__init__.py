@@ -157,7 +157,7 @@ for _id, _entry, _cfg, _runner in [
     )
 
 
-for _ground in PITS:
+for _ground in (g for g in PITS if g != "gravel"):  # gravel runs on PhysX: `arena_env_cfg`
     # the arena as a place to learn: record with `oamt-rwm record`, adapt a Mixed RWM checkpoint
     gym.register(
         id=f"Oamt-Arena-{_ground.title().replace('_', '')}-AnymalD-WorldModel",

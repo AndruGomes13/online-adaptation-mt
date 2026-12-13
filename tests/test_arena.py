@@ -82,3 +82,5 @@ def test_the_world_model_arena_records_what_mixed_trains_with() -> None:
     assert cfg.rewards.undesired_contacts.func is undesired_contacts
     with pytest.raises(ValueError, match="ANYmal-D only"):
         arena_env_cfg("ice", "G1", world_model=True)
+    with pytest.raises(ValueError, match="needs Newton"):
+        arena_env_cfg("gravel", world_model=True)

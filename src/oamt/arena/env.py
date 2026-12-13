@@ -213,6 +213,9 @@ def arena_env_cfg(ground: str, robot: str = "AnymalD", world_model: bool = False
     """The arena of `ground` for `robot`; with `world_model`, the ANYmal-D's learning variant."""
     if world_model and robot != "AnymalD":
         raise ValueError("the arena's world-model variant exists for the ANYmal-D only")
+    if world_model and ground == "gravel":
+        # PhysX takes one filter partner per sensor body, so the robot touching itself would count as contacts
+        raise ValueError("the arena's world-model variant needs Newton; gravel runs on PhysX")
     configs = {
         "AnymalD": ArenaWorldModelEnvCfg if world_model else ArenaEnvCfg,
         "G1": G1ArenaEnvCfg,
