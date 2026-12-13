@@ -10,6 +10,7 @@ import torch
 from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
 from oamt.arena.path_task import ArenaPathCommandCfg, paths_env_cfg
 from oamt.arena.profile_task import ArenaProfileCommandCfg, profiles_env_cfg
+from oamt.arena.profiles import PROFILES
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
 
@@ -63,11 +64,8 @@ def test_every_arena_fits_its_ground(ground: str, robot: str) -> None:
     GROUNDS[ground].add(cfg, cfg.arena.patch)
 
 
-@pytest.mark.parametrize("ground", ["ice", "gravel"])
-def test_the_g1_runs_whole_cycles_of_its_paths_and_profiles(ground: str) -> None:
-    paths = paths_env_cfg(ground, "G1")
-    path_command = cast(ArenaPathCommandCfg, paths.commands.base_velocity)
-    assert paths.scene.num_envs % (len(path_command.paths) * len(path_command.speeds)) == 0
-    profiles = profiles_env_cfg(ground, "G1")
-    names = cast(ArenaProfileCommandCfg, profiles.commands.base_velocity).profiles
-    assert profiles.scene.num_envs % len(names) == 0
+def test_the_g1_walks_the_paths_and_profiles_that_go_forward_only() -> None:
+    paths = cast(ArenaPathCommandCfg, paths_env_cfg("ice", "G1").commands.base_velocity).paths
+    assert set(paths) == {"square_left", "square_right", "circle_left", "circle_right"}
+    profiles = cast(ArenaProfileCommandCfg, profiles_env_cfg("ice", "G1").commands.base_velocity)
+    assert set(profiles.profiles) == set(PROFILES) - {"backward", "sideways"}
