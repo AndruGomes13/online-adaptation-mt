@@ -12,8 +12,6 @@ from oamt.arena.profile_task import ArenaProfileCommand, ArenaProfileCommandCfg,
 from oamt.arena.profiles import PROFILES, Outcome, ProfileTracker, episode_log, extent
 from oamt.course.env import diverged
 
-EPISODE_SLACK = 1.0  # [s] past the longest profile, so that the profile ends its episode
-
 
 class ProfileEnv(ArenaEnv):
     """Each episode is one profile.
@@ -35,7 +33,6 @@ class ProfileEnv(ArenaEnv):
             # the circles reach exactly 2 m, give or take extent's error
             if extent(profile) > reach + 0.01:
                 raise ValueError(f"{profile.name} reaches past {reach} m from the centre")
-        cfg.arena.max_time = max(p.duration for p in profiles) + EPISODE_SLACK
         super().__init__(cfg, render_mode, **kwargs)  # resets nothing
         self.tracker = ProfileTracker(
             self.command.profiles, self.num_envs, self.step_dt, self.device
