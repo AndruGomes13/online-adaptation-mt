@@ -167,9 +167,12 @@ def summarize(out: Path) -> None:
     physx, newton = _estimates(out, "tiles_ovphysx"), _estimates(out, "tiles_newton")
     groups = sorted(
         {k.split("/")[1] for m in physx.values() for k in m},
-        # terrain types, then the compliant tiles by stiffness (rigid last), then "all"
+        # terrain types, the compliant tiles by stiffness (rigid last), the slippery ones by friction, "not slippery",
+        # then "all"
         key=lambda g: (
             g == "all",
+            g == "not slippery",
+            g.startswith("slippery"),
             g.startswith("compliant"),
             float(g.split("=")[1]) if "=" in g else math.inf,
             g,

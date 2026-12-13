@@ -8,7 +8,12 @@ from isaaclab.terrains.config.rough import ROUGH_TERRAINS_CFG
 from isaaclab.utils import replace
 
 from oamt.terrain import layout
-from oamt.terrain.mixed import COMPLIANT_TILE, SunkenFlatTerrainCfg, column_sub_terrains
+from oamt.terrain.mixed import (
+    COMPLIANT_TILE,
+    SunkenFlatTerrainCfg,
+    column_sub_terrains,
+    slippery_levels,
+)
 
 
 def test_contact_levels_broadcast_damping_and_zero_it_on_rigid() -> None:
@@ -77,3 +82,12 @@ def test_generator_tiles_round_trip_through_tile_index() -> None:
     rows, cols = layout.tile_index(origins, n_rows, n_cols, size)
     assert rows.tolist() == [[i] * n_cols for i in range(n_rows)]
     assert cols.tolist() == [list(range(n_cols))] * n_rows
+
+
+def test_slippery_tiles_spread_evenly_over_the_friction_levels() -> None:
+    levels = slippery_levels(60, [0.3, 0.45, 0.6], 0.5, seed=0)
+    slippery = levels[np.isfinite(levels)]
+    assert len(slippery) == 30
+    assert sorted(np.unique(slippery, return_counts=True)[1].tolist()) == [10, 10, 10]
+    np.testing.assert_array_equal(levels, slippery_levels(60, [0.3, 0.45, 0.6], 0.5, seed=0))
+    assert np.isinf(slippery_levels(60, [], 0.0, seed=0)).all()  # none by default

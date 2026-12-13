@@ -20,8 +20,17 @@ def _tile_group(terrain: str, stiffness: float | None) -> str:
     return f"compliant k={stiffness:.0e}" if stiffness > 0 else "compliant rigid"
 
 
+def _friction_group(flat: bool, friction: float) -> str | None:
+    """The flat tiles' second grouping, by friction; None off them."""
+    if not flat:
+        return None
+    return f"slippery mu={friction:.2f}" if math.isfinite(friction) else "not slippery"
+
+
 class TilesEnv(ManagerBasedRLEnv):
     """With n tile commands, env i walks command i % n on tile (i // n) % num_tiles, in row-major order.
+
+    A flat tile's episodes count in its stiffness group and in its friction group.
 
     A step's finished episodes come out as `extras["episodes"]`, one record per episode with its env index.
     """
@@ -46,8 +55,14 @@ class TilesEnv(ManagerBasedRLEnv):
         terrain.env_origins[:] = terrain.terrain_origins[rows, cols]
         names = column_sub_terrains(gen)
         compliant = {(r, c): k for r, c, k in terrain.compliant_tiles}
+        friction = terrain.tile_friction.tolist()
         self.tiles = [
-            {"row": r, "col": c, "group": _tile_group(names[c], compliant.get((r, c)))}
+            {
+                "row": r,
+                "col": c,
+                "group": _tile_group(names[c], compliant.get((r, c))),
+                "friction_group": _friction_group((r, c) in compliant, friction[r][c]),
+            }
             for r, c in zip(rows.tolist(), cols.tolist(), strict=True)
         ]
         self._lin_err = torch.zeros(self.num_envs, device=self.device)
@@ -94,10 +109,12 @@ class TilesEnv(ManagerBasedRLEnv):
 
     @staticmethod
     def episode_log(records: list[dict[str, object]]) -> dict[str, float]:
-        """Per tile group and over "all": the fall rate and the tracking errors of the robots that did not fall."""
+        """Per tile group, friction group and over "all": the fall rate and the tracking errors of upright robots."""
         groups: defaultdict[str, list[dict[str, object]]] = defaultdict(list)
         for r in records:
             groups[cast(str, r["group"])].append(r)
+            if (friction := r.get("friction_group")) is not None:
+                groups[cast(str, friction)].append(r)
             groups["all"].append(r)
         log = {}
         for name, group in groups.items():

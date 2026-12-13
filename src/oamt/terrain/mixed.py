@@ -1,6 +1,8 @@
-"""Isaac Lab's rough terrain generator plus flat compliant tiles in some of its curriculum columns."""
+"""Isaac Lab's rough terrain generator plus flat compliant tiles, some of them slippery, in some of its curriculum columns."""
 
 from __future__ import annotations
+
+import math
 
 import numpy as np
 import torch
@@ -46,10 +48,11 @@ def column_sub_terrains(gen: TerrainGeneratorCfg) -> list[str]:
 
 
 class MixedTerrainImporter(TerrainImporter):
-    """Compliant boxes on the `COMPLIANT_TILE` tiles of the generator terrain.
+    """Compliant boxes on the `COMPLIANT_TILE` tiles of the generator terrain, `slippery_share` of them slippery.
 
     The parent builds every sub-terrain; the stiffness levels are spread over those tiles as evenly as their
-    count allows (60 tiles over 8 levels with the rough preset), shuffled.
+    count allows (60 tiles over 8 levels with the rough preset), shuffled. The slippery tiles are drawn apart from
+    the stiffness levels, so any stiffness can be slippery, and spread evenly over the friction levels.
     """
 
     cfg: MixedTerrainImporterCfg
@@ -57,6 +60,8 @@ class MixedTerrainImporter(TerrainImporter):
     tile_stiffness: torch.Tensor  # (num_rows, num_cols) [N/m], 0 on the other tiles
     # the generator terrain and the compliant boxes, world frame, for `oamt.terrain.heightmap`
     surface_meshes: list[trimesh.Trimesh]
+    # (num_rows, num_cols), the slippery tiles' friction, inf on the other tiles
+    tile_friction: torch.Tensor
 
     def __init__(self, cfg: MixedTerrainImporterCfg) -> None:
         gen = cfg.terrain_generator
@@ -74,14 +79,19 @@ class MixedTerrainImporter(TerrainImporter):
         levels = np.random.default_rng(cfg.layout_seed).permutation(
             np.arange(len(tiles)) % len(stiffness)
         )
+        friction = slippery_levels(len(tiles), cfg.friction, cfg.slippery_share, cfg.layout_seed)
         assert self.terrain_origins is not None
         origins = self.terrain_origins.cpu().numpy()
         self.compliant_tiles = []
         self.tile_stiffness = torch.zeros(gen.num_rows, gen.num_cols, device=self.device)
-        for (i, j), level in zip(tiles, levels, strict=True):
-            prim_path = f"{cfg.prim_path}/{tile_prim_name(i, j, stiffness[level])}"
+        self.tile_friction = torch.full((gen.num_rows, gen.num_cols), math.inf, device=self.device)
+        for (i, j), level, mu in zip(tiles, levels, friction, strict=True):
+            slippery = math.isfinite(mu)
+            name = tile_prim_name(i, j, stiffness[level], slippery)
+            prim_path = f"{cfg.prim_path}/{name}"
             self.compliant_tiles.append((i, j, float(stiffness[level])))
             self.tile_stiffness[i, j] = float(stiffness[level])
+            self.tile_friction[i, j] = float(mu)
             center = (float(origins[i, j, 0]), float(origins[i, j, 1]))
             spawn_tile(
                 prim_path,
@@ -91,6 +101,7 @@ class MixedTerrainImporter(TerrainImporter):
                 BOX_THICKNESS,
                 stiffness[level],
                 damping[level],
+                float(mu) if slippery else None,
             )
             self.terrain_prim_paths.append(prim_path)
             self.surface_meshes.append(
@@ -111,6 +122,30 @@ class MixedTerrainImporter(TerrainImporter):
         assert gen is not None
         return tile_value(self.tile_stiffness, positions_w, gen.size)
 
+    def friction_at(self, positions_w: torch.Tensor) -> torch.Tensor:
+        """Friction of the slippery tile below world positions, inf elsewhere, (..., 2|3) -> (...).
+
+        It caps the contact's friction ("min" combine); elsewhere the ground's 1.0 under "multiply" leaves the
+        robot's own.
+        """
+        gen = self.cfg.terrain_generator
+        assert gen is not None
+        return tile_value(self.tile_friction, positions_w, gen.size)
+
+
+def slippery_levels(num_tiles: int, friction: list[float], share: float, seed: int) -> np.ndarray:
+    """Friction per tile: `round(share * num_tiles)` tiles spread evenly over the `friction` levels, inf on the rest.
+
+    Drawn from a stream of its own, so the stiffness layout of a seed does not change with the slippery tiles.
+    """
+    num_slippery = round(share * num_tiles)
+    levels = np.full(num_tiles, math.inf)
+    if num_slippery == 0:
+        return levels
+    chosen = np.random.default_rng((seed, 1)).permutation(num_tiles)[:num_slippery]
+    levels[chosen] = np.asarray(friction, dtype=float)[np.arange(num_slippery) % len(friction)]
+    return levels
+
 
 @configclass
 class MixedTerrainImporterCfg(TerrainImporterCfg):
@@ -119,4 +154,6 @@ class MixedTerrainImporterCfg(TerrainImporterCfg):
     physics_material: RigidBodyMaterialBaseCfg = RigidBodyMaterialBaseCfg()
     stiffness: list[float] = [0.0]  # [N/m], 0 = rigid
     damping: list[float] = [0.0]
+    friction: list[float] = []  # static = dynamic friction levels of the slippery tiles
+    slippery_share: float = 0.0  # share of the compliant tiles that are slippery
     layout_seed: int = 0

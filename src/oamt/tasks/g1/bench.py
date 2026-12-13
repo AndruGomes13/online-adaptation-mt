@@ -72,6 +72,7 @@ class EnvFactorsCfg(ObsGroup):
         params={"foot_body_names": FOOT_NAMES, "base_body_name": BASE, "include_body": True},
     )
     height_patch = height_scan_term("height_patch")
+    friction = ObsTerm(func=oamt_mdp.foot_friction, params={"foot_body_names": FOOT_NAMES})
 
 
 @configclass
