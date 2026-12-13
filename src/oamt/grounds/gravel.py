@@ -17,6 +17,7 @@ import numpy as np
 import torch
 from isaaclab.assets import RigidObjectCfg, RigidObjectCollectionCfg
 from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
+from isaaclab.utils.math import quat_apply_inverse
 
 from oamt.grounds.base import GroundCfg, Runtime, add_walls, on_newton, require_flat_floor
 from oamt.grounds.patch import Patch
@@ -107,6 +108,34 @@ class GravelCfg(GroundCfg):
 class Gravel(Runtime):
     def __init__(self, env: ManagerBasedEnv, name: str) -> None:
         self.env, self.name = env, name
+        gravel = cast("RigidObjectCollection", env.scene[name])
+        sizes = [
+            cast(sim_utils.CuboidCfg, gravel.cfg.rigid_objects[stone].spawn).size
+            for stone in gravel.body_names
+        ]
+        self.half = torch.tensor(sizes, device=env.device) / 2  # (stones, 3)
+
+    def surface_at(self, xy: torch.Tensor) -> torch.Tensor:
+        """The stones' tops [m, env frame] at `xy` (envs, points, 2), NaN between stones.
+
+        A ray straight down from above each stone, against the stone's box at its current pose (slab test).
+        """
+        pose = cast("RigidObjectCollection", self.env.scene[self.name]).data.body_pose_w.torch
+        center = (pose[..., :3] - self.env.scene.env_origins[:, None])[
+            :, None
+        ]  # (envs, 1, stones, 3)
+        quat = pose[:, None, :, 3:]
+        above = self.half.norm(dim=-1)  # the ray starts this far above the centre, over any tilt
+        offset = xy[:, :, None] - center[..., :2]  # (envs, points, stones, 2)
+        start = torch.cat([offset, above[:, None].expand_as(offset[..., :1])], -1)
+        down = torch.tensor([0.0, 0.0, -1.0], device=xy.device)
+        origin, direction = quat_apply_inverse(quat, start), quat_apply_inverse(quat, down)
+        direction = torch.where(direction.abs() < 1e-9, 1e-9, direction)
+        t1, t2 = (-self.half - origin) / direction, (self.half - origin) / direction
+        near = torch.minimum(t1, t2).amax(-1)
+        hit = near <= torch.maximum(t1, t2).amin(-1)
+        top = torch.where(hit, center[..., 2] + above - near, -torch.inf).amax(-1)
+        return torch.where(top.isinf(), torch.nan, top)
 
     def reset(self, env_ids: torch.Tensor) -> None:
         gravel = cast("RigidObjectCollection", self.env.scene[self.name])

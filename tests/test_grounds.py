@@ -2,6 +2,7 @@
 
 import math
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pytest
@@ -11,7 +12,7 @@ from isaaclab.sim import CuboidCfg
 
 from oamt.grounds.base import GroundsTerm, add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
-from oamt.grounds.gravel import GravelCfg
+from oamt.grounds.gravel import Gravel, GravelCfg
 from oamt.grounds.patch import Patch
 from oamt.grounds.soil import SNOW, Foot, SoilCfg, SoilField
 from oamt.grounds.soil_kernels import carve, rise
@@ -19,6 +20,9 @@ from oamt.grounds.water import WaterCfg
 from oamt.strip.layout import StripLayout
 from oamt.tasks.perception import height_map
 from oamt.terrain.heightmap import HeightMap
+
+if TYPE_CHECKING:
+    from isaaclab.envs import ManagerBasedEnv
 
 BED = Patch(length=0.4, width=0.4, depth=0.1)  # the foot stands at its middle, (0.2, 0)
 SPHERE = Foot("foot", radius=0.03)
@@ -310,3 +314,37 @@ def test_the_height_map_reads_the_soil_over_its_patch_and_the_static_map_elsewhe
     off = torch.tensor([-0.3, 0.0], device="cuda")
     z = term.ground(torch.stack([node, off])[None])
     assert z[0].tolist() == pytest.approx([-0.05, -0.25], abs=1e-6)
+
+
+class _Scene(dict[str, object]):
+    """Assets by name, and the env origins, as `InteractiveScene` gives them."""
+
+    env_origins: torch.Tensor
+
+
+def test_the_gravel_surface_is_the_top_of_each_stone_at_its_pose_and_nan_between_stones() -> None:
+    tilt = math.pi / 4  # the second stone rolled 45 deg about x
+    origin = torch.tensor([[5.0, 3.0, 0.5]])
+    centers = torch.tensor([[[0.0, 0.0, 0.02], [1.0, 0.0, 0.03]]])
+    quats = torch.tensor(
+        [[[0.0, 0.0, 0.0, 1.0], [math.sin(tilt / 2), 0.0, 0.0, math.cos(tilt / 2)]]]
+    )
+    stones = {
+        name: SimpleNamespace(spawn=CuboidCfg(size=(0.04, 0.04, 0.04))) for name in ("a", "b")
+    }
+    collection = SimpleNamespace(
+        cfg=SimpleNamespace(rigid_objects=stones),
+        body_names=["a", "b"],
+        data=SimpleNamespace(
+            body_pose_w=SimpleNamespace(torch=torch.cat([centers + origin, quats], -1))
+        ),
+    )
+    scene = _Scene(bed=collection)
+    scene.env_origins = origin
+    gravel = Gravel(cast("ManagerBasedEnv", SimpleNamespace(scene=scene, device="cpu")), "bed")
+    xy = torch.tensor([[[0.0, 0.0], [0.019, 0.0], [0.03, 0.0], [1.0, 0.0], [0.5, 0.0]]])
+    top = gravel.surface_at(xy)[0]
+    # flat: its top face; rolled: its top edge, sqrt(2) half edges up; off both stones: NaN
+    assert top[:2].tolist() == pytest.approx([0.04, 0.04], abs=1e-6)
+    assert top[3].item() == pytest.approx(0.03 + 0.02 * math.sqrt(2), abs=1e-6)
+    assert top[[2, 4]].isnan().all()

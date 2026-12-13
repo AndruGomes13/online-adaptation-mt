@@ -98,6 +98,7 @@ def box_mesh(
     center: Sequence[float],
     quat_xyzw: Sequence[float] = (0.0, 0.0, 0.0, 1.0),
 ) -> trimesh.Trimesh:
+    """A box of edges `size` [m] centred at `center`, rotated by `quat_xyzw`."""
     transform = np.eye(4)
     transform[:3, :3] = Rotation.from_quat(quat_xyzw).as_matrix()  # scipy takes (x, y, z, w)
     transform[:3, 3] = center

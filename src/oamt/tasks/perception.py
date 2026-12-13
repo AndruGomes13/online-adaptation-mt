@@ -35,9 +35,8 @@ if TYPE_CHECKING:
 GRID_SIZE = (1.6, 1.0)  # [m] along the body's heading and across it
 GRID_RESOLUTION = 0.1  # [m]
 HEIGHT_OFFSET = 0.5  # [m] subtracted, as Isaac Lab's `height_scan`
-_GRID_ROWS = (
-    round(GRID_SIZE[1] / GRID_RESOLUTION) + 1
-)  # across the heading; x runs fastest (`grid_points`)
+# across the heading; x runs fastest (`grid_points`)
+_GRID_ROWS = round(GRID_SIZE[1] / GRID_RESOLUTION) + 1
 PERCEPTIVE_OBS_GROUPS = {"actor": ["policy", "perception"], "critic": ["policy", "perception"]}
 
 
@@ -77,16 +76,13 @@ class height_map(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes
 
     def ground(self, xy_w: torch.Tensor) -> torch.Tensor:
         """Ground heights [m, world frame] at world points `xy_w` (envs, points, 2)."""
-        origins = self._env.scene.env_origins[:, None, :2]
-        xy_env = xy_w - origins
-        z_origin = self._env.scene.env_origins[:, None, 2]
-        z = self.map.query(xy_env if self.map.env_frame else xy_w)
-        if self.map.env_frame:
-            z = z + z_origin
+        origins = self._env.scene.env_origins[:, None]
+        xy_env = xy_w - origins[..., :2]
+        z = self.map.query(xy_env) + origins[..., 2] if self.map.env_frame else self.map.query(xy_w)
         for ground in started_grounds(self._env):
             live = ground.surface_at(xy_env)
             if live is not None:
-                z = torch.where(live.isnan(), z, live + z_origin)
+                z = torch.where(live.isnan(), z, live + origins[..., 2])
         return z
 
     def __call__(self, env: ManagerBasedEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:
