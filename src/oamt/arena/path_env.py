@@ -12,9 +12,6 @@ from oamt.arena.path_task import ArenaPathCommand, ArenaPathCommandCfg, ArenaPat
 from oamt.arena.paths import PATHS, Outcome, PathSet, PathTracker, episode_log
 from oamt.course.env import diverged
 
-# [s] past the longest run's timeout: the episode's length, which the runs end first
-EPISODE_SLACK = 5.0
-
 
 class PathEnv(ArenaEnv):
     """Each episode is one run along the env's path.
@@ -33,8 +30,6 @@ class PathEnv(ArenaEnv):
         extent = paths.points.norm(dim=-1).max().item()
         if extent > reach:
             raise ValueError(f"a path reaches {extent:.2f} m from the centre; at most {reach} m")
-        longest = paths.length.max().item() / min(command.speeds)
-        cfg.arena.max_time = command.timeout_factor * longest + EPISODE_SLACK
         super().__init__(cfg, render_mode, **kwargs)  # resets nothing
         mass = float(self.scene["robot"].data.body_mass.torch[0].sum())
         self.tracker = PathTracker(
