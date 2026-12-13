@@ -68,7 +68,7 @@ def collision_props(margin: float) -> list[CollisionFragment]:
     """Collision inflated by `margin` [m]: Newton's contact margin with no gap, which OVPhysX reads as its rest offset.
 
     OVPhysX otherwise sets its contact offset only 0.1 mm past the rest offset, which gives forces beyond the friction
-    cone at box seams; `PHYSX_CONTACT_BAND` widens it. A Newton gap would change MuJoCo's contacts.
+    cone at box seams; `PHYSX_CONTACT_BAND` widens it. Newton keeps no gap, so its contacts stay as they were.
     """
     return [
         sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
