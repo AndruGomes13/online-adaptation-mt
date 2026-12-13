@@ -238,16 +238,6 @@ def query(geo: SandGeometry, points_w: torch.Tensor) -> tuple[torch.Tensor, torc
 # yield; it also acts while the sand yields, adding up to r to F(d).
 
 
-@wp.func
-def anchor_direction(com: wp.vec3, anchor: wp.vec3) -> wp.vec3:
-    """d, straight down for a body on its anchor."""
-    u = com - anchor
-    n = wp.length(u)
-    if n <= 1.0e-7:
-        return wp.vec3(0.0, 0.0, -1.0)
-    return u / n
-
-
 @wp.kernel
 def rft_yield(
     geo: SandGeometry,
@@ -261,7 +251,7 @@ def rft_yield(
     points: wp.array[wp.vec3],
     normals: wp.array[wp.vec3],
     areas: wp.array[float],
-    anchor: wp.array2d[wp.vec3],  # (envs, sand bodies); F(d) of a body without one is discarded
+    anchor: wp.array2d[wp.vec3],  # (envs, sand bodies); F(d) is dropped without one, or on it
     force: wp.array2d[wp.vec3],  # out, added to: F(d)
     torque: wp.array2d[wp.vec3],  # out, added to: its moment about the CoM
     submerged: wp.array2d[wp.int32],  # out, added to: the body's elements below the surface
@@ -277,9 +267,11 @@ def rft_yield(
         return
     wp.atomic_add(submerged, env, b, 1)
     com = body_com[env, body]
-    d = anchor_direction(com, anchor[env, b])
+    u = com - anchor[env, b]
+    if wp.length(u) <= 1.0e-7:
+        return
     n = wp.quat_rotate(q, normals[e])
-    f = rft_stress(n, d, xi[env], mu[env], 0.0, 1) * (depth * areas[e])
+    f = rft_stress(n, wp.normalize(u), xi[env], mu[env], 0.0, 0) * (depth * areas[e])
     wp.atomic_add(force, env, b, f)
     wp.atomic_add(torque, env, b, wp.cross(p - com, f))
 
@@ -293,7 +285,7 @@ def elastoplastic_update(
     damping: float,  # C [N s/m]
     submerged: wp.array2d[wp.int32],
     anchor: wp.array2d[wp.vec3],  # in and out
-    active: wp.array2d[wp.int32],  # in and out
+    anchored: wp.array2d[wp.int32],  # in and out
     force: wp.array2d[wp.vec3],  # in: F(d); out: the sand's force
     torque: wp.array2d[wp.vec3],  # in: its moment; out: the sand's moment
 ) -> None:
@@ -301,28 +293,30 @@ def elastoplastic_update(
     p = body_com[env, body_ids[b]]
     zero = wp.vec3(0.0)
     if submerged[env, b] == 0:  # out of the sand: the anchor goes
-        active[env, b] = 0
+        anchored[env, b] = 0
         force[env, b] = zero
         torque[env, b] = zero
         return
-    if active[env, b] == 0:  # just in: anchored where it is, no force yet
-        active[env, b] = 1
+    if anchored[env, b] == 0:  # just in: anchored where it is, no force yet
+        anchored[env, b] = 1
         anchor[env, b] = p
         force[env, b] = zero
         torque[env, b] = zero
         return
-    n = wp.length(p - anchor[env, b])
-    d = anchor_direction(p, anchor[env, b])
+    u = p - anchor[env, b]
+    n = wp.length(u)
     f = force[env, b]
-    r = -wp.dot(f, d)
-    if n <= 1.0e-7 or r <= 1.0e-6:  # nothing resists the body: the anchor follows it
+    r = 0.0
+    if n > 1.0e-7:
+        r = -wp.dot(f, u) / n
+    if r <= 1.0e-6:  # nothing resists the body: the anchor follows it
         anchor[env, b] = p
         force[env, b] = zero
         torque[env, b] = zero
         return
     lam = wp.min(1.0, stiffness * n / r)
     if stiffness * n > r:  # yield
-        anchor[env, b] = p - d * (r / stiffness)
+        anchor[env, b] = p - u * (r / (stiffness * n))
     drag = -damping * body_com_vel[env, body_ids[b]]
     m = wp.length(drag)
     if m > r:  # a foot grazing the sand is not caught

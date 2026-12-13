@@ -32,7 +32,7 @@ class feet_air_time(ManagerTermBase):  # noqa: N801  # Isaac Lab names term clas
         sensor_cfg = cast(SceneEntityCfg, cfg.params["sensor_cfg"])
         self.sensor = cast(ContactSensor, env.scene.sensors[sensor_cfg.name])
         self.term = sand_term(env)
-        ids = torch.as_tensor(sensor_cfg.body_ids).tolist()
+        ids = cast(list[int], sensor_cfg.body_ids)
         self.sensor_ids = torch.tensor(ids, device=env.device)
         names = cast(list[str], self.sensor.body_names)
         robot = cast(Articulation, env.scene[self.term.cfg.asset_name])
@@ -63,6 +63,7 @@ class feet_air_time(ManagerTermBase):  # noqa: N801  # Isaac Lab names term clas
     ) -> torch.Tensor:
         dt, contact = env.step_dt, self.in_contact()
         first_contact = (self.air_time > 0.0) & contact
+        # in whole steps, so up to one dt longer than the sensor's substep timer
         self.last_air_time = torch.where(first_contact, self.air_time + dt, self.last_air_time)
         self.air_time = torch.where(contact, 0.0, self.air_time + dt)
         self.contact_time = torch.where(contact, self.contact_time + dt, 0.0)

@@ -91,7 +91,7 @@ def test_sand_pits_carry_the_robots() -> None:
         assert (carried[in_sand] > 0.5).all() and (carried[in_sand] < 1.5).all(), carried[in_sand]
         assert float(term.body_force[~in_sand].abs().max()) == 0.0
         sunk = torch.stack(sink).mean(dim=0)[in_sand]
-        assert (sunk > 0.0).all() and (sunk < 0.15).all(), sunk
+        assert (sunk > 0.0).all() and (sunk < 0.06).all(), sunk
         # the feet in the sand move about as much as on rigid ground: pure 3D-RFT made them chatter at ~1.5 m/s RMS
         vz_rms = torch.stack(foot_vz).square().mean(dim=(0, 2)).sqrt()
         assert float(vz_rms[in_sand].mean()) < max(0.5, 2.0 * float(vz_rms[~in_sand].mean())), (

@@ -53,7 +53,7 @@ class MixedTerrainImporter(TerrainImporter):
     """Compliant boxes on the `COMPLIANT_TILE` tiles, `slippery_share` of them slippery; sand pits on `SAND_TILE`.
 
     The parent builds every sub-terrain; the stiffness levels are spread over those tiles as evenly as their
-    count allows (60 tiles over 8 levels with the rough preset), shuffled. The slippery tiles are drawn apart from
+    count allows (60 tiles over 8 levels in Mixed, 50 in Mixed-Sand), shuffled. The slippery tiles are drawn apart from
     the stiffness levels, so any stiffness can be slippery, and spread evenly over the friction levels.
     The sand pits deepen linearly down the rows; `oamt.sand.rft_action` reads their sand from `sand_tiles`.
     """
