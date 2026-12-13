@@ -65,8 +65,8 @@ def _walk(env: DatasetEnv, num_steps: int) -> list[list[tuple[int, int, str]]]:
 
 
 def test_the_replay_ends_episodes_at_falls_file_ends_and_segment_ends(tmp_path: Path) -> None:
-    # rows 0-5 with a fall at 2 | 10, one row | 20-24; two segments of 6 rows
-    falling = _episode(0, 6)
+    # rows 0-6 with a fall at 2 | 10, one row | 20-24; two segments of 6 rows: 0-5 and 6, 10, 20-23
+    falling = _episode(0, 7)
     falling[2, -1] = 1.0
     env = _dataset_env(tmp_path, [falling, _episode(10, 1), _episode(20, 5)], num_envs=2)
     first, second = _walk(env, 6)
@@ -78,12 +78,12 @@ def test_the_replay_ends_episodes_at_falls_file_ends_and_segment_ends(tmp_path: 
         (0, 1, ""),
         (1, 2, "fall"),
     ]
-    # the segment starts on a one-row episode, which no transition starts from
+    # the segment starts on a file's last row and a one-row file, which no transition starts from
     assert second == [
         (20, 21, ""),
         (21, 22, ""),
-        (22, 23, ""),
-        (23, 24, "time-out"),
+        (22, 23, "time-out"),  # the segment's end, mid-file
         (20, 21, ""),
         (21, 22, ""),
+        (22, 23, "time-out"),
     ]

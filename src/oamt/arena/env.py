@@ -175,7 +175,8 @@ class ArenaEnvCfg(Arena, BenchFlatEnvCfg):
 class ArenaWorldModelEnvCfg(ArenaEnvCfg):
     """The arena as a place to learn: what `Walk` drops for evaluation, back as the benchmark trains with it.
 
-    Contacts count only the ground (`external_contact`).
+    Contacts count only the ground (`external_contact`): Newton's contact margin presses the base and the thighs
+    together while the robot walks upright.
     """
 
     def __post_init__(self) -> None:

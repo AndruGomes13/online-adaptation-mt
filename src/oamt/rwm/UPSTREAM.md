@@ -64,8 +64,8 @@ reset-only `final_obs` as above). Episodes get a time limit beyond the recording
 the arena at its time limit, when the robot leaves it, falls (`fell`) or diverges. Only a base contact sets the
 termination label, so those episodes end as time-outs.
 
-`DatasetEnv` deviates from upstream in two ways. Each file's last row ends an episode (a time-out), as a set
-termination label does: upstream concatenates the files and splits them into equal segments, so a segment could run
+`DatasetEnv` deviates from upstream in two ways. Each file's last row ends an episode (a time-out), and so does a set
+termination label (a termination): upstream concatenates the files and splits them into equal segments, so a segment could run
 from one recorded robot into the next. And no transition starts on an episode's last row: after an episode ends, an
 environment moves on to the next episode's first row, and a segment or random start on a last row moves past it.
 Upstream stays on the row before the reset, so its next transition joined two episodes.

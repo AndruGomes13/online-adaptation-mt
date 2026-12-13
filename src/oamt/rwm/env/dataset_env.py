@@ -103,9 +103,9 @@ class DatasetEnv(VecEnv):
         steps = self.episode_length_buf + 1
         final_obs = self._get_observations(steps)
         terminated = final_obs["labels"][:, -1] > 0.5
-        time_outs = (steps >= self.max_episode_length) | (
-            self._ends[self._env_ids, steps] & ~terminated
-        )
+        time_outs = (
+            (steps >= self.max_episode_length) | self._ends[self._env_ids, steps]
+        ) & ~terminated
         dones = time_outs | terminated
         self.episode_length_buf = steps + dones.long()
         extras = {"final_obs": final_obs, "final_obs_every_step": True, "time_outs": time_outs}
