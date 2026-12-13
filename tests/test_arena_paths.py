@@ -135,3 +135,24 @@ def test_a_robot_that_does_not_move_is_stuck_and_its_metrics_say_so() -> None:
     log = episode_log([record])
     assert log["Path/stuck"] == 1.0 and log["Path/done"] == 0.0
     assert log["Path/square_left/done"] == 0.0 and math.isnan(log["Path/square_left/time_ratio"])
+
+
+def test_a_diverged_step_ends_the_run_and_its_nans_count_for_nothing() -> None:
+    tracker = PathTracker(SET, 1, dt=0.02, mass=50.0)
+    tracker.start(torch.tensor([0]), torch.tensor([0]), torch.tensor([0.5]), torch.tensor([10.0]))
+    no, nan = torch.zeros(1, dtype=torch.bool), torch.full((1,), math.nan)
+    tracker.update(
+        torch.tensor([0.02]),
+        torch.tensor([3]),
+        torch.full((1, 2), math.nan),
+        arrived=0.3,
+        fell=no,
+        left=no,
+        diverged=torch.ones(1, dtype=torch.bool),
+        lin_vel_error=nan,
+        yaw_rate_error=nan,
+        power=nan,
+    )
+    assert tracker.records()[0]["outcome"] == "diverged"
+    for field in (tracker.s, tracker.steps, tracker.cross_track, tracker.progress, tracker.sums):
+        assert torch.equal(field, torch.zeros_like(field))
