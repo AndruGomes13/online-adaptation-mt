@@ -1,0 +1,292 @@
+"""Open-loop command profiles in the arena and how well the robot tracks them (pure torch).
+
+A profile is a sequence of segments, each a constant (vx, vy, yaw rate) command in the base frame for a fixed time;
+no controller closes the loop, so every policy gets the same commands. Each env runs one profile per episode, from
+the arena's centre. The profiles stay inside the arena when tracked exactly: turning in place, one full circle each
+(so that one circle's drift does not carry the robot out on the next), and walks that come back.
+
+Per segment, over its steady part (`SETTLE` after its start to its end): the mean planar velocity's distance from the
+commanded one and the mean yaw rate minus the commanded one (signed, so a turning bias shows). And the
+response time: from the segment's start until the velocity, smoothed over `SMOOTHING`, is within `RESPONDED` of the
+command, as a share of the step; a segment it never responded to counts its whole length.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import cast
+
+import torch
+
+SETTLE = 1.0  # [s] after a segment's start, where its steady part begins
+SMOOTHING = 0.2  # [s] time constant of the smoothed velocity the response time reads
+RESPONDED = 0.2  # of the step: within this of the command, the robot has responded
+MIN_STEP = 0.2  # [m/s, rad/s] a smaller step has no response time
+
+
+@dataclass(frozen=True)
+class Segment:
+    name: str
+    duration: float  # [s]
+    command: tuple[float, float, float]  # (vx [m/s], vy [m/s], yaw rate [rad/s]) in the base frame
+
+
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    segments: tuple[Segment, ...]
+
+    @property
+    def duration(self) -> float:
+        return sum(s.duration for s in self.segments)
+
+
+def _stand(duration: float = 1.0) -> Segment:
+    return Segment("stand", duration, (0.0, 0.0, 0.0))
+
+
+def _circle(speed: float, yaw_rate: float) -> Segment:
+    """Once around a circle of radius `speed / |yaw_rate|`."""
+    return Segment(
+        f"arc_{speed:g}_{yaw_rate:+g}", 2 * math.pi / abs(yaw_rate), (speed, 0.0, yaw_rate)
+    )
+
+
+def _turn(yaw_rate: float, duration: float = 4.0) -> Segment:
+    return Segment(f"turn_{yaw_rate:+g}", duration, (0.0, 0.0, yaw_rate))
+
+
+PROFILES: dict[str, Profile] = {
+    p.name: p
+    for p in (
+        Profile("turn", (_stand(), _turn(0.5), _turn(1.0), _turn(-0.5), _turn(-1.0))),
+        Profile("circle_left_slow", (_stand(), _circle(0.5, 0.5))),
+        Profile("circle_right_slow", (_stand(), _circle(0.5, -0.5))),
+        Profile("circle_left_fast", (_stand(), _circle(1.0, 1.0))),
+        Profile("circle_right_fast", (_stand(), _circle(1.0, -1.0))),
+        Profile(
+            "start_stop",
+            (_stand(), Segment("forward_1", 2.0, (1.0, 0.0, 0.0)), Segment("stop", 2.0, (0, 0, 0))),
+        ),
+        Profile(
+            "backward",
+            (
+                _stand(),
+                Segment("backward_0.5", 4.0, (-0.5, 0.0, 0.0)),
+                Segment("stop", 2.0, (0, 0, 0)),
+            ),
+        ),
+        Profile(
+            "sideways",
+            (
+                _stand(),
+                Segment("left_0.5", 3.0, (0.0, 0.5, 0.0)),
+                Segment("right_0.5", 6.0, (0.0, -0.5, 0.0)),
+                Segment("left_0.5", 3.0, (0.0, 0.5, 0.0)),
+            ),
+        ),
+    )
+}
+
+
+def extent(profile: Profile, dt: float = 0.01) -> float:
+    """The farthest a robot tracking `profile` exactly gets from its start [m], to about a millimetre."""
+    x = y = yaw = far = 0.0
+    for segment in profile.segments:
+        vx, vy, wz = segment.command
+        for _ in range(round(segment.duration / dt)):
+            x += (vx * math.cos(yaw) - vy * math.sin(yaw)) * dt
+            y += (vx * math.sin(yaw) + vy * math.cos(yaw)) * dt
+            yaw += wz * dt
+            far = max(far, math.hypot(x, y))
+    return far
+
+
+class ProfileSet:
+    """Profiles as tensors, padded with zero-length segments.
+
+    `start (Q, S)` and `end (Q, S)` [s] of each segment, its `command (Q, S, 3)`, the `step (Q, S)` to it from the
+    segment before, and each profile's `duration (Q,)`.
+    """
+
+    def __init__(self, profiles: Sequence[Profile], device: torch.device | str = "cpu") -> None:
+        s = max(len(p.segments) for p in profiles)
+        self.names = [p.name for p in profiles]
+        self.segment_names = [[seg.name for seg in p.segments] for p in profiles]
+        durations = torch.zeros(len(profiles), s)
+        self.command = torch.zeros(len(profiles), s, 3, device=device)
+        for i, p in enumerate(profiles):
+            durations[i, : len(p.segments)] = torch.tensor([seg.duration for seg in p.segments])
+            self.command[i, : len(p.segments)] = torch.tensor([seg.command for seg in p.segments])
+        self.end = durations.cumsum(dim=1).to(device)
+        self.start = self.end - durations.to(device)
+        self.duration = self.end[:, -1]
+        self.step = (self.command[:, 1:] - self.command[:, :-1]).norm(dim=-1)
+        self.step = torch.cat([torch.zeros_like(self.step[:, :1]), self.step], dim=1)
+
+    def segment(self, profile: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+        """The segment each env is in at `t` [s]: the last one once the profile is over."""
+        ends = self.end[profile]
+        return (ends <= t[:, None]).sum(dim=1).clamp(max=ends.shape[1] - 1)
+
+
+class Outcome(IntEnum):
+    NONE = 0
+    DONE = 1
+    FELL = 2
+    LEFT = 3  # left the arena
+    DIVERGED = 4
+
+
+OUTCOMES = [outcome.name.lower() for outcome in Outcome if outcome != Outcome.NONE]
+SEGMENT_METRICS = ("speed_error_mps", "yaw_rate_error_radps", "response_s")
+
+
+class ProfileTracker:
+    """The outcome of each env's current profile and, per segment, how well the robot tracked it."""
+
+    def __init__(
+        self, profiles: ProfileSet, num_envs: int, dt: float, device: torch.device | str = "cpu"
+    ) -> None:
+        self.profiles, self.dt = profiles, dt
+        n, s = num_envs, profiles.command.shape[1]
+        self.profile = torch.zeros(n, dtype=torch.long, device=device)
+        self.outcome = torch.zeros(n, dtype=torch.long, device=device)
+        self.outcome_time = torch.full((n,), math.nan, device=device)
+        self.smoothed = torch.zeros(n, 3, device=device)
+        # per segment: steady steps, sums of the velocity (vx, vy, yaw rate), the response time
+        self.steps = torch.zeros(n, s, device=device)
+        self.sums = torch.zeros(n, s, 3, device=device)
+        self.response = torch.full((n, s), math.nan, device=device)
+
+    def start(self, env_ids: torch.Tensor, profile: torch.Tensor) -> None:
+        self.profile[env_ids] = profile
+        self.outcome[env_ids] = Outcome.NONE
+        self.outcome_time[env_ids] = math.nan
+        for field in (self.smoothed, self.steps, self.sums):
+            field[env_ids] = 0.0
+        self.response[env_ids] = math.nan
+
+    def update(
+        self,
+        t: torch.Tensor,
+        velocity: torch.Tensor,
+        *,
+        fell: torch.Tensor,
+        left: torch.Tensor,
+        diverged: torch.Tensor,
+    ) -> None:
+        """Advance one step: `t` [s] since the profile began, the base's `velocity (N, 3)`: vx, vy, yaw rate."""
+        profiles, profile = self.profiles, self.profile
+        events = [
+            (Outcome.DIVERGED, diverged),
+            (Outcome.FELL, fell),
+            (Outcome.LEFT, left),
+            (Outcome.DONE, t >= profiles.duration[profile]),
+        ]
+        active = self.outcome == Outcome.NONE
+        for outcome, happened in events:
+            new = (self.outcome == Outcome.NONE) & happened
+            self.outcome[new] = outcome
+            self.outcome_time[new] = t[new]
+        active &= ~diverged
+        segment = profiles.segment(profile, t)
+        start = profiles.start[profile, segment]
+        command = profiles.command[profile, segment]
+        alpha = self.dt / (SMOOTHING + self.dt)
+        self.smoothed.copy_(
+            torch.where(active[:, None], self.smoothed + alpha * (velocity - self.smoothed), 0.0)
+        )
+        steady = active & (t - start >= SETTLE)
+        one_hot = torch.nn.functional.one_hot(segment, self.steps.shape[1]).bool() & steady[:, None]
+        self.steps += one_hot
+        self.sums += one_hot[..., None] * velocity[:, None]
+        # the response: the first time within RESPONDED of the step
+        step = profiles.step[profile, segment]
+        near = (self.smoothed - command).norm(dim=1) <= RESPONDED * step
+        first = (
+            active
+            & (step >= MIN_STEP)
+            & near
+            & self.response.gather(1, segment[:, None])[:, 0].isnan()
+        )
+        rows = first.nonzero()[:, 0]
+        self.response[rows, segment[rows]] = (t - start)[rows]
+
+    def records(self, env_ids: torch.Tensor | None = None) -> list[dict[str, object]]:
+        """One dict per env of `env_ids` (default all): profile, outcome, outcome time, and per segment metrics.
+
+        Each segment has its name, command and metrics, NaN where it has no steady part or no step to respond to.
+        """
+        profiles = self.profiles
+        steps = self.steps[..., None]
+        mean = torch.where(steps > 0, self.sums / steps.clamp(min=1), math.nan)
+        command = profiles.command[self.profile]
+        speed_error = (mean[..., :2] - command[..., :2]).norm(dim=-1)
+        yaw_error = mean[..., 2] - command[..., 2]
+        # a step the run went through without responding: its whole length
+        p = self.profile
+        through = self.outcome_time[:, None] >= profiles.end[p]
+        never = through & (profiles.step[p] >= MIN_STEP) & self.response.isnan()
+        response = torch.where(never, profiles.end[p] - profiles.start[p], self.response)
+        ids = range(len(self.profile)) if env_ids is None else env_ids.tolist()
+        rows: list[dict[str, object]] = []
+        for i in ids:
+            p = int(self.profile[i])
+            names = profiles.segment_names[p]
+            segments = [
+                {
+                    "name": name,
+                    "command": command[i, k].tolist(),
+                    "speed_error_mps": speed_error[i, k].item(),
+                    "yaw_rate_error_radps": yaw_error[i, k].item(),
+                    "response_s": response[i, k].item(),
+                }
+                for k, name in enumerate(names)
+            ]
+            rows.append(
+                {
+                    "profile": profiles.names[p],
+                    "outcome": Outcome(int(self.outcome[i])).name.lower(),
+                    "outcome_time_s": self.outcome_time[i].item(),
+                    "segments": segments,
+                }
+            )
+        return rows
+
+
+def _nanmean(values: list[float]) -> float:
+    finite = [v for v in values if not math.isnan(v)]
+    return sum(finite) / len(finite) if finite else math.nan
+
+
+def segment_means(records: list[dict[str, object]]) -> dict[str, dict[str, float]]:
+    """Per segment name (stands left out): the mean of each metric over every run of it."""
+    values: defaultdict[str, defaultdict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    for record in records:
+        for segment in cast(list[dict[str, object]], record["segments"]):
+            if segment["name"] != "stand":
+                for metric in SEGMENT_METRICS:
+                    values[cast(str, segment["name"])][metric].append(cast(float, segment[metric]))
+    return {name: {m: _nanmean(v) for m, v in metrics.items()} for name, metrics in values.items()}
+
+
+def episode_log(records: list[dict[str, object]]) -> dict[str, float]:
+    """Outcome rates and per-segment metric means, as `Tracking/<name>` entries of an env's episode log.
+
+    Also each metric's mean over all segments: for the yaw-rate error, of its size.
+    """
+    log = {
+        f"Tracking/{o}": sum(r["outcome"] == o for r in records) / len(records) for o in OUTCOMES
+    }
+    means = segment_means(records)
+    for name, metrics in means.items():
+        log |= {f"Tracking/{name}/{m}": v for m, v in metrics.items()}
+    for metric in SEGMENT_METRICS:
+        size = abs if metric == "yaw_rate_error_radps" else (lambda v: v)
+        log[f"Tracking/{metric}"] = _nanmean([size(m[metric]) for m in means.values()])
+    return log

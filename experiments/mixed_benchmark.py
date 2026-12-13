@@ -1,6 +1,6 @@
-"""The Mixed benchmark: the Mixed tiles, the material and long strips, the course and the arena paths.
+"""The Mixed benchmark: the Mixed tiles, the material and long strips, the course, and the arena paths and tracking.
 
-The tiles run on PhysX and on Newton; the arena paths are the ANYmal-D's only.
+The tiles run on PhysX and on Newton; the arena tasks are the ANYmal-D's only.
 
 Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ...
 [--tiles-only oracle=<rma phase-1 run>/model_1499.pt] [--robot G1]`; a label given several times (one checkpoint per
@@ -39,9 +39,8 @@ STRIP_ARGS = ["--num-envs", "96", "--episodes-per-env", "1"]
 STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"]
 # 64 crossings or course runs: a share's 95% interval is at most about +-0.12
 ARGS_64 = ["--num-envs", "64", "--episodes-per-env", "1"]
-# 4 runs of each (path, speed) pair; gravel's stones allow 1
-PATHS_ARGS = ["--num-envs", "40", "--episodes-per-env", "1"]
-GRAVEL_PATHS_ARGS = ["--num-envs", "10", "--episodes-per-env", "1"]
+# the arena tasks' own envs: 4 runs of each (path, speed) pair and 6 of each profile (gravel 1 and 2)
+ARENA_ARGS = ["--episodes-per-env", "1"]
 
 
 def conditions(robot: Robot) -> dict[str, tuple[str, list[str]]]:
@@ -54,10 +53,8 @@ def conditions(robot: Robot) -> dict[str, tuple[str, list[str]]]:
         **{f"long_{g}": (material_task(g, long=True, robot=robot), ARGS_64) for g in PITS},
         "course": (f"Oamt-Course-{robot}", ARGS_64),
         **{
-            f"paths_{g}": (
-                arena_task("Paths", g, robot),
-                GRAVEL_PATHS_ARGS if g == "gravel" else PATHS_ARGS,
-            )
+            f"{kind.lower()}_{g}": (arena_task(kind, g, robot), ARENA_ARGS)
+            for kind in ("Paths", "Tracking")
             for g in (PITS if robot == "AnymalD" else ())
         },
     }
@@ -194,6 +191,9 @@ def summarize(out: Path) -> None:
     strips = {f"{k}_{g}": _estimates(out, f"{k}_{g}") for k in ("strip", "long") for g in PITS}
     course = _estimates(out, "course")
     paths = {g: _estimates(out, f"paths_{g}") for g in PITS if (out / f"paths_{g}.json").exists()}
+    tracking = {
+        g: _estimates(out, f"tracking_{g}") for g in PITS if (out / f"tracking_{g}.json").exists()
+    }
     tables = [
         _table(
             "Mixed tiles on PhysX: fell", {g: _column(physx, f"Tiles/{g}/fell") for g in groups}, 2
@@ -241,6 +241,20 @@ def summarize(out: Path) -> None:
                 ("yaw_drift_radps", "yaw drift on straights [rad/s]"),
             )
             if paths
+        ),
+        *(
+            _table(
+                f"Arena tracking, mean over segments: {title}",
+                {g: _column(e, f"Tracking/{key}") for g, e in tracking.items()},
+                3,
+            )
+            for key, title in (
+                ("speed_error_mps", "planar speed error [m/s]"),
+                ("yaw_rate_error_radps", "yaw rate error [rad/s]"),
+                ("response_s", "response time [s]"),
+                ("left", "left the arena"),
+            )
+            if tracking
         ),
     ]
     note = (

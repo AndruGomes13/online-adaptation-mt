@@ -119,7 +119,7 @@ def _lazy_cfg(entry: str, *args: object) -> Callable[[], object]:
 
 
 def arena_task(kind: str, ground: str, robot: str = "AnymalD") -> str:
-    """Task id of the arena `kind` (Paths) on `ground` for `robot`."""
+    """Task id of the arena `kind` (Paths or Tracking) on `ground` for `robot`."""
     return f"Oamt-Arena-{kind}-{ground.title().replace('_', '')}-{robot}"
 
 
@@ -165,6 +165,11 @@ for _id, _entry, _cfg, _runner in [
 for _ground in PITS:
     for _kind, _entry, _cfg in [
         ("Paths", "oamt.arena.path_env:PathEnv", "oamt.arena.path_task:paths_env_cfg"),
+        (
+            "Tracking",
+            "oamt.arena.profile_env:ProfileEnv",
+            "oamt.arena.profile_task:profiles_env_cfg",
+        ),
     ]:
         gym.register(
             id=arena_task(_kind, _ground),
