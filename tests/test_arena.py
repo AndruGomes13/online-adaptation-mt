@@ -2,11 +2,14 @@
 
 import math
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import torch
 
 from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
+from oamt.arena.path_task import ArenaPathCommandCfg, paths_env_cfg
+from oamt.arena.profile_task import ArenaProfileCommandCfg, profiles_env_cfg
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
 
@@ -58,3 +61,24 @@ def test_every_arena_fits_its_ground(ground: str, robot: str) -> None:
     # the preset's backend, as building the env resolves it
     cfg.sim.physics = cfg.sim.physics.default  # ty: ignore[missing-attribute]
     GROUNDS[ground].add(cfg, cfg.arena.patch)
+
+
+def test_the_g1_follows_and_tracks_only_what_it_walks_forward() -> None:
+    paths = paths_env_cfg("ice", "G1")
+    assert cast(ArenaPathCommandCfg, paths.commands.base_velocity).paths == [
+        "square_left",
+        "square_right",
+        "circle_left",
+        "circle_right",
+    ]
+    assert paths.scene.num_envs == 32
+    profiles = profiles_env_cfg("gravel", "G1")
+    assert cast(ArenaProfileCommandCfg, profiles.commands.base_velocity).profiles == [
+        "turn",
+        "circle_left_slow",
+        "circle_right_slow",
+        "circle_left_fast",
+        "circle_right_fast",
+        "start_stop",
+    ]
+    assert profiles.scene.num_envs == 12

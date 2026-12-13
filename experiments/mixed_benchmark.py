@@ -1,6 +1,6 @@
 """The Mixed benchmark: the Mixed tiles, the material and long strips, the course, and the arena paths and tracking.
 
-The tiles run on PhysX and on Newton; the arena tasks are the ANYmal-D's only.
+The tiles run on PhysX and on Newton.
 
 Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ...
 [--tiles-only oracle=<rma phase-1 run>/model_1499.pt] [--robot G1]`; a label given several times (one checkpoint per
@@ -55,7 +55,7 @@ def conditions(robot: Robot) -> dict[str, tuple[str, list[str]]]:
         **{
             f"{kind.lower()}_{g}": (arena_task(kind, g, robot), ARENA_ARGS)
             for kind in ("Paths", "Tracking")
-            for g in (PITS if robot == "AnymalD" else ())
+            for g in PITS
         },
     }
 

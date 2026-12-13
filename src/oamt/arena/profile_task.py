@@ -20,6 +20,7 @@ from oamt.arena.env import Arena
 from oamt.arena.profiles import PROFILES, Outcome, ProfileSet
 from oamt.strip.env import use_physx
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
+from oamt.tasks.g1 import bench as g1
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
@@ -86,7 +87,11 @@ class ArenaProfiles(Arena):
             rel_standing_envs=0.0,
             ranges=replace(command.ranges, heading=None),
         )
-        self.scene.num_envs = 6 * len(PROFILES)
+        self.scene.num_envs = 6 * self.count()
+
+    def count(self) -> int:
+        """How many profiles the envs cycle over."""
+        return len(cast(ArenaProfileCommandCfg, self.commands.base_velocity).profiles)
 
 
 @configclass
@@ -94,10 +99,25 @@ class ArenaProfilesEnvCfg(ArenaProfiles, BenchFlatEnvCfg):
     """The flat benchmark task tracking the arena's command profiles."""
 
 
-def profiles_env_cfg(ground: str) -> ArenaProfiles:
-    cfg = ArenaProfilesEnvCfg()
+@configclass
+class G1ArenaProfilesEnvCfg(ArenaProfiles, g1.G1BenchEnvCfg):
+    """The G1's benchmark task tracking the arena's profiles that only walk forward."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        command = cast(ArenaProfileCommandCfg, self.commands.base_velocity)
+        command.profiles = [
+            name
+            for name, profile in PROFILES.items()
+            if all(s.command[0] >= 0.0 and s.command[1] == 0.0 for s in profile.segments)
+        ]
+        self.scene.num_envs = 6 * self.count()
+
+
+def profiles_env_cfg(ground: str, robot: str = "AnymalD") -> ArenaProfiles:
+    cfg = {"AnymalD": ArenaProfilesEnvCfg, "G1": G1ArenaProfilesEnvCfg}[robot]()
     cfg.arena.ground = ground
     if ground == "gravel":
         use_physx(cfg)
-        cfg.scene.num_envs = 2 * len(PROFILES)  # ~3.5k stones each
+        cfg.scene.num_envs = 2 * cfg.count()  # ~3.5k stones each
     return cfg

@@ -20,6 +20,7 @@ from oamt.arena.env import Arena, base_pos
 from oamt.arena.paths import PATHS, Outcome, PathSet, closest, pursue
 from oamt.strip.env import heading_pi, use_physx
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
+from oamt.tasks.g1 import bench as g1
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv
@@ -114,7 +115,6 @@ class ArenaPaths(Arena):
     def __post_init__(self) -> None:
         super().__post_init__()
         self.arena.yaw = (0.0, 0.0)  # facing the paths' start
-        self.scene.num_envs = 40  # 4 runs of each of the 10 (path, speed) pairs
         command = self.commands.base_velocity
         self.commands.base_velocity = ArenaPathCommandCfg(
             asset_name=command.asset_name,
@@ -122,6 +122,7 @@ class ArenaPaths(Arena):
             rel_standing_envs=0.0,
             ranges=replace(command.ranges, heading=None),
         )
+        self.scene.num_envs = 4 * self.pairs()
 
     def pairs(self) -> int:
         """How many (path, speed) pairs the envs cycle over."""
@@ -134,8 +135,19 @@ class ArenaPathsEnvCfg(ArenaPaths, BenchFlatEnvCfg):
     """The flat benchmark task following the arena's paths."""
 
 
-def paths_env_cfg(ground: str) -> ArenaPaths:
-    cfg = ArenaPathsEnvCfg()
+@configclass
+class G1ArenaPathsEnvCfg(ArenaPaths, g1.G1BenchEnvCfg):
+    """The G1's benchmark task following the arena's paths that face along: it walks forward only."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        command = cast(ArenaPathCommandCfg, self.commands.base_velocity)
+        command.paths = [name for name, spec in PATHS.items() if spec.facing]
+        self.scene.num_envs = 4 * self.pairs()
+
+
+def paths_env_cfg(ground: str, robot: str = "AnymalD") -> ArenaPaths:
+    cfg = {"AnymalD": ArenaPathsEnvCfg, "G1": G1ArenaPathsEnvCfg}[robot]()
     cfg.arena.ground = ground
     if ground == "gravel":
         use_physx(cfg)
