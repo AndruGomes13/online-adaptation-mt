@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import isaaclab.sim as sim_utils
 import numpy as np
 import torch
+import warp as wp
 from isaaclab.assets import RigidObjectCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sim import SimulationCfg
@@ -31,6 +32,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMGridCfg, MPMParticleMaterialCfg,
 # 3.0.0 has no public lattice API; this is the grid spawner's own
 from isaaclab_newton.sim.spawners.mpm.mpm import _generate_grid_particles  # noqa: PLC2701
 from isaaclab_physx.sim.schemas import PhysxCollisionCfg
+from newton.solvers import SolverImplicitMPM
 
 PARTICLES_PER_AXIS = 2  # per voxel and axis (8 per voxel)
 MAX_SAND_SPEED = 50.0  # [m/s] a faster particle means the MPM simulation of its env has blown up
@@ -43,10 +45,32 @@ MPM_MAX_ITERATIONS = 36  # rheology solver iterations per step (Newton default 2
 PROXY_RELAXATION_MODE = "aitken"
 COUPLING_ITERATIONS = 5  # rigid-sand coupling iterations per step
 SAND_NAME = "sand"  # the scene entity the sand is spawned as
+
 # [m] how far ahead of its rest distance PhysX starts a contact of a collider with a margin (`collision_props`)
 PHYSX_CONTACT_BAND = 0.002
 
 Vec3 = tuple[float, float, float]
+
+
+_validate_reset = SolverImplicitMPM._validate_reset_warmstart_fields  # noqa: SLF001
+
+
+def _validate_reset_on_shared_grid(self: SolverImplicitMPM, world_mask: wp.array | None) -> tuple:
+    """Newton 1.6.1's check, letting a shared grid reset some worlds when its stress warm start is on the particles.
+
+    The check refuses any grid-backed warm start, but such a solver never reads its grid stress field back.
+    """
+    data = self._last_step_data
+    if self._stress_warmstart in ("grid", "smoothed"):
+        return _validate_reset(self, world_mask)
+    stress, data.ws_stress_field = data.ws_stress_field, None
+    try:
+        return _validate_reset(self, world_mask)
+    finally:
+        data.ws_stress_field = stress
+
+
+SolverImplicitMPM._validate_reset_warmstart_fields = _validate_reset_on_shared_grid  # noqa: SLF001
 
 
 @dataclass(frozen=True)
@@ -150,7 +174,9 @@ def add_sand(
             voxel_size=sand.voxel_size,
             max_iterations=MPM_MAX_ITERATIONS,
             collider_basis="pic27",
-            separate_worlds=True,
+            # Newton 1.6.1's per-world grids drop the grid warm start and weaken packed worlds' sand
+            separate_worlds=False,
+            warmstart_mode="particles",
         ),
         all_particles=True,
         include_child_joints=False,
