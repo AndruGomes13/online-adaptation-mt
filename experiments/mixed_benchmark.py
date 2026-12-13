@@ -249,6 +249,7 @@ def summarize(out: Path) -> None:
                 ("speed_error_mps", "planar speed error [m/s]"),
                 ("yaw_rate_error_radps", "yaw rate error [rad/s]"),
                 ("response_s", "response time [s]"),
+                ("fell", "fell"),
                 ("left", "left the arena"),
             )
         ),

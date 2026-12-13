@@ -32,7 +32,9 @@ class ProfileEnv(ArenaEnv):
         profiles = [PROFILES[name] for name in command.profiles]
         reach = cfg.arena.size / 2 - cfg.arena.margin
         for profile in profiles:
-            if extent(profile) > reach + 0.01:
+            if (
+                extent(profile) > reach + 0.01
+            ):  # the circles reach exactly 2 m, give or take extent's error
                 raise ValueError(f"{profile.name} reaches past {reach} m from the centre")
         cfg.arena.max_time = max(p.duration for p in profiles) + EPISODE_SLACK
         super().__init__(cfg, render_mode, **kwargs)  # resets nothing

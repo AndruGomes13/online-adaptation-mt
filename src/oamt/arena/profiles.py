@@ -9,7 +9,8 @@ Per segment, over its steady part (`SETTLE` after its start to its end): the mea
 commanded one and the mean yaw rate minus the commanded one (signed, so a turning bias shows). And the
 response time: from the segment's start until the velocity, smoothed over `SMOOTHING`, has gone `RESPONDED` of the way
 from the previous command to this one, along the step (what the step does not change does not count). It is capped
-at `RESPONSE_CAP`, which a run that never responds counts, so that every segment weighs the same.
+at `RESPONSE_CAP`, which a run that never responds counts, so that every segment weighs the same. The smoothing
+adds its own lag: a robot that matched each command at once would still take about 0.3 s.
 """
 
 from __future__ import annotations
@@ -72,14 +73,18 @@ PROFILES: dict[str, Profile] = {
         Profile("circle_right_fast", (_stand(), _circle(1.0, -1.0))),
         Profile(
             "start_stop",
-            (_stand(), Segment("forward_1", 2.0, (1.0, 0.0, 0.0)), Segment("stop", 2.0, (0, 0, 0))),
+            (
+                _stand(),
+                Segment("forward_1", 2.0, (1.0, 0.0, 0.0)),
+                Segment("stop_from_forward", 2.0, (0, 0, 0)),
+            ),
         ),
         Profile(
             "backward",
             (
                 _stand(),
                 Segment("backward_0.5", 4.0, (-0.5, 0.0, 0.0)),
-                Segment("stop", 2.0, (0, 0, 0)),
+                Segment("stop_from_backward", 2.0, (0, 0, 0)),
             ),
         ),
         Profile(
@@ -88,7 +93,7 @@ PROFILES: dict[str, Profile] = {
                 _stand(),
                 Segment("left_0.5", 3.0, (0.0, 0.5, 0.0)),
                 Segment("right_0.5", 6.0, (0.0, -0.5, 0.0)),
-                Segment("left_0.5", 3.0, (0.0, 0.5, 0.0)),
+                Segment("left_0.5_from_right", 3.0, (0.0, 0.5, 0.0)),
             ),
         ),
     )
@@ -131,7 +136,7 @@ class ProfileSet:
         self.step = torch.cat([torch.zeros_like(self.step[:, :1]), self.step], dim=1)
 
     def segment(self, profile: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
-        """The segment each env is in at `t` [s]: the last one once the profile is over."""
+        """The segment each env is in at `t` [s]; past the profile's end, a padding slot past its last segment."""
         ends = self.end[profile]
         return (ends <= t[:, None]).sum(dim=1).clamp(max=ends.shape[1] - 1)
 
@@ -210,7 +215,9 @@ class ProfileTracker:
         # the response: the first time RESPONDED along the step
         step = profiles.step[profile, segment]
         delta = command - profiles.command[profile, (segment - 1).clamp(min=0)]
-        along = ((self.smoothed - command + delta) * delta).sum(dim=1) / step.clamp(min=1e-6) ** 2
+        along = ((self.smoothed - command + delta) * delta).sum(
+            dim=1
+        ) / step**2  # NaN without a step, which never responds
         first = (
             active
             & (step >= MIN_STEP)
@@ -247,14 +254,15 @@ class ProfileTracker:
                 strict=True,
             )
         ):
+            cmd, err, yaw, resp = (c[row] for c in columns)
             segments = [
-                dict(
-                    zip(
-                        ("name", "command", *SEGMENT_METRICS),
-                        (name, *(c[row][k] for c in columns)),
-                        strict=True,
-                    )
-                )
+                {
+                    "name": name,
+                    "command": cmd[k],
+                    "speed_error_mps": err[k],
+                    "yaw_rate_error_radps": yaw[k],
+                    "response_s": resp[k],
+                }
                 for k, name in enumerate(profiles.segment_names[q])
             ]
             rows.append(
