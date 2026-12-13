@@ -215,9 +215,8 @@ class ProfileTracker:
         # the response: the first time RESPONDED along the step
         step = profiles.step[profile, segment]
         delta = command - profiles.command[profile, (segment - 1).clamp(min=0)]
-        along = ((self.smoothed - command + delta) * delta).sum(
-            dim=1
-        ) / step**2  # NaN without a step, which never responds
+        # NaN without a step, which never responds
+        along = ((self.smoothed - command + delta) * delta).sum(dim=1) / step**2
         first = (
             active
             & (step >= MIN_STEP)
