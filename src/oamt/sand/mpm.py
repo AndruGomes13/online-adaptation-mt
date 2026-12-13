@@ -14,6 +14,7 @@ import torch
 from isaaclab.assets import RigidObjectCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sim import SimulationCfg
+from isaaclab.sim.schemas import CollisionFragment
 from isaaclab.sim.spawners.materials import RigidBodyMaterialFragment
 from isaaclab.utils import replace
 from isaaclab_contrib.coupling import CouplerEntryCfg, CouplerProxyCfg, CouplerProxyMappingCfg
@@ -29,6 +30,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMGridCfg, MPMParticleMaterialCfg,
 
 # 3.0.0 has no public lattice API; this is the grid spawner's own
 from isaaclab_newton.sim.spawners.mpm.mpm import _generate_grid_particles  # noqa: PLC2701
+from isaaclab_physx.sim.schemas import PhysxCollisionCfg
 
 PARTICLES_PER_AXIS = 2  # per voxel and axis (8 per voxel)
 MAX_SAND_SPEED = 50.0  # [m/s] a faster particle means the MPM simulation of its env has blown up
@@ -41,6 +43,8 @@ MPM_MAX_ITERATIONS = 36  # rheology solver iterations per step (Newton default 2
 PROXY_RELAXATION_MODE = "aitken"
 COUPLING_ITERATIONS = 5  # rigid-sand coupling iterations per step
 SAND_NAME = "sand"  # the scene entity the sand is spawned as
+# [m] how far ahead of its rest distance PhysX starts a contact of a collider with a margin (`collision_props`)
+PHYSX_CONTACT_BAND = 0.002
 
 Vec3 = tuple[float, float, float]
 
@@ -58,6 +62,19 @@ class SandCfg:
     @property
     def particle_spacing(self) -> float:
         return self.voxel_size / PARTICLES_PER_AXIS
+
+
+def collision_props(margin: float) -> list[CollisionFragment]:
+    """Collision inflated by `margin` [m]: Newton's contact margin with no gap, which OVPhysX reads as its rest offset.
+
+    OVPhysX otherwise sets its contact offset only 0.1 mm past the rest offset, which gives forces beyond the friction
+    cone at box seams; `PHYSX_CONTACT_BAND` widens it. A Newton gap would change MuJoCo's contacts.
+    """
+    return [
+        sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
+        NewtonCollisionCfg(contact_margin=margin, contact_gap=0.0),
+        PhysxCollisionCfg(contact_offset=margin + PHYSX_CONTACT_BAND),
+    ]
 
 
 def kinematic_box_cfg(
@@ -81,10 +98,7 @@ def kinematic_box_cfg(
             rigid_props=sim_utils.UsdPhysicsRigidBodyCfg(
                 rigid_body_enabled=True, kinematic_enabled=True
             ),
-            collision_props=[
-                sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-                NewtonCollisionCfg(contact_margin=margin, contact_gap=0.0),
-            ],
+            collision_props=collision_props(margin),
             physics_material=physics_material
             or sim_utils.NewtonMaterialPropertiesCfg(static_friction=1.0, dynamic_friction=1.0),
             visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=color, roughness=0.5),

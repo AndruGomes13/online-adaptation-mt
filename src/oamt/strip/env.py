@@ -188,16 +188,12 @@ class Walk(_VelocityEnvCfg):
 
     def walk(self, spawn_x: float, length: float, margin: float) -> None:
         """Spawn the robot at `spawn_x` on `length` [m] of ground; it collides with the grounds' contact `margin`."""
-        import isaaclab.sim as sim_utils  # noqa: PLC0415
-        from isaaclab_newton.sim.schemas import NewtonCollisionCfg  # noqa: PLC0415
+        from oamt.sand.mpm import collision_props  # noqa: PLC0415
 
         self.scene.env_spacing = length + 1.0
         robot = self.scene.robot
         robot.init_state.pos = (spawn_x, 0.0, robot.init_state.pos[2])
-        robot.spawn.collision_props = [
-            sim_utils.UsdPhysicsCollisionCfg(collision_enabled=True),
-            NewtonCollisionCfg(contact_margin=margin, contact_gap=0.0),
-        ]
+        robot.spawn.collision_props = collision_props(margin)
 
 
 @configclass
