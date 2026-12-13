@@ -6,6 +6,16 @@ Run `scripts/gpuavail` first: it checks every machine below in parallel and list
 
 **Preferred: `genesis-pc-ts`** (the user's own PC, 1x RTX 5090). Always fill it before using the ASL machines. It is sometimes down; if so, use the ASL machines below.
 
+### Back up work on remote machines
+
+When you change code on a remote machine (`genesis-pc-ts` or any ASL machine), commit it and push it to GitHub so it survives if the machine or disk goes away.
+
+- Use a branch named `temp/<host>/<topic>`, e.g. `temp/asl-vega/mpm-warmstart`. WIP commits and force-pushes are fine on these branches.
+- Commit and push before launching each job, and put the commit hash in the job's log. Push from your SSH session: background jobs have no forwarded SSH agent and can't push.
+- Optional: add a `Claude-Session: <id>` line to the commit message and the job's log, so the session can be found later with `claude --resume <id>`. The id is in `$CLAUDE_CODE_SESSION_ID` on the local machine only, so expand it there, not on the remote.
+- Push code only: no checkpoints, logs or results.
+- Never open a PR from a `temp/` branch. Move the work to a proper branch, and delete the temp branch once it's merged.
+
 ### Stanford ASL machines (shared)
 
 | Alias           | GPUs           | Scheduler | Work dir               |
