@@ -135,7 +135,7 @@ def add_sand(
     )
     rigid_entry = CouplerEntryCfg(
         name="rigid",
-        # MuJoCo-Warp drops constraint rows beyond njmax: 4 per pyramidal contact + 64 for joint limits
+        # MuJoCo-Warp drops constraint rows beyond njmax: up to 4 per contact + 64 for joint limits
         solver_cfg=replace(
             rigid.solver_cfg,
             nconmax=max(rigid.solver_cfg.nconmax or 0, MJWARP_MAX_CONTACTS),

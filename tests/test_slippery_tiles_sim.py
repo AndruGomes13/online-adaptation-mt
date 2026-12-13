@@ -104,9 +104,7 @@ def test_slippery_tiles_cap_the_robots_friction(physics: str) -> None:
         if push < mu:
             assert speed < 0.05, case
         else:
-            # MuJoCo's soft friction cone lets a sliding contact creep: about 0.02 less friction there
-            tolerance = 0.15 if physics == "ovphysx" else 0.25
-            assert speed == pytest.approx((push - mu) * 9.81 * duration, rel=tolerance), case
+            assert speed == pytest.approx((push - mu) * 9.81 * duration, rel=0.15), case
 
 
 @pytest.mark.parametrize("task", [TASK, G1_TASK])

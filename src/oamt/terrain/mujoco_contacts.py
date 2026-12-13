@@ -33,10 +33,11 @@ def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
     With no match it does nothing (a rigid-only ground), or raises if the soft shapes are `required`.
 
     PhysX compliant contact is a spring of the tile material's stiffness [N/m] and damping [N s/m]. MuJoCo's
-    force-space mode scales the gains by the bodies' inverse weight, which gets the resting sinkage right; it only
-    applies between two force-space shapes and mixes their gains, so the robots switch too and the tiles get geom
-    priority. MuJoCo's constraint impedance d (solimp[1]) then makes the contact move as if the foot were 1/(1-d)
-    heavier, dropping the damping ratio by sqrt(1-d), so the tiles' damping is scaled up by 1/sqrt(1-d).
+    force-space mode scales the gains by the bodies' inverse weight, which gets the resting sinkage right on the
+    elliptic cone (the pyramidal one rests about 2.5x stiffer); it only applies between two force-space shapes and
+    mixes their gains, so the robots switch too and the tiles get geom priority. MuJoCo's constraint impedance d
+    (solimp[1]) then makes the contact move as if the foot were 1/(1-d) heavier, dropping the damping ratio by
+    sqrt(1-d), so the tiles' damping is scaled up by 1/sqrt(1-d).
     """
     # importing the solver manager loads USD, which must wait for Kit on Isaac Sim
     from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
