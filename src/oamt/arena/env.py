@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 import torch
 from isaaclab.envs import mdp
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
+from isaaclab.managers import ObservationTermCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass, replace
 from isaaclab.utils.math import wrap_to_pi
@@ -20,6 +21,7 @@ from oamt.strip.env import Walk, use_physx
 from oamt.strip.layout import PITS, Box
 from oamt.strip.metrics import FALL_GRAVITY_Z
 from oamt.strip.scene import GROUNDS
+from oamt.tasks import mdp as oamt_mdp
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 from oamt.tasks.g1 import bench as g1
 
@@ -175,19 +177,27 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
 
     The contact sensor, the training rewards, the world model's state, goal and label groups and the base-contact
     termination, so that recorded labels and rewards mean what they mean on Mixed. `Walk` drops the sensor for the
-    MPM sand coupler, which no arena ground uses.
+    MPM sand coupler, which no arena ground uses. The contact labels, the base-contact termination and the
+    undesired-contact reward count only contacts with the ground (`external_contact`): the robot's contact margin
+    makes its base and thighs touch on Newton, upright, which no PhysX training run sees.
     """
 
     def __post_init__(self) -> None:
         super().__post_init__()
         bench = BenchFlatEnvCfg()
         self.scene.contact_forces = bench.scene.contact_forces
+        self.scene.contact_forces.filter_prim_paths_expr = list(oamt_mdp.ROBOT_PARTNERS)
         self.rewards = bench.rewards
+        self.rewards.undesired_contacts.func = oamt_mdp.undesired_contacts
         self.terminations.base_contact = bench.terminations.base_contact
+        self.terminations.base_contact.func = oamt_mdp.external_illegal_contact
         observations = self.observations
         observations.state = bench.observations.state
         observations.goal = bench.observations.goal
         observations.labels = bench.observations.labels
+        for term in vars(observations.labels).values():
+            if isinstance(term, ObservationTermCfg):
+                term.func = oamt_mdp.external_contact
         # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
         self.compute_final_obs = True
 
@@ -203,7 +213,10 @@ def arena_env_cfg(ground: str, robot: str = "AnymalD", world_model: bool = False
     """The arena of `ground` for `robot`; with `world_model`, the ANYmal-D's learning variant."""
     if world_model and robot != "AnymalD":
         raise ValueError("the arena's world-model variant exists for the ANYmal-D only")
-    configs = {"AnymalD": ArenaWorldModelEnvCfg if world_model else ArenaEnvCfg, "G1": G1ArenaEnvCfg}
+    configs = {
+        "AnymalD": ArenaWorldModelEnvCfg if world_model else ArenaEnvCfg,
+        "G1": G1ArenaEnvCfg,
+    }
     cfg = configs[robot]()
     cfg.arena.ground = ground
     if ground == "gravel":

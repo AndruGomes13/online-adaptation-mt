@@ -48,8 +48,10 @@ class _Dataset(Protocol):
 def _rollout(
     env: VecEnv, policy: Callable[[TensorDict], torch.Tensor], num_steps: int
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Rows of (state, action that led to it, labels observed with it), shape (num_envs, num_steps, columns),
-    and whether the episode ended at each row, shape (num_envs, num_steps)."""
+    """Rows of (state, action that led to it, labels observed with it), and whether each ends an episode.
+
+    Shapes (num_envs, num_steps, columns) and (num_envs, num_steps).
+    """
     obs = env.get_observations()
     rows, ends = [], []
     for _ in range(num_steps):

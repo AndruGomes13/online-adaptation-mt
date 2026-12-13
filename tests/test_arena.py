@@ -2,6 +2,7 @@
 
 import math
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import torch
@@ -9,6 +10,13 @@ import torch
 from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
+from oamt.tasks.anymal_d.common import ObservationsCfgRwm
+from oamt.tasks.mdp import (
+    ROBOT_PARTNERS,
+    external_contact,
+    external_illegal_contact,
+    undesired_contacts,
+)
 
 
 def _steer(target: tuple[float, float], direction: float) -> list[float]:
@@ -66,5 +74,11 @@ def test_the_world_model_arena_records_what_mixed_trains_with() -> None:
     assert cfg.rewards.track_lin_vel_xy_exp is not None and cfg.compute_final_obs
     for group in ("policy", "state", "goal", "labels"):
         assert getattr(cfg.observations, group) is not None
+    # contacts with the ground only: Newton's contact margin presses the base and thighs together
+    assert cfg.scene.contact_forces.filter_prim_paths_expr == ROBOT_PARTNERS
+    labels = cast(ObservationsCfgRwm, cfg.observations).labels
+    assert labels.base_contact.func is external_contact
+    assert cfg.terminations.base_contact.func is external_illegal_contact
+    assert cfg.rewards.undesired_contacts.func is undesired_contacts
     with pytest.raises(ValueError, match="ANYmal-D only"):
         arena_env_cfg("ice", "G1", world_model=True)

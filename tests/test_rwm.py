@@ -187,9 +187,7 @@ def test_checkpoint_loads_through_the_ppo_selection_of_the_train_cli() -> None:
 def test_recorder_takes_a_fall_from_the_observations_before_the_reset() -> None:
     from oamt.cli.rwm import _rollout  # noqa: PLC0415  # the CLI imports Isaac Lab's task registry
 
-    data, ends = _rollout(
-        ResetOnlyFinalObsEnv(), lambda obs: torch.ones(4, 1), 2 * EPISODE_LENGTH
-    )
+    data, ends = _rollout(ResetOnlyFinalObsEnv(), lambda obs: torch.ones(4, 1), 2 * EPISODE_LENGTH)
     state, action, label = data.unbind(-1)
     ended = label.bool()
     assert ended.sum(-1).eq(2).all()

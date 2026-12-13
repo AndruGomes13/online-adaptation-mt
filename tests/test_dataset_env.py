@@ -18,7 +18,9 @@ class RowTask:
 
     num_labels = 2
 
-    def __init__(self, env: object, device: str, num_feet: int, num_undesired_contacts: int) -> None:
+    def __init__(
+        self, env: object, device: str, num_feet: int, num_undesired_contacts: int
+    ) -> None:
         self.representation = SimpleNamespace(increment_dim=12, unflatten=lambda flat: flat)
         self.command_low = self.command_high = torch.zeros(3)
 

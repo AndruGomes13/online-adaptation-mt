@@ -62,7 +62,9 @@ class DatasetEnv(VecEnv):
         ends[np.cumsum([len(part) for part in parts]) - 1] = True
         num_steps = len(data) // num_envs
         data, ends = (
-            torch.from_numpy(array[: num_steps * num_envs]).to(device).unflatten(0, (num_envs, num_steps))
+            torch.from_numpy(array[: num_steps * num_envs])
+            .to(device)
+            .unflatten(0, (num_envs, num_steps))
             for array in (data, ends)
         )
         self._ends = ends
