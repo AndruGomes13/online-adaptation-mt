@@ -67,8 +67,8 @@ class feet_air_time(ManagerTermBase):  # noqa: N801  # Isaac Lab names term clas
         self.last_air_time = torch.where(first_contact, self.air_time + dt, self.last_air_time)
         self.air_time = torch.where(contact, 0.0, self.air_time + dt)
         self.contact_time = torch.where(contact, self.contact_time + dt, 0.0)
-        first_contact = (self.contact_time > 0.0) & (self.contact_time < 1.5 * dt)
-        reward = torch.sum((self.last_air_time - threshold) * first_contact, dim=1)
+        landed = (self.contact_time > 0.0) & (self.contact_time < 1.5 * dt)
+        reward = torch.sum((self.last_air_time - threshold) * landed, dim=1)
         commanded = (
             torch.linalg.norm(env.command_manager.get_command(command_name)[:, :2], dim=1) > 0.1
         )

@@ -190,5 +190,5 @@ class BenchMixedPerceptivePPORunnerCfg(BenchMixedPPORunnerCfg):
 
 
 @configclass
-class BenchMixedSandPPORunnerCfg(BenchPPORunnerCfg):
+class BenchMixedSandPPORunnerCfg(BenchMixedPPORunnerCfg):
     experiment_name = "anymal_d_bench_mixed_sand"

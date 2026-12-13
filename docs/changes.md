@@ -96,7 +96,7 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   exporters drop the encoder and the latent, which made `oamt-play` fail.
 - Deferred with the old `rma` branch: the DR-Asym baseline, the `anymal_d_ground_rma` pipeline and its studies.
 
-## 3D-RFT sand and calibration (`src/oamt/sand/rft3d.py`, `rft_kernels.py`, `rft_action.py`, `contacts.py`, `calibration.py`, `oamt-calibrate`)
+## 3D-RFT sand and calibration (`src/oamt/sand/`: `rft3d.py`, `rft_kernels.py`, `rft_action.py`, `contacts.py`, ...)
 
 - Numerically the same model as the old repo. The stored recording was redone on the shared MPM grid (above): its
   fit moved from xi 3.5e6 to 4.4e6 N/m³ (`rho_c` 3310 to 4200; `oamt-calibrate fit` on Linux, where it is
@@ -105,8 +105,9 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 - The wrench lever stays hand-computed about the CoM: Isaac Lab 3's composer `positions=` path takes one point per
   body, so it cannot carry a distributed load's moment. The wrench is applied per physics substep on PhysX and once
   per env step on Newton (Newton handles the decimation itself).
-- `NEWTON_SAND_MU06` keeps the old repo's fit numbers. The 60 coefficients match the authors' SI Table S3, so they
-  are unchanged; GM-Loco's plastic rule (a rising element feels no stress) is `plastic=True`.
+- `NEWTON_SAND_MU06` keeps the old repo's fit numbers; `reset_root_on_sand` and the preset wait for the first sand
+  task (`Bench-Sand` is deferred). GM-Loco's `rft3d` changes (the `c3^16` coefficient typo, plasticity) are folded in
+  when that branch is picked up.
 - The wrench is a Warp kernel (`rft_kernels.rft_wrench`): one thread per element, a skip for elements above the sand,
   atomic sums per body. On a 4090 with 4096 envs it costs 0.12-0.13 ms per substep against torch's 4-4.7 ms, for the
   same forces (3e-7 relative).

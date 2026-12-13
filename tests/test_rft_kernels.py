@@ -88,6 +88,11 @@ def test_tiles_find_sand_inside_the_rims_and_on_the_grid_only() -> None:
     )[None]
     _, depth = rft_kernels.query(geo, points)
     assert depth[0].tolist() == pytest.approx([0.1, 0.2, 0.0, 0.3, 0.0, 0.1, 0.0, 0.0, 0.0])
+    # a flat bed per env instead: surface heights 0.15 and 1.0, depths 0.15 and none
+    bed = rft_kernels.bed_geometry(torch.tensor([0.15, 1.0]), torch.tensor([0.15, 0.0]))
+    surface, depth = rft_kernels.query(bed, torch.zeros(2, 1, 3))
+    assert surface[:, 0].tolist() == pytest.approx([0.15, 1.0])
+    assert depth[:, 0].tolist() == pytest.approx([0.15, 0.0])
 
 
 def _rotate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
@@ -237,7 +242,9 @@ def test_elastoplastic_kernels_match_torch_reference() -> None:
     free = (n <= 1.0e-7) | (r <= 1.0e-6)
     new = ((anchored == 0) & (submerged > 0))[..., None]
     zero = free | new | (submerged == 0)[..., None]
-    f_ref = torch.where(zero, 0.0, lam * f - damping * vel)
+    drag = -damping * vel
+    drag = drag * (r / drag.norm(dim=-1, keepdim=True).clamp(min=1.0e-12)).clamp(max=1.0)
+    f_ref = torch.where(zero, 0.0, lam * f + drag)
     t_ref = torch.where(zero, 0.0, lam * t)
     anchor_ref = torch.where(free | new, com, anchor_ref)
     anchored_ref = (submerged > 0).int()

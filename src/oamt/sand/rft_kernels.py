@@ -323,5 +323,9 @@ def elastoplastic_update(
     lam = wp.min(1.0, stiffness * n / r)
     if stiffness * n > r:  # yield
         anchor[env, b] = p - d * (r / stiffness)
-    force[env, b] = lam * f - damping * body_com_vel[env, body_ids[b]]
+    drag = -damping * body_com_vel[env, body_ids[b]]
+    m = wp.length(drag)
+    if m > r:  # the sand drags no harder than it resists: a foot grazing it is not caught
+        drag = drag * (r / m)
+    force[env, b] = lam * f + drag
     torque[env, b] = lam * torque[env, b]

@@ -6,7 +6,8 @@ sand pits (`env.scene.terrain.sand_tiles`, as `MixedTerrainImporter` builds them
 
 Each listed body is covered with surface elements; the submerged ones receive the 3D-RFT stress, and the summed
 wrench (about the centre of mass, where the simulator applies external forces) acts on the body at every physics
-substep. Unlisted bodies pass through the sand. Pure 3D-RFT chatters on light links such as feet; `elastoplastic` selects the stable variant.
+substep. Unlisted bodies pass through the sand. Pure 3D-RFT chatters on light links such as feet; `elastoplastic`
+selects the stable variant (PhysX only).
 
 Usage: add `sand = RFTSandActionCfg(asset_name="robot", bodies=[RFTBodyCfg(...)])` to the task's actions. It is an
 action term (with no action dimensions) because `ActionManager.apply_action` runs at every physics substep on PhysX;
@@ -134,6 +135,12 @@ class RFTSandAction(ActionTerm):
                 areas.append(grid.areas)
                 elem_body.append(torch.full((len(grid.areas),), len(body_ids), dtype=torch.int32))
                 body_ids.append(body_id)
+        from isaaclab_newton.physics import NewtonCfg  # noqa: PLC0415  # loads USD, which must wait for Kit
+
+        if cfg.elastoplastic is not None and isinstance(env.cfg.sim.physics, NewtonCfg):
+            raise ValueError(
+                "The elastoplastic sand needs PhysX: once per env step on Newton, its spring is unstable."
+            )
         dev = self.device
         self.body_ids = torch.tensor(body_ids, device=dev)  # asset index of each sand body
         self._points = _vec3(torch.cat(points).to(dev))
@@ -142,21 +149,19 @@ class RFTSandAction(ActionTerm):
         self._elem_body = wp.from_torch(torch.cat(elem_body).to(dev))
         self._body_ids = wp.from_torch(self.body_ids.int())
         self.bed = SandBed(cfg.bed, self.num_envs, dev)
-        all_envs = torch.arange(self.num_envs, device=dev)
+        self._all_envs = torch.arange(self.num_envs, device=dev)
         if cfg.terrain:
-            tiles = cast(
-                "rft_kernels.SandTiles | None", getattr(env.scene.terrain, "sand_tiles", None)
-            )
+            tiles: rft_kernels.SandTiles | None = getattr(env.scene.terrain, "sand_tiles", None)
             if tiles is None:
                 raise ValueError(
                     "RFTSandActionCfg.terrain needs a terrain with sand pits (`sand_tiles`), "
                     f"got {type(env.scene.terrain).__name__}."
                 )
             self.geometry = tiles.geometry()
-            self.bed.resample_material(all_envs)
+            self.bed.resample_material(self._all_envs)
         else:
             self.geometry = rft_kernels.bed_geometry(self.bed.surface_z, self.bed.depth)
-            self.bed.resample(all_envs, self._env.scene.env_origins)
+            self.bed.resample(self._all_envs, self._env.scene.env_origins)
         self._xi, self._mu = wp.from_torch(self.bed.xi), wp.from_torch(self.bed.mu_surf)
         shape = (self.num_envs, len(body_ids))
         # sand force on each body, mean over the physics substeps of the last env step, world frame [N]
@@ -191,9 +196,7 @@ class RFTSandAction(ActionTerm):
         self._substep = 0
 
     def reset(self, env_ids: Sequence[int] | None = None) -> dict[str, torch.Tensor]:
-        ids = torch.arange(self.num_envs, device=self.device)[
-            slice(None) if env_ids is None else env_ids
-        ]
+        ids = self._all_envs[slice(None) if env_ids is None else env_ids]
         self.body_force[ids] = 0.0
         self.anchored[ids] = 0
         # the flat bed is drawn by `reset_root_on_sand`, before the robot is placed
@@ -262,8 +265,8 @@ class RFTSandAction(ActionTerm):
 class ElastoplasticCfg:
     """The spring that holds a body to its anchor in the sand until 3D-RFT yields (`oamt.sand.rft_kernels`).
 
-    Explicit at the physics step dt on a link of mass m, it is stable for K dt^2 / m well under 4 and C dt / m under
-    1: 10^4 N/m and 40 N s/m at 5 ms give 0.8 and 0.7 on a 0.3 kg foot.
+    Explicit at the physics step dt on a link of mass m, it is stable for K dt^2 / m well under 4 and C dt / m under 1.
+    The drag is capped at the sand's resistance.
     """
 
     stiffness: float = 1.0e4  # K [N/m]
