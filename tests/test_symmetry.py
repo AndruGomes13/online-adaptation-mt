@@ -1,11 +1,19 @@
-"""G1 symmetry augmentation: the joint mirror and the mirrored copy of each sample."""
+"""Symmetry augmentation: the G1's joint mirror and mirrored copy, and the height map flipped with the mirrors."""
 
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
 import torch
+from isaaclab_tasks.core.velocity.mdp.symmetry import anymal
 from tensordict import TensorDict
 
+from oamt.tasks.perception import (
+    GRID_RESOLUTION,
+    GRID_SIZE,
+    anymal_symmetric_states,
+    g1_symmetric_states,
+    grid_points,
+)
 from oamt.tasks.symmetry import compute_symmetric_states, joint_symmetry
 
 if TYPE_CHECKING:
@@ -80,3 +88,39 @@ def test_g1_gets_one_mirrored_copy_and_leaves_other_groups_alone() -> None:
     for start in (12, 12 + n, 12 + 2 * n):
         assert torch.equal(obs_aug["policy"][3:, start + left], -obs["policy"][:, start + right])
     assert torch.equal(actions_aug[3:, left], -actions[:, right])
+
+
+def test_the_perceptive_g1_flips_the_height_map_left_right() -> None:
+    x, y, _ = grid_points(GRID_SIZE, GRID_RESOLUTION, "cpu").T
+    n = len(G1_JOINTS)
+    obs = TensorDict(
+        {"policy": torch.randn(1, 12 + 3 * n), "perception": (x + 10 * y)[None]}, batch_size=[1]
+    )
+    obs_aug, _ = g1_symmetric_states(fake_env(), obs)
+    assert obs_aug is not None
+    assert torch.allclose(obs_aug["perception"][1], x - 10 * y)  # the point at (x, y) reads (x, -y)
+
+
+def test_the_perceptive_anymal_matches_isaac_lab_with_the_height_map_as_its_height_scan() -> None:
+    joints = [
+        f"{side}{end}_{joint}" for side in "LR" for end in "FH" for joint in ("HAA", "HFE", "KFE")
+    ]
+
+    def env(policy_terms: list[str]) -> "ManagerBasedRLEnv":
+        robot = SimpleNamespace(joint_names=joints)
+        manager = SimpleNamespace(active_terms={"policy": policy_terms})
+        fake = SimpleNamespace(scene={"robot": robot}, observation_manager=manager)
+        fake.unwrapped = fake
+        return cast("ManagerBasedRLEnv", fake)
+
+    policy, scan, actions = torch.randn(5, 48), torch.randn(5, 187), torch.randn(5, 12)
+    obs = TensorDict({"policy": policy, "perception": scan}, batch_size=[5])
+    obs_aug, actions_aug = anymal_symmetric_states(env(["joint_pos"]), obs, actions)
+    expected_obs, expected_actions = anymal.compute_symmetric_states(
+        env(["height_scan"]), TensorDict({"policy": torch.cat([policy, scan], 1)}, [5]), actions
+    )
+    assert obs_aug is not None
+    assert torch.equal(
+        torch.cat([obs_aug["policy"], obs_aug["perception"]], 1), expected_obs["policy"]
+    )
+    assert torch.equal(actions_aug, expected_actions)

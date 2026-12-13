@@ -26,7 +26,7 @@ from oamt.tasks.bench import (
     blind_on_physx,
     use_mixed_ground,
 )
-from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception
+from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, anymal_symmetric_states
 from oamt.terrain.tiles import TileTerrainImporterCfg
 
 
@@ -151,6 +151,12 @@ class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
 
 
 @configclass
-class BenchMixedPerceptivePPORunnerCfg(BenchMixedSymPPORunnerCfg):
+class BenchMixedPerceptivePPORunnerCfg(BenchMixedPPORunnerCfg):
     experiment_name = "anymal_d_bench_mixed_perceptive"
     obs_groups = PERCEPTIVE_OBS_GROUPS
+
+    def __post_init__(self) -> None:
+        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
+            use_data_augmentation=True, data_augmentation_func=anymal_symmetric_states
+        )

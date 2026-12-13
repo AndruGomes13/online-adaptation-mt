@@ -19,8 +19,11 @@ from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.utils import configclass
 from isaaclab.utils.math import quat_apply_yaw
 from isaaclab.utils.noise import UniformNoiseCfg as Unoise
+from isaaclab_tasks.core.velocity.mdp.symmetry import anymal
+from tensordict import TensorDict
 
 from oamt.grounds.base import started_grounds
+from oamt.tasks import symmetry
 from oamt.terrain.heightmap import HeightMap, rasterize, static_boxes
 from oamt.terrain.mixed import MixedTerrainImporter
 
@@ -32,6 +35,9 @@ if TYPE_CHECKING:
 GRID_SIZE = (1.6, 1.0)  # [m] along the body's heading and across it
 GRID_RESOLUTION = 0.1  # [m]
 HEIGHT_OFFSET = 0.5  # [m] subtracted, as Isaac Lab's `height_scan`
+_GRID_ROWS = (
+    round(GRID_SIZE[1] / GRID_RESOLUTION) + 1
+)  # across the heading; x runs fastest (`grid_points`)
 PERCEPTIVE_OBS_GROUPS = {"actor": ["policy", "perception"], "critic": ["policy", "perception"]}
 
 
@@ -120,3 +126,35 @@ def perception_term(env: ManagerBasedRLEnv) -> height_map | None:
     names = manager.active_terms["perception"]
     cfgs = manager._group_obs_term_cfgs["perception"]  # noqa: SLF001  # no public lookup of a class term
     return cast(height_map, cfgs[names.index("height_map")].func)
+
+
+def _flip_height_map(
+    obs: TensorDict | None, obs_aug: TensorDict | None, flips: list[tuple[int, ...]]
+) -> None:
+    """Flip the height map of each mirrored copy: dim 1 (y) left-right, dim 2 (x) front-back."""
+    if obs is None or obs_aug is None or "perception" not in obs:
+        return
+    n = obs.batch_size[0]
+    grid = obs["perception"].view(n, _GRID_ROWS, -1)
+    for k, dims in enumerate(flips, start=1):
+        obs_aug["perception"][k * n : (k + 1) * n] = grid.flip(dims).flatten(1)
+
+
+@torch.no_grad()
+def anymal_symmetric_states(
+    env: ManagerBasedRLEnv, obs: TensorDict | None = None, actions: torch.Tensor | None = None
+) -> tuple[TensorDict | None, torch.Tensor | None]:
+    """Isaac Lab's ANYmal mirrors (left-right, front-back, both), the height map flipped in each."""
+    obs_aug, actions_aug = anymal.compute_symmetric_states(env, obs, actions)
+    _flip_height_map(obs, obs_aug, [(1,), (2,), (1, 2)])
+    return obs_aug, actions_aug
+
+
+@torch.no_grad()
+def g1_symmetric_states(
+    env: ManagerBasedRLEnv, obs: TensorDict | None = None, actions: torch.Tensor | None = None
+) -> tuple[TensorDict | None, torch.Tensor | None]:
+    """The G1's left-right mirror (`oamt.tasks.symmetry`), the height map flipped with it."""
+    obs_aug, actions_aug = symmetry.compute_symmetric_states(env, obs, actions)
+    _flip_height_map(obs, obs_aug, [(1,)])
+    return obs_aug, actions_aug
