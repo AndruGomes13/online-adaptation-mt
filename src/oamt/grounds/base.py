@@ -41,6 +41,13 @@ class Runtime:
     def update(self) -> None:
         pass
 
+    def surface_at(self, xy: torch.Tensor) -> torch.Tensor | None:
+        """The ground's surface height [m] at env-frame points `xy` (envs, points, 2), NaN off the ground.
+
+        None: the static height map (`oamt.terrain.heightmap`) already shows the ground.
+        """
+        return None
+
 
 class GroundsTerm(ManagerTermBase):
     """Event term running the grounds of `params["grounds"]` ((GroundCfg, Patch) pairs) in a built env.
@@ -75,6 +82,15 @@ class GroundsTerm(ManagerTermBase):
         self.robot.permanent_wrench_composer.reset()
         for runtime in self.runtimes:
             runtime.update()
+
+
+def started_grounds(env: ManagerBasedEnv) -> list[Runtime]:
+    """The grounds of the env's `GroundsTerm`, once started (by the first reset); none before or without one."""
+    events = env.event_manager
+    if not any("grounds" in names for names in events.active_terms.values()):
+        return []
+    term = cast(GroundsTerm, events.get_term_cfg("grounds").func)
+    return term._runtimes or []  # noqa: SLF001  # starting them here would be too early
 
 
 @dataclass(frozen=True)

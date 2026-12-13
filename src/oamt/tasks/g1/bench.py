@@ -14,6 +14,7 @@ from oamt.grounds.soil import Foot
 from oamt.tasks import mdp as oamt_mdp
 from oamt.tasks.bench import EventsCfgTiles, blind_on_physx, use_mixed_ground
 from oamt.tasks.g1.rwm import FOOT, ObservationsCfgRwm
+from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, g1_symmetric_states
 from oamt.tasks.rma import (
     RMA_ACTOR,
     RMA_OBS_GROUPS,
@@ -33,6 +34,7 @@ BASE = "torso_link"
 class G1BenchEnvCfg(G1RoughEnvCfg):
     observations: ObservationsCfgRwm = ObservationsCfgRwm()
     foot: Foot = FOOT
+    perception_body: str = BASE  # the height map's centre (`oamt.tasks.perception`)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -52,6 +54,15 @@ class G1BenchMixedEnvCfg(G1BenchEnvCfg):
 
 
 G1BenchMixedSymEnvCfg = G1BenchMixedEnvCfg  # the runner adds the symmetry
+
+
+@configclass
+class G1BenchMixedPerceptiveEnvCfg(G1BenchMixedEnvCfg):
+    """The blind task plus the `perception` group, the height map around the torso."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_perception(self, self.perception_body)
 
 
 @configclass
@@ -101,6 +112,18 @@ class G1BenchMixedSymPPORunnerCfg(G1BenchMixedPPORunnerCfg):
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
         self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
             use_data_augmentation=True, data_augmentation_func=compute_symmetric_states
+        )
+
+
+@configclass
+class G1BenchMixedPerceptivePPORunnerCfg(G1BenchMixedPPORunnerCfg):
+    experiment_name = "g1_bench_mixed_perceptive"
+    obs_groups = PERCEPTIVE_OBS_GROUPS
+
+    def __post_init__(self) -> None:
+        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
+            use_data_augmentation=True, data_augmentation_func=g1_symmetric_states
         )
 
 

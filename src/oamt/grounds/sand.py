@@ -9,14 +9,15 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, ClassVar
 
+import torch
 from isaaclab.assets import ArticulationCfg, RigidObjectCfg
 
-from oamt.grounds.base import GroundCfg, add_walls, require_standing
+from oamt.grounds.base import GroundCfg, Runtime, add_walls, require_standing
 from oamt.grounds.patch import Patch
 from oamt.sand.mpm import PARTICLES_PER_AXIS, SandCfg, add_sand
 
 if TYPE_CHECKING:
-    from isaaclab.envs import ManagerBasedEnvCfg
+    from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
     from isaaclab.scene import InteractiveSceneCfg
 
 
@@ -46,6 +47,20 @@ class MPMSandCfg(GroundCfg):
         bodies = rigid_bodies(env_cfg.scene)
         mask = partial(patch.inside, edge=self.edge)
         add_sand(env_cfg.scene, env_cfg.sim, self.block(patch), bodies, mask)
+
+    def start(self, env: ManagerBasedEnv, patch: Patch) -> Runtime:
+        return SandSurface(patch, self.edge)
+
+
+class SandSurface(Runtime):
+    """The sand's rest surface, for the height map, which sees no particles; it shows no prints."""
+
+    def __init__(self, patch: Patch, edge: float) -> None:
+        self.patch, self.edge = patch, edge
+
+    def surface_at(self, xy: torch.Tensor) -> torch.Tensor:
+        z = self.patch.sloped_surface(xy[..., 0], xy[..., 1], self.edge)
+        return torch.where(self.patch.contains(xy), z, torch.nan)
 
 
 def rigid_bodies(scene: InteractiveSceneCfg) -> list[str]:

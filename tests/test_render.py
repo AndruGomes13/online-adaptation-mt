@@ -2,7 +2,7 @@
 
 import torch
 
-from oamt.cli.render import grid_mesh
+from oamt.cli.render import cubes, grid_mesh
 
 
 def test_grid_mesh_normals_follow_the_slope() -> None:
@@ -14,3 +14,12 @@ def test_grid_mesh_normals_follow_the_slope() -> None:
     ramp = torch.arange(4.0).expand(3, 4) * 0.5  # rises 1 m per m along x
     _, normals, _ = grid_mesh(ramp, 0.0, 0.0, 0.5, 1.0)
     assert torch.allclose(normals, torch.tensor([-1.0, 0.0, 1.0]).expand(12, 3) / 2**0.5)
+
+
+def test_cubes_are_centred_on_their_points() -> None:
+    centers = torch.tensor([[0.0, 0.0, 0.0], [1.0, 2.0, 3.0]])
+    points, triangles = cubes(centers, 0.1)
+    assert points.shape == (16, 3) and triangles.shape == (24, 3)
+    assert torch.allclose(points.view(2, 8, 3).mean(dim=1), centers)
+    assert torch.allclose(points[8:].amax(dim=0) - points[8:].amin(dim=0), torch.full((3,), 0.1))
+    assert int(triangles[12:].min()) == 8  # the second cube indexes its own vertices

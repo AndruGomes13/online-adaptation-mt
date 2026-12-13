@@ -44,7 +44,7 @@ class Patch:
         return lower, (self.x + self.length, self.y + half, self.z)
 
     def contains(self, pos: torch.Tensor) -> torch.Tensor:
-        """Whether the points `pos` (env frame, [..., 3]) lie above the patch."""
+        """Whether the points `pos` (env frame, [..., 2+]) lie above the patch."""
         x, y = pos[..., 0] - self.x, pos[..., 1] - self.y
         return (x > 0.0) & (x < self.length) & (y.abs() < self.width / 2)
 

@@ -26,6 +26,7 @@ from oamt.tasks.bench import (
     blind_on_physx,
     use_mixed_ground,
 )
+from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, anymal_symmetric_states
 from oamt.terrain.tiles import TileTerrainImporterCfg
 
 
@@ -36,6 +37,7 @@ class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
     observations: ObservationsCfgRwm = ObservationsCfgRwm()
     rewards: RewardsCfgTrain = RewardsCfgTrain()
     foot: Foot = FOOT
+    perception_body: str = "base"  # the height map's centre (`oamt.tasks.perception`)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -102,6 +104,15 @@ BenchMixedSymEnvCfg = BenchMixedEnvCfg  # the runner adds the symmetry
 
 
 @configclass
+class BenchMixedPerceptiveEnvCfg(BenchMixedEnvCfg):
+    """The blind task plus the `perception` group, the height map around the base."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_perception(self, self.perception_body)
+
+
+@configclass
 class BenchPPORunnerCfg(AnymalDRoughPPORunnerCfg):
     max_iterations = 1500
 
@@ -136,4 +147,16 @@ class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
         self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
             use_data_augmentation=True, data_augmentation_func=anymal.compute_symmetric_states
+        )
+
+
+@configclass
+class BenchMixedPerceptivePPORunnerCfg(BenchMixedPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_perceptive"
+    obs_groups = PERCEPTIVE_OBS_GROUPS
+
+    def __post_init__(self) -> None:
+        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
+            use_data_augmentation=True, data_augmentation_func=anymal_symmetric_states
         )

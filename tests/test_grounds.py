@@ -2,6 +2,7 @@
 
 import math
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pytest
@@ -9,14 +10,20 @@ import torch
 import warp as wp
 from isaaclab.sim import CuboidCfg
 
-from oamt.grounds.base import add_walls, immovable_apart
+from oamt.grounds.base import GroundsTerm, Runtime, add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
-from oamt.grounds.gravel import GravelCfg
+from oamt.grounds.gravel import Gravel, GravelCfg
 from oamt.grounds.patch import Patch
+from oamt.grounds.sand import MPMSandCfg
 from oamt.grounds.soil import SNOW, Foot, SoilCfg, SoilField
 from oamt.grounds.soil_kernels import carve, rise
 from oamt.grounds.water import WaterCfg
 from oamt.strip.layout import StripLayout
+from oamt.tasks.perception import height_map
+from oamt.terrain.heightmap import HeightMap
+
+if TYPE_CHECKING:
+    from isaaclab.envs import ManagerBasedEnv
 
 BED = Patch(length=0.4, width=0.4, depth=0.1)  # the foot stands at its middle, (0.2, 0)
 SPHERE = Foot("foot", radius=0.03)
@@ -271,3 +278,92 @@ def test_the_soil_prints_a_sole_at_its_offset_turned_with_the_foot_body() -> Non
     rows, cols = np.nonzero(soil.elevations.numpy().reshape(nrow, ncol) < 1.0)
     assert np.ptp(rows) > 2 * np.ptp(cols)
     assert (rows.mean(), cols.mean()) == pytest.approx((nrow // 2, ncol // 2), abs=0.5)
+
+
+def _dented_soil() -> tuple[SoilField, torch.Tensor]:
+    """The soil at rest (its surface at z 0) but for one node at the bed's middle, sunk half its depth; that node."""
+    soil = _soil(SPHERE, (0.2, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+    x0, y0, dx, dy, nrow, ncol = soil.grid
+    elevations = wp.to_torch(soil.elevations)
+    elevations.fill_(1.0)
+    elevations[nrow // 2 * ncol + ncol // 2] = 0.5
+    return soil, torch.tensor([x0 + ncol // 2 * dx, y0 + nrow // 2 * dy], device="cuda")
+
+
+def test_the_soil_surface_reads_its_carving_between_nodes_and_nan_off_the_patch() -> None:
+    soil, node = _dented_soil()
+    next_node = node + torch.tensor([soil.grid[2], 0.0], device="cuda")
+    off = torch.tensor([-0.1, 0.0], device="cuda")
+    z = soil.surface_at(torch.stack([node, (node + next_node) / 2, next_node, off])[None])
+    assert z[0, :3].tolist() == pytest.approx([-0.05, -0.025, 0.0], abs=1e-6)
+    assert z[0, 3].isnan()
+
+
+def _height_map_over(runtime: Runtime, scene: object, device: str) -> height_map:
+    """The height-map term over a pit floor 0.25 m down everywhere, with `runtime` as the env's one ground."""
+    grounds = object.__new__(GroundsTerm)
+    grounds._runtimes = [runtime]
+    events = SimpleNamespace(
+        active_terms={"interval": ["grounds"]},
+        get_term_cfg=lambda _: SimpleNamespace(func=grounds),
+    )
+    term = object.__new__(height_map)
+    term._env = SimpleNamespace(scene=scene, event_manager=events)  # ty: ignore[invalid-assignment]
+    term.map = HeightMap(torch.full((2, 2), -0.25, device=device), -5.0, -5.0, 10.0, env_frame=True)
+    return term
+
+
+def test_the_height_map_reads_the_soil_over_its_patch_and_the_static_map_elsewhere() -> None:
+    soil, node = _dented_soil()
+    term = _height_map_over(soil, soil.env.scene, "cuda")
+    off = torch.tensor([-0.3, 0.0], device="cuda")
+    z = term.ground(torch.stack([node, off])[None])
+    assert z[0].tolist() == pytest.approx([-0.05, -0.25], abs=1e-6)
+
+
+def test_the_height_map_reads_the_sand_at_its_rest_surface_sloped_on_a_pile() -> None:
+    # a pile 0.1 m high standing on the ground, its sides sloping over 0.3 m; flat sand is level at z
+    patch = Patch(length=2.0, width=1.0, depth=0.1, z=0.1, dug=False)
+    pile = MPMSandCfg(edge=0.3).start(cast("ManagerBasedEnv", SimpleNamespace()), patch)
+    scene = SimpleNamespace(env_origins=torch.tensor([[4.0, -2.0, 0.3]]))
+    term = _height_map_over(pile, scene, "cpu")
+    # the middle, halfway up a side, off the pile (the static map), in the world frame
+    xy = torch.tensor([[1.0, 0.0], [1.0, 0.35], [1.0, 0.8]]) + scene.env_origins[:, :2]
+    z = term.ground(xy[None])[0] - 0.3
+    assert z.tolist() == pytest.approx([0.1, 0.05, -0.25], abs=1e-6)
+    flat = MPMSandCfg().start(cast("ManagerBasedEnv", SimpleNamespace()), patch)
+    assert flat.surface_at(torch.tensor([[[0.1, 0.45]]])).item() == pytest.approx(0.1)
+
+
+class _Scene(dict[str, object]):
+    """Assets by name, and the env origins, as `InteractiveScene` gives them."""
+
+    env_origins: torch.Tensor
+
+
+def test_the_gravel_surface_is_the_top_of_each_stone_at_its_pose_and_nan_between_stones() -> None:
+    tilt = math.pi / 4  # the second stone rolled 45 deg about x
+    origin = torch.tensor([[5.0, 3.0, 0.5]])
+    centers = torch.tensor([[[0.0, 0.0, 0.02], [1.0, 0.0, 0.03]]])
+    quats = torch.tensor(
+        [[[0.0, 0.0, 0.0, 1.0], [math.sin(tilt / 2), 0.0, 0.0, math.cos(tilt / 2)]]]
+    )
+    stones = {
+        name: SimpleNamespace(spawn=CuboidCfg(size=(0.04, 0.04, 0.04))) for name in ("a", "b")
+    }
+    collection = SimpleNamespace(
+        cfg=SimpleNamespace(rigid_objects=stones),
+        body_names=["a", "b"],
+        data=SimpleNamespace(
+            body_pose_w=SimpleNamespace(torch=torch.cat([centers + origin, quats], -1))
+        ),
+    )
+    scene = _Scene(bed=collection)
+    scene.env_origins = origin
+    gravel = Gravel(cast("ManagerBasedEnv", SimpleNamespace(scene=scene, device="cpu")), "bed")
+    xy = torch.tensor([[[0.0, 0.0], [0.019, 0.0], [0.03, 0.0], [1.0, 0.0], [0.5, 0.0]]])
+    top = gravel.surface_at(xy)[0]
+    # flat: its top face; rolled: its top edge, sqrt(2) half edges up; off both stones: NaN
+    assert top[:2].tolist() == pytest.approx([0.04, 0.04], abs=1e-6)
+    assert top[3].item() == pytest.approx(0.03 + 0.02 * math.sqrt(2), abs=1e-6)
+    assert top[[2, 4]].isnan().all()
