@@ -31,6 +31,10 @@ def body_contact(
     )
 
 
+ROBOT_PARTNERS = ["{ENV_REGEX_NS}/Robot/[^/]*"]
+"""Filter partners of a contact sensor for `external_contact`: every body of the robot."""
+
+
 def external_contact(
     env: ManagerBasedEnv, threshold: float, sensor_cfg: SceneEntityCfg
 ) -> torch.Tensor:
@@ -44,10 +48,6 @@ def external_contact(
     net = data.net_normal_forces_w_history.torch[:, :, sensor_cfg.body_ids]
     own = data.normal_force_matrix_w_history.torch[:, :, sensor_cfg.body_ids].sum(dim=3)
     return torch.max(torch.norm(net - own, dim=-1), dim=1)[0] > threshold
-
-
-ROBOT_PARTNERS = ["{ENV_REGEX_NS}/Robot/[^/]*"]
-"""Filter partners of a contact sensor for `external_contact`: every body of the robot."""
 
 
 def external_illegal_contact(

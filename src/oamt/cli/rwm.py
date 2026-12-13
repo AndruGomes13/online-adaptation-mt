@@ -97,7 +97,7 @@ def record(
         task: A `-WorldModel` task, whose env has the state and label groups.
         checkpoint: Policy checkpoint (`model_N.pt`).
         output: Directory for `state_action_data_<env>_<episode>.csv`.
-        num_envs: Robots recorded in parallel, one file each.
+        num_envs: Robots recorded in parallel.
         num_steps: Control steps per robot.
         seed: Environment and torch seed.
         device: Simulation and policy device.

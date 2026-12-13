@@ -58,16 +58,14 @@ class DatasetEnv(VecEnv):
         )
         parts = [np.loadtxt(file, delimiter=",", dtype=np.float32, ndmin=2) for file in files]
         data = np.concatenate(parts)
-        ends = np.zeros(len(data), dtype=bool)
+        # an episode ends at the last row of a file and at a set termination label (the last column)
+        ends = data[:, -1] > 0.5
         ends[np.cumsum([len(part) for part in parts]) - 1] = True
         num_steps = len(data) // num_envs
-        data, ends = (
-            torch.from_numpy(array[: num_steps * num_envs])
-            .to(device)
-            .unflatten(0, (num_envs, num_steps))
-            for array in (data, ends)
-        )
-        self._ends = ends
+        data = torch.from_numpy(data[: num_steps * num_envs]).to(device)
+        data = data.unflatten(0, (num_envs, num_steps))
+        ends = torch.from_numpy(ends[: num_steps * num_envs]).to(device)
+        self._ends = ends.unflatten(0, (num_envs, num_steps))
         self.max_episode_length = num_steps - 1
         self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long, device=device)
 
@@ -91,6 +89,8 @@ class DatasetEnv(VecEnv):
 
     def get_observations(self) -> TensorDict:
         """Return the recorded observations of the current steps."""
+        # a segment, a random start or a one-row episode can put a start on an episode's last row
+        self.episode_length_buf = self._first_start(self.episode_length_buf)
         return self._get_observations(self.episode_length_buf)
 
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
@@ -102,10 +102,12 @@ class DatasetEnv(VecEnv):
         """
         steps = self.episode_length_buf + 1
         final_obs = self._get_observations(steps)
-        time_outs = (steps >= self.max_episode_length) | self._ends[self._env_ids, steps]
-        dones = time_outs | (final_obs["labels"][:, -1] > 0.5)
-        following = steps + dones.long()
-        self.episode_length_buf = torch.where(following >= self.max_episode_length, 0, following)
+        terminated = final_obs["labels"][:, -1] > 0.5
+        time_outs = (steps >= self.max_episode_length) | (
+            self._ends[self._env_ids, steps] & ~terminated
+        )
+        dones = time_outs | terminated
+        self.episode_length_buf = steps + dones.long()
         extras = {"final_obs": final_obs, "final_obs_every_step": True, "time_outs": time_outs}
         return (
             self.get_observations(),
@@ -113,6 +115,17 @@ class DatasetEnv(VecEnv):
             dones,
             extras,
         )
+
+    def _first_start(self, steps: torch.Tensor) -> torch.Tensor:
+        """The first row from `steps` on that a transition can start from: not an episode's last row, and not the
+        segment's, which has no successor; past the segment, its first row."""
+        for _ in range(self.max_episode_length + 1):
+            steps = torch.where(steps >= self.max_episode_length, 0, steps)
+            on_end = self._ends[self._env_ids, steps]
+            if not on_end.any():
+                return steps
+            steps = steps + on_end.long()
+        raise ValueError("a dataset segment holds no transition within an episode")
 
     def _get_observations(self, steps: torch.Tensor) -> TensorDict:
         """Return the observation groups of the selected step of every environment."""

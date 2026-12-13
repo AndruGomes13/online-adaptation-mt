@@ -28,11 +28,10 @@ class RowTask:
         return TensorDict({"policy": state[:, :1]}, batch_size=state.shape[:1])
 
 
-def _episode(first: int, length: int, fall: bool = False) -> np.ndarray:
-    """Rows numbered from `first` in the first state column; with `fall`, the last sets the termination label."""
+def _episode(first: int, length: int) -> np.ndarray:
+    """Rows numbered from `first` in the first state column; the last column is the termination label."""
     rows = np.zeros((length, 12 + NUM_ACTIONS + RowTask.num_labels), np.float32)
     rows[:, 0] = np.arange(first, first + length)
-    rows[-1, -1] = float(fall)
     return rows
 
 
@@ -51,33 +50,40 @@ def test_the_recorder_cuts_after_each_reset() -> None:
     assert [part[:, 0].tolist() for part in split_episodes(rows, ends)] == [[0, 1], [2, 3, 4], [5]]
 
 
-def _walk(env: DatasetEnv, num_steps: int) -> list[tuple[int, int, bool]]:
-    """(row the transition starts from, row it ends at, done) of env 0 for each step."""
-    steps = []
+def _walk(env: DatasetEnv, num_steps: int) -> list[list[tuple[int, int, str]]]:
+    """(row the transition starts from, row it ends at, how it ends) per env and step."""
+    walks = [[] for _ in range(env.num_envs)]
     obs = env.get_observations()
     for _ in range(num_steps):
-        start = int(obs["policy"][0, 0])
+        starts = obs["policy"][:, 0].tolist()
         obs, _, dones, extras = env.step(torch.zeros(env.num_envs, NUM_ACTIONS))
-        steps.append((start, int(extras["final_obs"]["policy"][0, 0]), bool(dones[0])))
-    return steps
+        ends = extras["final_obs"]["policy"][:, 0].tolist()
+        for i, walk in enumerate(walks):
+            outcome = "time-out" if extras["time_outs"][i] else "fall" if dones[i] else ""
+            walk.append((int(starts[i]), int(ends[i]), outcome))
+    return walks
 
 
-def test_the_replay_ends_an_episode_at_each_file_and_fall_and_moves_on_to_the_next(
-    tmp_path: Path,
-) -> None:
-    # rows 0-2 | 10-13, the last a fall | 20-24, one segment of 12 rows
-    episodes = [_episode(0, 3), _episode(10, 4, fall=True), _episode(20, 5)]
-    env = _dataset_env(tmp_path, episodes, num_envs=1)
-    assert _walk(env, 11) == [
-        (0, 1, False),
-        (1, 2, True),  # the file's end
-        (10, 11, False),
-        (11, 12, False),
-        (12, 13, True),  # the fall
-        (20, 21, False),
-        (21, 22, False),
-        (22, 23, False),
-        (23, 24, True),  # the segment's end
-        (0, 1, False),
-        (1, 2, True),
+def test_the_replay_ends_episodes_at_falls_file_ends_and_segment_ends(tmp_path: Path) -> None:
+    # rows 0-5 with a fall at 2 | 10, one row | 20-24; two segments of 6 rows
+    falling = _episode(0, 6)
+    falling[2, -1] = 1.0
+    env = _dataset_env(tmp_path, [falling, _episode(10, 1), _episode(20, 5)], num_envs=2)
+    first, second = _walk(env, 6)
+    assert first == [
+        (0, 1, ""),
+        (1, 2, "fall"),  # mid-file
+        (3, 4, ""),
+        (4, 5, "time-out"),  # the segment's end, mid-file
+        (0, 1, ""),
+        (1, 2, "fall"),
+    ]
+    # the segment starts on a one-row episode, which no transition starts from
+    assert second == [
+        (20, 21, ""),
+        (21, 22, ""),
+        (22, 23, ""),
+        (23, 24, "time-out"),
+        (20, 21, ""),
+        (21, 22, ""),
     ]

@@ -175,11 +175,7 @@ class ArenaEnvCfg(Arena, BenchFlatEnvCfg):
 class ArenaWorldModelEnvCfg(ArenaEnvCfg):
     """The arena as a place to learn: what `Walk` drops for evaluation, back as the benchmark trains with it.
 
-    The contact sensor, the training rewards, the world model's state, goal and label groups and the base-contact
-    termination, so that recorded labels and rewards mean what they mean on Mixed. `Walk` drops the sensor for the
-    MPM sand coupler, which no arena ground uses. The contact labels, the base-contact termination and the
-    undesired-contact reward count only contacts with the ground (`external_contact`): the robot's contact margin
-    makes its base and thighs touch on Newton, upright, which no PhysX training run sees.
+    Contacts count only the ground (`external_contact`).
     """
 
     def __post_init__(self) -> None:
@@ -216,11 +212,10 @@ def arena_env_cfg(ground: str, robot: str = "AnymalD", world_model: bool = False
     if world_model and ground == "gravel":
         # PhysX takes one filter partner per sensor body, so the robot touching itself would count as contacts
         raise ValueError("the arena's world-model variant needs Newton; gravel runs on PhysX")
-    configs = {
-        "AnymalD": ArenaWorldModelEnvCfg if world_model else ArenaEnvCfg,
-        "G1": G1ArenaEnvCfg,
-    }
-    cfg = configs[robot]()
+    if world_model:
+        cfg = ArenaWorldModelEnvCfg()
+    else:
+        cfg = {"AnymalD": ArenaEnvCfg, "G1": G1ArenaEnvCfg}[robot]()
     cfg.arena.ground = ground
     if ground == "gravel":
         use_physx(cfg)

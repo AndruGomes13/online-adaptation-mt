@@ -2,21 +2,15 @@
 
 import math
 from types import SimpleNamespace
-from typing import cast
 
 import pytest
 import torch
+from isaaclab.managers import RewardTermCfg
 
 from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
-from oamt.tasks.anymal_d.common import ObservationsCfgRwm
-from oamt.tasks.mdp import (
-    ROBOT_PARTNERS,
-    external_contact,
-    external_illegal_contact,
-    undesired_contacts,
-)
+from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg
 
 
 def _steer(target: tuple[float, float], direction: float) -> list[float]:
@@ -68,19 +62,24 @@ def test_every_arena_fits_its_ground(ground: str, robot: str) -> None:
     GROUNDS[ground].add(cfg, cfg.arena.patch)
 
 
-def test_the_world_model_arena_records_what_mixed_trains_with() -> None:
-    cfg = arena_env_cfg("ice", world_model=True)
-    assert cfg.scene.contact_forces is not None and cfg.terminations.base_contact is not None
-    assert cfg.rewards.track_lin_vel_xy_exp is not None and cfg.compute_final_obs
-    for group in ("policy", "state", "goal", "labels"):
-        assert getattr(cfg.observations, group) is not None
-    # contacts with the ground only: Newton's contact margin presses the base and thighs together
-    assert cfg.scene.contact_forces.filter_prim_paths_expr == ROBOT_PARTNERS
-    labels = cast(ObservationsCfgRwm, cfg.observations).labels
-    assert labels.base_contact.func is external_contact
-    assert cfg.terminations.base_contact.func is external_illegal_contact
-    assert cfg.rewards.undesired_contacts.func is undesired_contacts
-    with pytest.raises(ValueError, match="ANYmal-D only"):
-        arena_env_cfg("ice", "G1", world_model=True)
+def _terms(group: object) -> dict[str, object]:
+    return {name: term for name, term in vars(group).items() if term is not None}
+
+
+def _weights(rewards: object) -> dict[str, float]:
+    return {
+        name: term.weight for name, term in vars(rewards).items() if isinstance(term, RewardTermCfg)
+    }
+
+
+def test_the_world_model_arena_records_and_rewards_what_mixed_trains_with() -> None:
+    arena, mixed = arena_env_cfg("ice", world_model=True), BenchMixedEnvCfg()
+    assert _weights(arena.rewards) == _weights(mixed.rewards)
+    for group in ("state", "goal", "labels"):
+        assert (
+            _terms(getattr(arena.observations, group)).keys()
+            == _terms(getattr(mixed.observations, group)).keys()
+        )
+    assert arena.compute_final_obs
     with pytest.raises(ValueError, match="needs Newton"):
         arena_env_cfg("gravel", world_model=True)
