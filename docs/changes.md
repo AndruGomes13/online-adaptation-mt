@@ -71,6 +71,10 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 - Ramp rotations are two axis-angle cases in numpy (no scipy); `_generate_grid_particles` stays a private import
   (no public lattice API in 3.0.0); `substeps=1` for newton#5517 and `reset_solver_state(flags=PARTICLE)` keep their
   upstream reasons.
+- **One shared MPM grid with a particle stress warm start** (`separate_worlds=False`). Newton 1.6.1's per-world grids
+  weaken the sand of worlds packed beside each other (a pushed box meets 180-270 N instead of about 340 N; fixed in
+  Newton 1.9); 4-env strip runs crossed 0/32 with 7 blow-ups, against about half crossed by one world alone. MPM results
+  from before this change are not comparable.
 
 ## RMA (`src/oamt/rma/`) versus the old `rsl_rl_rwm` RMA modules
 
@@ -88,12 +92,12 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 
 ## 3D-RFT sand and calibration (`src/oamt/sand/rft3d.py`, `rft_action.py`, `calibration.py`, `oamt-calibrate`)
 
-- Numerically the same model and the same calibration as the old repo (fit of the stored data: xi 3.54e6 N/m³
-  against the old 3.5e6). The record is plain dataclasses + JSON instead of pydantic; scipy is a dependency for the
+- Numerically the same model as the old repo. The stored recording was redone on the shared MPM grid (below): its fit
+  moved from xi 3.5e6 to 4.4e6 N/m³ (`rho_c` 3310 to 4200). The record is plain dataclasses + JSON instead of pydantic; scipy is a dependency for the
   Nelder-Mead fit.
 - The wrench lever stays hand-computed about the CoM: Isaac Lab 3's composer `positions=` path takes one point per
   body, so it cannot carry a distributed load's moment. The wrench is applied per physics substep on PhysX and once
   per env step on Newton (Newton handles the decimation itself).
-- `NEWTON_SAND_MU06` keeps the old repo's fit numbers; `reset_root_on_sand` and the preset wait for the first sand
+- `NEWTON_SAND_MU06` is that fit; `reset_root_on_sand` and the preset wait for the first sand
   task (`Bench-Sand` is deferred). GM-Loco's `rft3d` changes (the `c3^16` coefficient typo, plasticity) are folded in
   when that branch is picked up.

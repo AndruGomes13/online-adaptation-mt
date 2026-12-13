@@ -174,7 +174,8 @@ def add_sand(
             voxel_size=sand.voxel_size,
             max_iterations=MPM_MAX_ITERATIONS,
             collider_basis="pic27",
-            # Newton 1.6.1's per-world grids drop the grid warm start and weaken packed worlds' sand
+            # Newton 1.6.1's per-world grids weaken packed worlds' sand (fixed in 1.9); a shared grid resets
+            # per world only with the warm start on the particles
             separate_worlds=False,
             warmstart_mode="particles",
         ),
