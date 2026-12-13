@@ -234,8 +234,8 @@ def query(geo: SandGeometry, points_w: torch.Tensor) -> tuple[torch.Tensor, torc
 # to a light link (a ~0.3 kg foot) it chatters. Here each sand body keeps an anchor in the sand. With u = p - anchor
 # (p the CoM) and d = u / |u|, the wrench is lambda W(d): W(d) the 3D-RFT wrench (force F(d)) for motion along d,
 # r = -F(d) . d the resistance to it, lambda = min(1, K |u| / r). Below r the sand is a spring of stiffness K; at r
-# it yields and the anchor follows the body. A viscous drag -C v damps the oscillation at yield, where the spring
-# dissipates nothing.
+# it yields and the anchor follows the body. A viscous drag -C v, capped at r, damps the spring's oscillation below
+# yield; it also acts while the sand yields, adding up to r to F(d).
 
 
 @wp.func
@@ -325,7 +325,7 @@ def elastoplastic_update(
         anchor[env, b] = p - d * (r / stiffness)
     drag = -damping * body_com_vel[env, body_ids[b]]
     m = wp.length(drag)
-    if m > r:  # the sand drags no harder than it resists: a foot grazing it is not caught
+    if m > r:  # a foot grazing the sand is not caught
         drag = drag * (r / m)
     force[env, b] = lam * f + drag
     torque[env, b] = lam * torque[env, b]

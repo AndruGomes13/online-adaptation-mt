@@ -105,7 +105,6 @@ def add_sand_pits(
     terrain = cfg.scene.terrain
     assert terrain.terrain_generator is not None
     terrain.terrain_generator.sub_terrains[SAND_TILE] = SunkenFlatTerrainCfg(proportion=0.5)
-    # elastoplastic: pure 3D-RFT chatters on the feet
     cfg.actions.sand = RFTSandActionCfg(  # ty: ignore[missing-attribute]  # the actions cfg takes any term
         asset_name="robot",
         bodies=bodies,

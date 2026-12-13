@@ -102,8 +102,8 @@ def test_sand_pits_carry_the_robots() -> None:
         # the air-time reward counts the feet carried by the sand as in contact, with its timers kept across steps
         contacts = env.reward_manager.get_term_cfg("feet_air_time").func
         assert isinstance(contacts, feet_air_time) and len(contacts.sensor_ids) == NUM_FEET
-        sensed = contacts.sensor.data.net_forces_w.torch[:, contacts.sensor_ids].norm(dim=-1)
-        assert (sensed[in_sand] < 1.0).all(), "a foot in the sand touches the pit"
+        sensed = contacts.sensor.data.current_contact_time.torch[:, contacts.sensor_ids]
+        assert (sensed[in_sand] == 0.0).all(), "a foot in the sand touches the pit"
         assert (contacts.in_contact()[in_sand].sum(dim=1) >= NUM_FEET - 1).all()
         assert (contacts.contact_time[in_sand].amax(dim=1) > MEASURE_S).all(), contacts.contact_time
 

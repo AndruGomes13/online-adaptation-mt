@@ -6,8 +6,8 @@ sand pits (`env.scene.terrain.sand_tiles`, as `MixedTerrainImporter` builds them
 
 Each listed body is covered with surface elements; the submerged ones receive the 3D-RFT stress, and the summed
 wrench (about the centre of mass, where the simulator applies external forces) acts on the body at every physics
-substep. Unlisted bodies pass through the sand. Pure 3D-RFT chatters on light links such as feet; `elastoplastic`
-selects the stable variant (PhysX only).
+substep. Unlisted bodies pass through the sand. `elastoplastic` selects the variant stable on light links such as
+feet (PhysX only).
 
 Usage: add `sand = RFTSandActionCfg(asset_name="robot", bodies=[RFTBodyCfg(...)])` to the task's actions. It is an
 action term (with no action dimensions) because `ActionManager.apply_action` runs at every physics substep on PhysX;

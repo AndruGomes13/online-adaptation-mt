@@ -121,7 +121,6 @@ class BenchMixedPerceptiveEnvCfg(BenchMixedEnvCfg):
         add_perception(self, self.perception_body)
 
 
-# the sand acts on the spherical feet
 SAND_BODIES = [
     RFTBodyCfg(body_names=list(FOOT_NAMES), collider=SphereColliderCfg(radius=FOOT.radius))
 ]

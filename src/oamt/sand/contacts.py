@@ -1,7 +1,7 @@
 """MDP terms for tasks with 3D-RFT sand (`oamt.sand.rft_action`).
 
 The sand's wrench is external, so the contact sensor reads a foot carried by the sand as in the air. `feet_air_time`
-counts a foot as in contact when the sensor or the sand pushes it harder than the threshold, with its own timers.
+counts a foot as in contact when the sensor sees contact or the sand pushes it harder than 1 N, with its own timers.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from oamt.sand.rft_action import sand_term
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
 
-CONTACT_THRESHOLD = 1.0  # [N], as the velocity task's contact terms
+SAND_THRESHOLD = 1.0  # [N], as the contact sensor's force threshold
 
 
 class feet_air_time(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes like functions
@@ -36,8 +36,6 @@ class feet_air_time(ManagerTermBase):  # noqa: N801  # Isaac Lab names term clas
         robot = cast(Articulation, env.scene[self.term.cfg.asset_name])
         asset_ids, _ = robot.find_bodies([names[i] for i in ids], preserve_order=True)
         sand_index = {b: k for k, b in enumerate(self.term.body_ids.tolist())}
-        if any(b not in sand_index for b in asset_ids):
-            raise ValueError(f"The sand does not act on every body of {sensor_cfg.body_names}.")
         self.sand_ids = torch.tensor([sand_index[b] for b in asset_ids], device=env.device)
         shape = (env.num_envs, len(ids))
         self.air_time = torch.zeros(shape, device=env.device)
@@ -45,10 +43,9 @@ class feet_air_time(ManagerTermBase):  # noqa: N801  # Isaac Lab names term clas
         self.last_air_time = torch.zeros(shape, device=env.device)
 
     def in_contact(self) -> torch.Tensor:
-        """Whether the sensor or the sand pushes each body harder than the threshold, (envs, bodies)."""
-        sensed = self.sensor.data.net_forces_w.torch[:, self.sensor_ids].norm(dim=-1)
-        sand = self.term.body_force[:, self.sand_ids].norm(dim=-1)
-        return (sensed > CONTACT_THRESHOLD) | (sand > CONTACT_THRESHOLD)
+        """Whether the sensor sees contact or the sand carries each body, (envs, bodies)."""
+        sensed = self.sensor.data.current_contact_time.torch[:, self.sensor_ids] > 0.0
+        return sensed | (self.term.body_force[:, self.sand_ids].norm(dim=-1) > SAND_THRESHOLD)
 
     def reset(self, env_ids: Sequence[int] | None = None) -> None:
         ids = slice(None) if env_ids is None else env_ids
