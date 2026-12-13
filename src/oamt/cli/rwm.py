@@ -179,8 +179,8 @@ def forecast(
     agent_cfg.obs_groups["prev_action"] = ["prev_action"]
     algorithm = agent_cfg.algorithm
     algorithm.world_model_cfg.load_path = str(world_model.resolve())
-    algorithm.num_imagined_envs = 0
     algorithm.use_real_rollouts = False
+    algorithm.num_imagined_envs = 1  # MBPOPPO refuses to train on nothing; nothing is trained here
     env = DatasetEnv(env_cfg, agent_cfg, str(dataset.resolve()), num_envs, device)
     replay = algorithm.world_model_cfg
     replay.replay_buffer_capacity = num_envs * (int(env.max_episode_length) + 1)
