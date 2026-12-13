@@ -7,7 +7,6 @@ from typing import cast
 
 from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 from isaaclab.utils import configclass
-from isaaclab_rl.rsl_rl import RslRlSymmetryCfg
 from isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg import (
     AnymalDRoughPPORunnerCfg,
 )
@@ -27,6 +26,7 @@ from oamt.tasks.bench import (
     use_mixed_ground,
 )
 from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, anymal_symmetric_states
+from oamt.tasks.symmetry import use_symmetry
 from oamt.terrain.tiles import TileTerrainImporterCfg
 
 
@@ -100,6 +100,7 @@ class BenchMixedEnvCfg(BenchRoughEnvCfg):
         use_mixed_ground(self)
 
 
+BenchFlatSymEnvCfg = BenchFlatEnvCfg  # the runner adds the symmetry
 BenchMixedSymEnvCfg = BenchMixedEnvCfg  # the runner adds the symmetry
 
 
@@ -120,6 +121,15 @@ class BenchPPORunnerCfg(AnymalDRoughPPORunnerCfg):
 @configclass
 class BenchFlatPPORunnerCfg(BenchPPORunnerCfg):
     experiment_name = "anymal_d_bench_flat"
+
+
+@configclass
+class BenchFlatSymPPORunnerCfg(BenchFlatPPORunnerCfg):
+    experiment_name = "anymal_d_bench_flat_sym"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        use_symmetry(self, anymal.compute_symmetric_states)
 
 
 @configclass
@@ -145,9 +155,7 @@ class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
-        self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
-            use_data_augmentation=True, data_augmentation_func=anymal.compute_symmetric_states
-        )
+        use_symmetry(self, anymal.compute_symmetric_states)
 
 
 @configclass
@@ -157,6 +165,4 @@ class BenchMixedPerceptivePPORunnerCfg(BenchMixedPPORunnerCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
-        self.algorithm.symmetry_cfg = RslRlSymmetryCfg(
-            use_data_augmentation=True, data_augmentation_func=anymal_symmetric_states
-        )
+        use_symmetry(self, anymal_symmetric_states)

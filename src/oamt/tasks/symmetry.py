@@ -1,8 +1,8 @@
-"""G1 left-right symmetry augmentation for PPO (rsl_rl `symmetry_cfg`): a mirrored copy of each sample.
+"""Left-right symmetry augmentation for PPO (rsl_rl `symmetry_cfg`): a mirrored copy of each sample.
 
-The mirror is a column permutation and a sign per column, built term by term from the observation manager. Only
-the `policy` group is mirrored; the other groups are copied unmirrored, as in Isaac Lab. The ANYmal uses Isaac Lab's
-own function.
+`use_symmetry` turns it on for a runner. The G1's mirror is a column permutation and a sign per column, built term
+by term from the observation manager. Only the `policy` group is mirrored; the other groups are copied unmirrored,
+as in Isaac Lab. The ANYmal uses Isaac Lab's own function.
 
 TODO: symmetry could be the default for the blind PPO, RMA and RWM runners, but RMA's and RWM's own groups
 (`env_factors`, `height_scan`, `history`, the world model's) need mirrors first.
@@ -10,13 +10,16 @@ TODO: symmetry could be the default for the blind PPO, RMA and RWM runners, but 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
 import torch
+from isaaclab_rl.rsl_rl import RslRlSymmetryCfg
 from tensordict import TensorDict
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
+    from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
 
 # polar vectors (velocity, gravity), axial ones (angular velocity) and the (vx, vy, yaw rate) command
 _VECTOR_SIGNS = {
@@ -94,3 +97,10 @@ def compute_symmetric_states(
     if actions is not None:
         actions_aug = torch.cat([actions, _apply(actions, *joint_symmetry(joints))])
     return obs_aug, actions_aug
+
+
+def use_symmetry(runner: RslRlOnPolicyRunnerCfg, func: Callable[..., object]) -> None:
+    """PPO also trains on the mirrored copy of each sample that `func` makes."""
+    runner.algorithm.symmetry_cfg = RslRlSymmetryCfg(
+        use_data_augmentation=True, data_augmentation_func=func
+    )
