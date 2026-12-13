@@ -10,10 +10,11 @@ import torch
 import warp as wp
 from isaaclab.sim import CuboidCfg
 
-from oamt.grounds.base import GroundsTerm, add_walls, immovable_apart
+from oamt.grounds.base import GroundsTerm, Runtime, add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import Gravel, GravelCfg
 from oamt.grounds.patch import Patch
+from oamt.grounds.sand import MPMSandCfg
 from oamt.grounds.soil import SNOW, Foot, SoilCfg, SoilField
 from oamt.grounds.soil_kernels import carve, rise
 from oamt.grounds.water import WaterCfg
@@ -298,22 +299,40 @@ def test_the_soil_surface_reads_its_carving_between_nodes_and_nan_off_the_patch(
     assert z[0, 3].isnan()
 
 
+def _height_map_over(runtime: Runtime, scene: object, device: str) -> height_map:
+    """The height-map term over a pit floor 0.25 m down everywhere, with `runtime` as the env's one ground."""
+    grounds = object.__new__(GroundsTerm)
+    grounds._runtimes = [runtime]
+    events = SimpleNamespace(
+        active_terms={"interval": ["grounds"]},
+        get_term_cfg=lambda _: SimpleNamespace(func=grounds),
+    )
+    term = object.__new__(height_map)
+    term._env = SimpleNamespace(scene=scene, event_manager=events)  # ty: ignore[invalid-assignment]
+    term.map = HeightMap(torch.full((2, 2), -0.25, device=device), -5.0, -5.0, 10.0, env_frame=True)
+    return term
+
+
 def test_the_height_map_reads_the_soil_over_its_patch_and_the_static_map_elsewhere() -> None:
     soil, node = _dented_soil()
-    grounds = object.__new__(GroundsTerm)
-    grounds._runtimes = [soil]
-    term = object.__new__(height_map)
-    term._env = SimpleNamespace(  # ty: ignore[invalid-assignment]
-        scene=soil.env.scene,
-        event_manager=SimpleNamespace(
-            _mode_term_cfgs={"interval": [SimpleNamespace(func=grounds)]}
-        ),
-    )
-    # the static map: the pit floor under the soil, 0.25 m down everywhere
-    term.map = HeightMap(torch.full((2, 2), -0.25, device="cuda"), -5.0, -5.0, 10.0, env_frame=True)
+    term = _height_map_over(soil, soil.env.scene, "cuda")
     off = torch.tensor([-0.3, 0.0], device="cuda")
     z = term.ground(torch.stack([node, off])[None])
     assert z[0].tolist() == pytest.approx([-0.05, -0.25], abs=1e-6)
+
+
+def test_the_height_map_reads_the_sand_at_its_rest_surface_sloped_on_a_pile() -> None:
+    # a pile 0.1 m high standing on the ground, its sides sloping over 0.3 m; flat sand is level at z
+    patch = Patch(length=2.0, width=1.0, depth=0.1, z=0.1, dug=False)
+    pile = MPMSandCfg(edge=0.3).start(cast("ManagerBasedEnv", SimpleNamespace()), patch)
+    scene = SimpleNamespace(env_origins=torch.tensor([[4.0, -2.0, 0.3]]))
+    term = _height_map_over(pile, scene, "cpu")
+    # the middle, halfway up a side, off the pile (the static map), in the world frame
+    xy = torch.tensor([[1.0, 0.0], [1.0, 0.35], [1.0, 0.8]]) + scene.env_origins[:, :2]
+    z = term.ground(xy[None])[0] - 0.3
+    assert z.tolist() == pytest.approx([0.1, 0.05, -0.25], abs=1e-6)
+    flat = MPMSandCfg().start(cast("ManagerBasedEnv", SimpleNamespace()), patch)
+    assert flat.surface_at(torch.tensor([[[0.1, 0.45]]])).item() == pytest.approx(0.1)
 
 
 class _Scene(dict[str, object]):

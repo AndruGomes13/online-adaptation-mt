@@ -7,13 +7,7 @@ import torch
 from isaaclab_tasks.core.velocity.mdp.symmetry import anymal
 from tensordict import TensorDict
 
-from oamt.tasks.perception import (
-    GRID_RESOLUTION,
-    GRID_SIZE,
-    anymal_symmetric_states,
-    g1_symmetric_states,
-    grid_points,
-)
+from oamt.tasks.perception import anymal_symmetric_states, g1_symmetric_states, grid_points
 from oamt.tasks.symmetry import compute_symmetric_states, joint_symmetry
 
 if TYPE_CHECKING:
@@ -91,7 +85,7 @@ def test_g1_gets_one_mirrored_copy_and_leaves_other_groups_alone() -> None:
 
 
 def test_the_perceptive_g1_flips_the_height_map_left_right() -> None:
-    x, y, _ = grid_points(GRID_SIZE, GRID_RESOLUTION, "cpu").T
+    x, y, _ = grid_points("cpu").T
     n = len(G1_JOINTS)
     obs = TensorDict(
         {"policy": torch.randn(1, 12 + 3 * n), "perception": (x + 10 * y)[None]}, batch_size=[1]

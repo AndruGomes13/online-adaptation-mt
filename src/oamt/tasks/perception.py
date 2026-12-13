@@ -1,8 +1,9 @@
 """Perceptive policies: a height map around the robot, in its own `perception` observation group.
 
 The heights come from lookups in a static height map of the ground (`oamt.terrain.heightmap`), with the grounds that
-change at runtime read on top of it (the soil's carved surface), rather than from a ray caster: Isaac Lab's ray
-casters see neither the soil's Newton height fields nor their carving, and on Newton they also hit the robot.
+change at runtime read on top of it (the soil's carved surface, the gravel's stones, the sand's rest surface), rather
+than from a ray caster: Isaac Lab's ray casters see neither the soil's Newton height fields nor their carving, and on
+Newton they also hit the robot.
 The `policy` group stays as the blind policies have it, so blind runs and their checkpoints are unaffected.
 """
 
@@ -16,6 +17,7 @@ from isaaclab.assets import Articulation
 from isaaclab.managers import ManagerTermBase, ObservationTermCfg, SceneEntityCfg
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
+from isaaclab.sensors import patterns
 from isaaclab.utils import configclass
 from isaaclab.utils.math import quat_apply_yaw
 from isaaclab.utils.noise import UniformNoiseCfg as Unoise
@@ -40,12 +42,10 @@ _GRID_ROWS = round(GRID_SIZE[1] / GRID_RESOLUTION) + 1
 PERCEPTIVE_OBS_GROUPS = {"actor": ["policy", "perception"], "critic": ["policy", "perception"]}
 
 
-def grid_points(size: tuple[float, float], res: float, device: str | torch.device) -> torch.Tensor:
-    """(points, 3) offsets in the yaw frame, x fastest, as Isaac Lab's `GridPatternCfg` orders them."""
-    x = torch.arange(-size[0] / 2, size[0] / 2 + 1.0e-9, res, device=device)
-    y = torch.arange(-size[1] / 2, size[1] / 2 + 1.0e-9, res, device=device)
-    gy, gx = torch.meshgrid(y, x, indexing="ij")
-    return torch.stack([gx.flatten(), gy.flatten(), torch.zeros_like(gx.flatten())], dim=-1)
+def grid_points(device: str) -> torch.Tensor:
+    """(points, 3) offsets in the yaw frame: Isaac Lab's height-scan pattern, x fastest."""
+    pattern = patterns.GridPatternCfg(resolution=GRID_RESOLUTION, size=GRID_SIZE)
+    return patterns.grid_pattern(pattern, device)[0]
 
 
 def ground_height_map(env: ManagerBasedEnv) -> HeightMap:
@@ -71,7 +71,7 @@ class height_map(ManagerTermBase):  # noqa: N801  # Isaac Lab names term classes
         asset_cfg = cast(SceneEntityCfg, cfg.params["asset_cfg"])
         self.robot = cast(Articulation, env.scene[asset_cfg.name])
         self.body = self.robot.find_bodies(asset_cfg.body_names)[0][0]
-        self.points = grid_points(GRID_SIZE, GRID_RESOLUTION, env.device)
+        self.points = grid_points(env.device)
         self.map = ground_height_map(env)
 
     def ground(self, xy_w: torch.Tensor) -> torch.Tensor:

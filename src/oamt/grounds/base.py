@@ -86,10 +86,11 @@ class GroundsTerm(ManagerTermBase):
 
 def started_grounds(env: ManagerBasedEnv) -> list[Runtime]:
     """The grounds of the env's `GroundsTerm`, once started (by the first reset); none before or without one."""
-    for cfg in env.event_manager._mode_term_cfgs.get("interval", []):  # noqa: SLF001  # no public lookup of a class term
-        if isinstance(cfg.func, GroundsTerm):
-            return cfg.func._runtimes or []  # noqa: SLF001  # starting them here would be too early
-    return []
+    events = env.event_manager
+    if not any("grounds" in names for names in events.active_terms.values()):
+        return []
+    term = cast(GroundsTerm, events.get_term_cfg("grounds").func)
+    return term._runtimes or []  # noqa: SLF001  # starting them here would be too early
 
 
 @dataclass(frozen=True)

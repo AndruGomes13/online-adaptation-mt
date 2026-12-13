@@ -121,9 +121,8 @@ class Gravel(Runtime):
         A ray straight down from above each stone, against the stone's box at its current pose (slab test).
         """
         pose = cast("RigidObjectCollection", self.env.scene[self.name]).data.body_pose_w.torch
-        center = (pose[..., :3] - self.env.scene.env_origins[:, None])[
-            :, None
-        ]  # (envs, 1, stones, 3)
+        center = pose[..., :3] - self.env.scene.env_origins[:, None]
+        center = center[:, None]  # (envs, 1, stones, 3)
         quat = pose[:, None, :, 3:]
         above = self.half.norm(dim=-1)  # the ray starts this far above the centre, over any tilt
         offset = xy[:, :, None] - center[..., :2]  # (envs, points, stones, 2)

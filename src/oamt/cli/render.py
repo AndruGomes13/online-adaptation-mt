@@ -32,7 +32,7 @@ import oamt.tasks  # noqa: E402, F401
 from oamt.arena.env import Arena  # noqa: E402
 from oamt.cli.eval import ExportedPolicy, load_policy, task_cfgs  # noqa: E402
 from oamt.course.env import CourseEnvCfg  # noqa: E402
-from oamt.grounds.base import GroundsTerm  # noqa: E402
+from oamt.grounds.base import started_grounds  # noqa: E402
 from oamt.grounds.gravel import GravelCfg  # noqa: E402
 from oamt.grounds.soil import SoilField  # noqa: E402
 from oamt.grounds.water import WaterCfg  # noqa: E402
@@ -267,12 +267,8 @@ def main(
         base = cast(ManagerBasedRLEnv, env.unwrapped)
         pi = load_policy(env, policy, device)
         visualizer = cast("NewtonRTXVisualizer", base.sim.visualizers[0])
-        events, fields = base.event_manager, []
-        if any(
-            "grounds" in terms for terms in events.active_terms.values()
-        ):  # the Mixed tiles have none
-            term = cast(GroundsTerm, events.get_term_cfg("grounds").func)
-            fields = [r for r in term.runtimes if isinstance(r, SoilField)]
+        # started by the wrapper's reset
+        fields = [r for r in started_grounds(base) if isinstance(r, SoilField)]
         # only for a policy that reads it: the strip and course build the group for any policy
         reads = pi.groups if isinstance(pi, ExportedPolicy) else pi.obs_groups
         perceived = perception_term(base) if perception and "perception" in reads else None
