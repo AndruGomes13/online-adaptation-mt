@@ -10,8 +10,9 @@ commanded one and the mean yaw rate minus the commanded one (signed, so a turnin
 response time: from the segment's start until the velocity, smoothed over `SMOOTHING`, has gone `RESPONDED` of the way
 from the previous command to this one, along the step (what the step does not change does not count). It is capped
 at `RESPONSE_CAP`, which a run that never responds counts, so that every segment weighs the same. The smoothing
-adds its own lag: a robot that matched each command at once would still take about 0.3 s. The step mixes m/s and
-rad/s: a robot that turns onto a circle at once but speeds up slowly has partly responded.
+adds its own lag: a robot that matched each command at once would still take about 0.3 s, and the step the new
+command acts in counts too (one control step). The step mixes m/s and rad/s: a robot that turns onto a circle at once
+but speeds up slowly has partly responded.
 """
 
 from __future__ import annotations
@@ -99,6 +100,24 @@ PROFILES: dict[str, Profile] = {
         ),
     )
 }
+
+
+def exact_track(
+    profile: Profile, x: float = 0.0, y: float = 0.0, yaw: float = 0.0, spacing: float = 0.1
+) -> list[tuple[float, float]]:
+    """Where a robot at `(x, y)` facing `yaw` goes tracking `profile` exactly: a point every `spacing` [m]."""
+    dt, points, travelled = 0.01, [(x, y)], 0.0
+    for segment in profile.segments:
+        vx, vy, wz = segment.command
+        for _ in range(round(segment.duration / dt)):
+            x += (vx * math.cos(yaw) - vy * math.sin(yaw)) * dt
+            y += (vx * math.sin(yaw) + vy * math.cos(yaw)) * dt
+            yaw += wz * dt
+            travelled += math.hypot(vx, vy) * dt
+            if travelled >= spacing:
+                points.append((x, y))
+                travelled = 0.0
+    return points
 
 
 class ProfileSet:

@@ -25,11 +25,6 @@ class PathEnv(ArenaEnv):
     episode_log = staticmethod(episode_log)
 
     def __init__(self, cfg: ArenaPaths, render_mode: str | None = None, **kwargs: object) -> None:
-        command = cast(ArenaPathCommandCfg, cfg.commands.base_velocity)
-        reach = cfg.arena.size / 2 - cfg.arena.margin
-        extent = max(math.hypot(x, y) for name in command.paths for x, y in PATHS[name].waypoints)
-        if extent > reach:
-            raise ValueError(f"a path reaches {extent:.2f} m from the centre; at most {reach} m")
         super().__init__(cfg, render_mode, **kwargs)  # resets nothing
         mass = float(self.scene["robot"].data.body_mass.torch[0].sum())
         self.tracker = PathTracker(
