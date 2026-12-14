@@ -1,7 +1,7 @@
 """Sim test of Mixed-Sand: ANYmal-Ds dropped on zero actions in the deepest sand pits and on flat rigid tiles.
 
-Over the half second after landing, the sand alone carries the robots, the feet sink without chattering (up to ~11 cm in the softest sand), and
-the air-time reward counts them in contact; on the rigid tiles the sand does nothing.
+Over 0.3 s after a 0.3 s settle, the sand alone carries the robots, the feet sink without chattering (up to ~11 cm in
+the softest sand), and the air-time reward counts them in contact; on the rigid tiles the sand does nothing.
 
 Opt-in: RUN_SIM_TESTS=1 uv run pytest tests/test_mixed_sand_sim.py
 """
@@ -92,7 +92,7 @@ def test_sand_pits_carry_the_robots() -> None:
         assert float(term.body_force[~in_sand].abs().max()) == 0.0
         sunk = torch.stack(sink).mean(dim=0)[in_sand]
         assert (sunk > 0.0).all() and (sunk < 0.15).all(), sunk
-        # the feet in the sand move about as much as on rigid ground: pure 3D-RFT made them chatter at ~1.5 m/s RMS
+        # the feet in the sand move about as much as on rigid ground
         vz_rms = torch.stack(foot_vz).square().mean(dim=(0, 2)).sqrt()
         assert float(vz_rms[in_sand].mean()) < max(0.5, 2.0 * float(vz_rms[~in_sand].mean())), (
             vz_rms

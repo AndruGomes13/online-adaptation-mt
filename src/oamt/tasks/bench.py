@@ -87,9 +87,9 @@ def use_mixed_ground(cfg: LocomotionVelocityRoughEnvCfg) -> None:
     }
 
 
-# The sand material per env. At 10-30 kg on a 3.15 cm sphere (the USD's ANYmal-D foot), rho_c 600-670 sinks as far as
-# the strip's MPM sand (friction 0.6, #57's shared grid) and 3200-4340 at 20-30 kg as far as its firm sand (0.9).
-# The G1 foot box's fit, `NEWTON_SAND_MU06`, is far stiffer under the sphere than the MPM sand.
+# The sand material per env. Under a 3.15 cm sphere (the USD's ANYmal-D foot), rho_c 600-670 at 10-30 kg sinks as far
+# as the strip's MPM sand (friction 0.6), and 3200-4340 at 20-30 kg as far as its firm sand (0.9). The tasks' foot
+# sphere is centred on the sole, about 3 cm below the USD's, so the foot stands about 3 cm higher than in the MPM sand.
 SAND_DR = SandBedCfg(rho_c_range=(500.0, 4600.0), mu_int_range=(0.6, 0.6), mu_surf_range=(0.5, 1.0))
 
 
