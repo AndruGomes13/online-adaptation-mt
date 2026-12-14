@@ -31,12 +31,13 @@ from oamt.terrain.mixed import MixedTerrainImporter, MixedTerrainImporterCfg
 TASK = "Oamt-Bench-Mixed-AnymalD"
 G1_TASK = "Oamt-Bench-Mixed-G1"
 TILE_FRICTION = 0.3
-# (slippery tile, robot friction, push / weight, the contact's friction on PhysX, on Newton) per env
+# (slippery tile, robot friction, push / weight, push heading [deg], the contact's friction on PhysX, on Newton)
 CASES = [
-    (False, 0.5, 0.4, 0.5, 1.0),  # holds
-    (True, 0.5, 0.22, 0.3, 0.3),  # holds; their product, 0.15, would not
-    (True, 0.5, 0.4, 0.3, 0.3),  # slides
-    (False, 0.2, 0.3, 0.2, 1.0),  # slides on PhysX: the robot's own friction was written
+    (False, 0.5, 0.4, 0, 0.5, 1.0),  # holds
+    # holds; their product, 0.15, would not, nor a pyramidal cone (|fx| + |fy| <= mu), 0.21 at 45 deg
+    (True, 0.5, 0.22, 45, 0.3, 0.3),
+    (True, 0.5, 0.4, 0, 0.3, 0.3),  # slides
+    (False, 0.2, 0.3, 0, 0.2, 1.0),  # slides on PhysX: the robot's own friction was written
 ]
 SETTLE_STEPS, PUSH_STEPS = 25, 100  # 0.5 s, 2 s
 
@@ -87,8 +88,10 @@ def test_slippery_tiles_cap_the_robots_friction(physics: str) -> None:
         for _ in range(SETTLE_STEPS):
             env.step(actions)
         weight = robot.data.body_mass.torch.sum(dim=1) * 9.81
+        push = torch.tensor([c[2] for c in CASES], device=env.device) * weight
+        heading = torch.tensor([math.radians(c[3]) for c in CASES], device=env.device)
         force = torch.zeros(env.num_envs, 1, 3, device=env.device)
-        force[:, 0, 0] = torch.tensor([c[2] for c in CASES], device=env.device) * weight
+        force[:, 0, 0], force[:, 0, 1] = push * heading.cos(), push * heading.sin()
         base = robot.find_bodies("base")[0]
         robot.permanent_wrench_composer.add_forces_and_torques_index(
             forces=force, torques=torch.zeros_like(force), body_ids=base, is_global=True
@@ -98,7 +101,7 @@ def test_slippery_tiles_cap_the_robots_friction(physics: str) -> None:
         speeds = robot.data.root_lin_vel_w.torch[:, :2].norm(dim=1).tolist()
         duration = PUSH_STEPS * env.step_dt
         env.close()
-    for (tile_slippery, mu_robot, push, *contact), speed in zip(CASES, speeds, strict=True):
+    for (tile_slippery, mu_robot, push, _, *contact), speed in zip(CASES, speeds, strict=True):
         mu = contact[physics != "ovphysx"]
         case = f"slippery={tile_slippery} robot={mu_robot} push={push}: {speed:.2f} m/s"
         if push < mu:
