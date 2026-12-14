@@ -8,8 +8,8 @@ import torch
 
 from oamt.arena.arena_env import ArenaEnv
 from oamt.arena.env import fell, left
-from oamt.arena.profile_task import ArenaProfileCommand, ArenaProfileCommandCfg, ArenaProfiles
-from oamt.arena.profiles import PROFILES, Outcome, ProfileTracker, episode_log, extent
+from oamt.arena.profile_task import ArenaProfileCommand, ArenaProfiles
+from oamt.arena.profiles import Outcome, ProfileTracker, episode_log
 from oamt.course.env import diverged
 
 
@@ -26,13 +26,6 @@ class ProfileEnv(ArenaEnv):
     def __init__(
         self, cfg: ArenaProfiles, render_mode: str | None = None, **kwargs: object
     ) -> None:
-        command = cast(ArenaProfileCommandCfg, cfg.commands.base_velocity)
-        profiles = [PROFILES[name] for name in command.profiles]
-        reach = cfg.arena.size / 2 - cfg.arena.margin
-        for profile in profiles:
-            # the circles reach exactly 2 m, give or take extent's error
-            if extent(profile) > reach + 0.01:
-                raise ValueError(f"{profile.name} reaches past {reach} m from the centre")
         super().__init__(cfg, render_mode, **kwargs)  # resets nothing
         self.tracker = ProfileTracker(
             self.command.profiles, self.num_envs, self.step_dt, self.device
