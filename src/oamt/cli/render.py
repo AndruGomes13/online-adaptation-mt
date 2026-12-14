@@ -8,7 +8,6 @@ goals show too: its path, corners and the point it steers at; its random target;
 would take it, tracked exactly.
 """
 
-import math
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -37,7 +36,7 @@ from oamt.arena.env import Arena, ArenaVelocityCommand  # noqa: E402
 from oamt.arena.path_task import ArenaPathCommand  # noqa: E402
 from oamt.arena.paths import SPACING, aim  # noqa: E402
 from oamt.arena.profile_task import ArenaProfileCommand  # noqa: E402
-from oamt.arena.profiles import PROFILES, Profile  # noqa: E402
+from oamt.arena.profiles import PROFILES, exact_track  # noqa: E402
 from oamt.cli.eval import ExportedPolicy, load_policy, task_cfgs  # noqa: E402
 from oamt.course.env import CourseEnvCfg  # noqa: E402
 from oamt.grounds.base import started_grounds  # noqa: E402
@@ -59,6 +58,7 @@ INSET_CELL = 14  # [px] per point of the inset map
 INSET_RANGE = 0.2  # [m] the inset's colors span the median height +- this
 TRAIL, GOAL, AIM = (0.15, 0.45, 0.95), (1.0, 0.55, 0.1), (0.95, 0.1, 0.1)
 TRAIL_EVERY = 0.1  # [m] between a trail's cubes
+FOLLOW_EYE, OVERVIEW_EYE = (-1.8, -2.4, 1.2), (-4.5, -4.5, 5.0)  # [m] the camera's default offsets
 
 
 def grid_mesh(
@@ -118,15 +118,7 @@ def _log_perception(
     for name, mask, color in (("seen", ~clipped, SEEN), ("clipped", clipped, CLIPPED)):
         # an empty group keeps one hidden cube: the viewer wants a mesh to update
         centers = xyz[mask] if mask.any() else xyz[:1]
-        points, triangles = cubes(centers, CUBE)
-        visualizer.log_mesh(
-            f"perception_{name}",
-            wp.from_torch(points.contiguous(), dtype=wp.vec3),
-            wp.from_torch(triangles.flatten()),
-            color=color,
-            roughness=0.6,
-            hidden=not mask.any(),
-        )
+        _log_cubes(visualizer, f"perception_{name}", centers, CUBE, color, hidden=not mask.any())
 
 
 def _log_cubes(
@@ -135,6 +127,7 @@ def _log_cubes(
     centers: torch.Tensor,
     edge: float,
     color: tuple[float, float, float],
+    hidden: bool = False,
 ) -> None:
     points, triangles = cubes(centers, edge)
     visualizer.log_mesh(
@@ -143,23 +136,8 @@ def _log_cubes(
         wp.from_torch(triangles.flatten()),
         color=color,
         roughness=0.6,
+        hidden=hidden,
     )
-
-
-def exact_track(profile: Profile, x: float, y: float, yaw: float) -> list[tuple[float, float]]:
-    """Where a robot at `(x, y)` facing `yaw` goes tracking `profile` exactly, every `TRAIL_EVERY` of the way."""
-    dt, points, travelled = 0.01, [(x, y)], 0.0
-    for segment in profile.segments:
-        vx, vy, wz = segment.command
-        for _ in range(round(segment.duration / dt)):
-            x += (vx * math.cos(yaw) - vy * math.sin(yaw)) * dt
-            y += (vx * math.sin(yaw) + vy * math.cos(yaw)) * dt
-            yaw += wz * dt
-            travelled += math.hypot(vx, vy) * dt
-            if travelled >= TRAIL_EVERY:
-                points.append((x, y))
-                travelled = 0.0
-    return points
 
 
 def arena_goals(
@@ -200,7 +178,7 @@ def arena_goals(
         robot = env.scene["robot"].data
         x, y = (robot.root_pos_w.torch[follow, :2] - origin[:2]).tolist()
         heading = float(robot.heading_w.torch[follow])
-        track = torch.tensor(exact_track(profile, x, y, heading), device=origin.device)
+        track = torch.tensor(exact_track(profile, x, y, heading, TRAIL_EVERY), device=origin.device)
         trail = world(track, 0.02)
 
         def log_track(visualizer: "NewtonRTXVisualizer") -> None:
@@ -313,7 +291,7 @@ def main(
     *,
     num_envs: int = 2,
     follow: int = 0,
-    eye: tuple[float, float, float] = (-1.8, -2.4, 1.2),
+    eye: tuple[float, float, float] | None = None,
     max_time: float = 60.0,
     physics: str | None = None,
     device: str = "cuda:0",
@@ -331,7 +309,8 @@ def main(
         output: The mp4 file.
         num_envs: Parallel environments; the Mixed tiles task wants a multiple of 800.
         follow: The robot the camera follows.
-        eye: Camera offset [m] from that robot's base, or with `overview` from its env's origin.
+        eye: Camera offset [m] from that robot's base, (-1.8, -2.4, 1.2) by default; with `overview`, from its env's
+            origin, (-4.5, -4.5, 5.0) by default.
         max_time: [s] The longest clip.
         physics: Backend preset name; the task's own by default.
         device: Simulation and policy device.
@@ -366,6 +345,7 @@ def main(
         reads = pi.groups if isinstance(pi, ExportedPolicy) else pi.obs_groups
         perceived = perception_term(base) if perception and "perception" in reads else None
         robot = base.scene["robot"]
+        eye = eye or (OVERVIEW_EYE if overview else FOLLOW_EYE)
         offset = torch.tensor(eye, device=device)
         look = torch.tensor([0.6, 0.0, -0.2], device=device)
         output.parent.mkdir(parents=True, exist_ok=True)

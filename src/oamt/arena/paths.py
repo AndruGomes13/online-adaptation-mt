@@ -164,7 +164,7 @@ def closest(
 
 
 def aim(paths: PathSet, path: torch.Tensor, index: torch.Tensor, lookahead: float) -> torch.Tensor:
-    """The point `lookahead` ahead of `index`, held at the next corner until the robot is `PASS` from it."""
+    """The index of the point `lookahead` ahead of `index`, held at the next corner until the robot is `PASS` from it."""
     stop = paths.stop[path, (index + round(PASS / SPACING)).minimum(paths.last[path])]
     return (index + round(lookahead / SPACING)).minimum(stop)
 
