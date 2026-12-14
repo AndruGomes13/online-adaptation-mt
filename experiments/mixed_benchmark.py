@@ -246,7 +246,7 @@ def summarize(out: Path) -> None:
                 3,
             )
             for key, title in (
-                ("speed_error_mps", "planar speed error, mean over segments [m/s]"),
+                ("speed_error_mps", "planar velocity error, mean over segments [m/s]"),
                 ("yaw_rate_error_radps", "size of the yaw rate error, mean over segments [rad/s]"),
                 ("response_s", "response time, mean over segments [s]"),
                 ("fell", "fell"),
