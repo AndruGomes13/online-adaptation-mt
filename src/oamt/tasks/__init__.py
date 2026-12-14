@@ -176,6 +176,7 @@ for _ground in PITS:
                 "rsl_rl_cfg_entry_point": _WALK_RUNNER["AnymalD"],
             },
         )
+
 for _robot, _runner in _WALK_RUNNER.items():
     for _ground in PITS:
         gym.register(

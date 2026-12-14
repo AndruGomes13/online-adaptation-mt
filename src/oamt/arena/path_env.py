@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import cast
 
 import torch
@@ -9,7 +10,7 @@ import torch
 from oamt.arena.arena_env import ArenaEnv
 from oamt.arena.env import fell, left
 from oamt.arena.path_task import ArenaPathCommand, ArenaPathCommandCfg, ArenaPaths
-from oamt.arena.paths import PATHS, Outcome, PathSet, PathTracker, episode_log
+from oamt.arena.paths import PATHS, Outcome, PathTracker, episode_log
 from oamt.course.env import diverged
 
 
@@ -25,9 +26,8 @@ class PathEnv(ArenaEnv):
 
     def __init__(self, cfg: ArenaPaths, render_mode: str | None = None, **kwargs: object) -> None:
         command = cast(ArenaPathCommandCfg, cfg.commands.base_velocity)
-        paths = PathSet([PATHS[name] for name in command.paths])
         reach = cfg.arena.size / 2 - cfg.arena.margin
-        extent = paths.points.norm(dim=-1).max().item()
+        extent = max(math.hypot(x, y) for name in command.paths for x, y in PATHS[name].waypoints)
         if extent > reach:
             raise ValueError(f"a path reaches {extent:.2f} m from the centre; at most {reach} m")
         super().__init__(cfg, render_mode, **kwargs)  # resets nothing
@@ -55,7 +55,7 @@ class PathEnv(ArenaEnv):
             self.episode_length_buf * self.step_dt,
             command.index,
             pos,
-            arrived=command.cfg.arrived,
+            arrived=self.cfg.arena.arrived,
             fell=fell(self),
             left=left(self),
             diverged=diverged(self),
