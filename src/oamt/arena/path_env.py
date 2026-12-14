@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import math
 from typing import cast
 
 import torch
 
 from oamt.arena.arena_env import ArenaEnv
 from oamt.arena.env import fell, left
-from oamt.arena.path_task import ArenaPathCommand, ArenaPathCommandCfg, ArenaPaths
-from oamt.arena.paths import PATHS, Outcome, PathTracker, episode_log
+from oamt.arena.path_task import ArenaPathCommand, ArenaPaths
+from oamt.arena.paths import Outcome, PathTracker, episode_log
 from oamt.course.env import diverged
 
 
