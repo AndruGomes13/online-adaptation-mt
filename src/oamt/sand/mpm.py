@@ -34,6 +34,9 @@ from isaaclab_physx.sim.schemas import PhysxCollisionCfg
 
 PARTICLES_PER_AXIS = 2  # per voxel and axis (8 per voxel)
 MAX_SAND_SPEED = 50.0  # [m/s] a faster particle means the MPM simulation of its env has blown up
+# [m] in the env frame: a particle this low has leaked through the colliders (in 4 of 80 deep-sand strip episodes)
+# and falls freely, touching nothing; it passes MAX_SAND_SPEED about 6 s later
+FALLEN_Z = -2.0
 MJWARP_MAX_CONTACTS = 300  # contacts per world reserved in the rigid solver
 JITTER_FRACTION = 0.6  # width of the uniform particle jitter, as a fraction of the particle spacing
 YIELD_PRESSURE = 1.0e15  # [Pa] no compressive cap: purely frictional sand
@@ -210,7 +213,10 @@ def sand_spawner_cfg(
 
 
 def sand_diverged(particle_pos: torch.Tensor, particle_vel: torch.Tensor) -> torch.Tensor:
-    """Per env, whether any particle is non-finite or faster than MAX_SAND_SPEED; inputs are (num_envs, N, 3)."""
-    finite = particle_pos.isfinite().all(dim=2)
-    slow = particle_vel.norm(dim=2) <= MAX_SAND_SPEED  # False for NaN / inf
+    """Per env, whether any particle is non-finite, or faster than MAX_SAND_SPEED above FALLEN_Z.
+
+    Inputs are (num_envs, N, 3), positions in the env frame.
+    """
+    finite = particle_pos.isfinite().all(dim=2) & particle_vel.isfinite().all(dim=2)
+    slow = (particle_vel.norm(dim=2) <= MAX_SAND_SPEED) | (particle_pos[..., 2] < FALLEN_Z)
     return ~(finite & slow).all(dim=1)
