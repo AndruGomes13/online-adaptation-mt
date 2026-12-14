@@ -106,8 +106,8 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   body, so it cannot carry a distributed load's moment. The wrench is applied per physics substep on PhysX and once
   per env step on Newton (Newton handles the decimation itself).
 - `NEWTON_SAND_MU06` keeps the old repo's fit numbers; `reset_root_on_sand` and the preset wait for the first sand
-  task (`Bench-Sand` is deferred). GM-Loco's `rft3d` changes (the `c3^16` coefficient typo, plasticity) are folded in
-  when that branch is picked up.
+  task (`Bench-Sand` is deferred). `RFT_COEFFICIENTS` and the basis order match the paper's SI Table S3 term for term
+  (rechecked against the PNAS supplement; no `c3^16` typo here).
 - The wrench is a Warp kernel (`rft_kernels.rft_wrench`): one thread per element, a skip for elements above the sand,
   atomic sums per body. On a 4090 with 4096 envs it costs 0.12-0.13 ms per substep against torch's 4-4.7 ms, for the
   same forces (3e-7 relative).
