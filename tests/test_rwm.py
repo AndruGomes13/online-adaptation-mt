@@ -197,6 +197,26 @@ def test_anchor_is_the_policy_learning_starts_from() -> None:
     )
 
 
+def test_update_counts_the_real_episodes_and_terminations_since_the_last() -> None:
+    torch.manual_seed(0)
+    env = ResetOnlyFinalObsEnv()
+    alg = OnPolicyRunner(env, _cfg()).alg
+    assert isinstance(alg, MBPOPPO)
+    obs = env.get_observations()
+    for _ in range(2):  # iterations
+        episodes = terminations = 0
+        for _ in range(6):  # num_steps_per_env
+            obs, rewards, dones, extras = env.step(alg.act(obs))
+            extras["time_outs"] = dones.bool() & (torch.arange(4) == 0)  # env 0 times out, the others fall
+            episodes += int(dones.sum())
+            terminations += int(dones[1:].sum())
+            alg.process_env_step(obs, rewards, dones, extras)
+        alg.compute_returns(obs)
+        stats = alg.update()[1]
+        assert 0 < terminations < episodes
+        assert (stats["Real/episodes"], stats["Real/terminations"]) == (episodes, terminations)
+
+
 def test_recorder_takes_a_fall_from_the_observations_before_the_reset() -> None:
     from oamt.cli.rwm import _rollout  # noqa: PLC0415  # the CLI imports Isaac Lab's task registry
 

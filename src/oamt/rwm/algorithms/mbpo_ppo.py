@@ -135,6 +135,9 @@ class MBPOPPO(PPO):
             num_imagined_envs, dtype=torch.long, device=self.device
         )
         self._imagined_episode_return = torch.zeros(num_imagined_envs, device=self.device)
+        # episodes of the simulator rollout that ended since the last update, and those not by a time-out
+        self._real_episodes = torch.zeros((), dtype=torch.long, device=self.device)
+        self._real_terminations = torch.zeros((), dtype=torch.long, device=self.device)
 
     def act(self, obs: TensorDict) -> torch.Tensor:
         """Record the physical start of the transition and sample actions."""
@@ -156,6 +159,10 @@ class MBPOPPO(PPO):
         if self._transition_start is None:
             raise RuntimeError("act() must precede process_env_step().")
         step_dones = dones.reshape(-1).bool()
+        time_outs = extras.get("time_outs")
+        ended = step_dones if time_outs is None else step_dones & ~time_outs.reshape(-1).bool()
+        self._real_episodes += step_dones.sum()
+        self._real_terminations += ended.sum()
         self.dynamics.observe(
             self._transition_start,
             obs.select(*self.obs_groups["state"]),
@@ -178,9 +185,15 @@ class MBPOPPO(PPO):
         """Fit the dynamics, imagine rollouts and run the PPO update on the real and imagined rollouts.
 
         Returns:
-            The mean losses and the statistics of the world model, the imagined rollouts and the policy update.
+            The mean losses and the statistics of the world model, the imagined rollouts and the policy update, and
+            the number of the simulator rollout's episodes that ended since the last update, all and by a
+            termination (`Real/episodes`, `Real/terminations`): what learning costs a robot in falls.
         """
         loss_dict, stats_dict = self._update_world_model()
+        stats_dict["Real/episodes"] = self._real_episodes.item()
+        stats_dict["Real/terminations"] = self._real_terminations.item()
+        self._real_episodes.zero_()
+        self._real_terminations.zero_()
         storages = [self.storage] if self._collects_real_rollouts else []
         if self._updates_policy and self.imagination_storage is not None and self.dynamics.ready:
             stats_dict.update(self._imagine())
