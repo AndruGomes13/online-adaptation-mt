@@ -207,7 +207,8 @@ def test_update_counts_the_real_episodes_and_terminations_since_the_last() -> No
         episodes = terminations = 0
         for _ in range(6):  # num_steps_per_env
             obs, rewards, dones, extras = env.step(alg.act(obs))
-            extras["time_outs"] = dones.bool() & (torch.arange(4) == 0)  # env 0 times out, the others fall
+            # env 0 times out, the others fall
+            extras["time_outs"] = dones.bool() & (torch.arange(4) == 0)
             episodes += int(dones.sum())
             terminations += int(dones[1:].sum())
             alg.process_env_step(obs, rewards, dones, extras)
