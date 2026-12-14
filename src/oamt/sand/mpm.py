@@ -5,6 +5,7 @@ Upstream: robotic_world_model `eval_newton/src/eval_newton/sand.py` (newton-eval
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -72,9 +73,14 @@ def _validate_reset_on_shared_grid(
         data.ws_stress_field = stress
 
 
-# Checked against the source of these versions; another Newton must be checked again: it may read the field back
+# Drop once newton#6017 is released. Checked against these versions' source: another may read the field back
 if newton.__version__ in ("1.6.1", "1.9.0"):
     SolverImplicitMPM._validate_reset_warmstart_fields = _validate_reset_on_shared_grid  # noqa: SLF001
+else:
+    warnings.warn(
+        f"Newton {newton.__version__}: MPM sand on a shared grid cannot reset single envs",
+        stacklevel=1,
+    )
 
 
 @dataclass(frozen=True)
@@ -178,8 +184,7 @@ def add_sand(
             voxel_size=sand.voxel_size,
             max_iterations=MPM_MAX_ITERATIONS,
             collider_basis="pic27",
-            # Newton 1.6.1's per-world grids weaken packed worlds' sand (fixed in 1.9). The envs share the grid
-            # (they are far apart); per-env resets need the particle warm start and `_validate_reset_on_shared_grid`
+            # per-env resets on a shared grid need the particle warm start and `_validate_reset_on_shared_grid`
             separate_worlds=False,
             warmstart_mode="particles",
         ),
