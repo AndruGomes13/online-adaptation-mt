@@ -157,6 +157,12 @@ def closest(
     ]
 
 
+def aim(paths: PathSet, path: torch.Tensor, index: torch.Tensor, lookahead: float) -> torch.Tensor:
+    """The point `lookahead` ahead of `index`, held at the next corner until the robot is `PASS` from it."""
+    stop = paths.stop[path, (index + round(PASS / SPACING)).minimum(paths.last[path])]
+    return (index + round(lookahead / SPACING)).minimum(stop)
+
+
 def pursue(
     paths: PathSet,
     path: torch.Tensor,
@@ -172,10 +178,7 @@ def pursue(
     the robot walks forward toward that point, slowing as cos^4 of the heading error so that it turns nearly in place
     before it walks off; otherwise it keeps heading 0 and walks toward the point in any direction.
     """
-    last = paths.last[path]
-    stop = paths.stop[path, (index + round(PASS / SPACING)).minimum(last)]
-    ahead = (index + round(lookahead / SPACING)).minimum(stop)
-    to_target = paths.points[path, ahead] - pos
+    to_target = paths.points[path, aim(paths, path, index, lookahead)] - pos
     facing = paths.facing[path]
     target = torch.where(facing, torch.atan2(to_target[:, 1], to_target[:, 0]), 0.0)
     error = wrap_to_pi(target - heading)

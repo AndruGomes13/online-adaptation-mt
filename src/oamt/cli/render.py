@@ -3,9 +3,13 @@
 The renderer draws only the scene's USD, so each frame adds the soil height fields' current surface as a mesh, each
 water pool gets a translucent box, and gravel stones get their own material. A perceptive policy's height map (its
 `perception` observation, noise and clipping included) shows as small cubes at the heights the followed robot reads,
-red where a value is clipped, and as a top-down inset in the corner of the frame.
+red where a value is clipped, and as a top-down inset in the corner of the frame. In the arena, the followed robot's
+goals show too: its path, corners and the point it steers at; its random target; or where its command profile
+would take it, tracked exactly.
 """
 
+import math
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -29,7 +33,11 @@ from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper  # noqa: E402
 from isaaclab_visualizers.newton import NewtonRTXVisualizerCfg  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
-from oamt.arena.env import Arena  # noqa: E402
+from oamt.arena.env import Arena, ArenaVelocityCommand  # noqa: E402
+from oamt.arena.path_task import ArenaPathCommand  # noqa: E402
+from oamt.arena.paths import SPACING, aim  # noqa: E402
+from oamt.arena.profile_task import ArenaProfileCommand  # noqa: E402
+from oamt.arena.profiles import PROFILES, Profile  # noqa: E402
 from oamt.cli.eval import ExportedPolicy, load_policy, task_cfgs  # noqa: E402
 from oamt.course.env import CourseEnvCfg  # noqa: E402
 from oamt.grounds.base import started_grounds  # noqa: E402
@@ -49,6 +57,8 @@ CUBE = 0.03  # [m] edge of a perceived point's cube
 SEEN, CLIPPED = (0.1, 0.95, 0.35), (0.95, 0.2, 0.1)
 INSET_CELL = 14  # [px] per point of the inset map
 INSET_RANGE = 0.2  # [m] the inset's colors span the median height +- this
+TRAIL, GOAL, AIM = (0.15, 0.45, 0.95), (1.0, 0.55, 0.1), (0.95, 0.1, 0.1)
+TRAIL_EVERY = 0.1  # [m] between a trail's cubes
 
 
 def grid_mesh(
@@ -117,6 +127,87 @@ def _log_perception(
             roughness=0.6,
             hidden=not mask.any(),
         )
+
+
+def _log_cubes(
+    visualizer: "NewtonRTXVisualizer",
+    name: str,
+    centers: torch.Tensor,
+    edge: float,
+    color: tuple[float, float, float],
+) -> None:
+    points, triangles = cubes(centers, edge)
+    visualizer.log_mesh(
+        name,
+        wp.from_torch(points.contiguous(), dtype=wp.vec3),
+        wp.from_torch(triangles.flatten()),
+        color=color,
+        roughness=0.6,
+    )
+
+
+def exact_track(profile: Profile, x: float, y: float, yaw: float) -> list[tuple[float, float]]:
+    """Where a robot at `(x, y)` facing `yaw` goes tracking `profile` exactly, every `TRAIL_EVERY` of the way."""
+    dt, points, travelled = 0.01, [(x, y)], 0.0
+    for segment in profile.segments:
+        vx, vy, wz = segment.command
+        for _ in range(round(segment.duration / dt)):
+            x += (vx * math.cos(yaw) - vy * math.sin(yaw)) * dt
+            y += (vx * math.sin(yaw) + vy * math.cos(yaw)) * dt
+            yaw += wz * dt
+            travelled += math.hypot(vx, vy) * dt
+            if travelled >= TRAIL_EVERY:
+                points.append((x, y))
+                travelled = 0.0
+    return points
+
+
+def arena_goals(
+    env: ManagerBasedRLEnv, follow: int
+) -> Callable[["NewtonRTXVisualizer"], None] | None:
+    """A function staging robot `follow`'s goals in the arena for the next frame, or None outside the arena.
+
+    Built at the episode's start: a profile's exact track starts from where the robot stands then.
+    """
+    command = env.command_manager.get_term("base_velocity")
+    origin = env.scene.env_origins[follow]
+
+    def world(xy: torch.Tensor, z: float) -> torch.Tensor:
+        return torch.cat([xy, torch.full_like(xy[:, :1], z)], dim=1) + origin
+
+    if isinstance(command, ArenaPathCommand):
+        paths, path = command.paths, command.path[follow : follow + 1]
+        points = paths.points[path[0], : int(paths.last[path[0]]) + 1]
+        trail = world(points[:: round(TRAIL_EVERY / SPACING)], 0.02)
+        goals = world(paths.points[path[0], paths.stop[path[0]].unique()], 0.05)
+
+        def log_path(visualizer: "NewtonRTXVisualizer") -> None:
+            _log_cubes(visualizer, "goal_trail", trail, 0.03, TRAIL)
+            _log_cubes(visualizer, "goal_corners", goals, 0.1, GOAL)
+            ahead = aim(paths, path, command.index[follow : follow + 1], command.cfg.lookahead)
+            _log_cubes(visualizer, "goal_aim", world(paths.points[path, ahead], 0.25), 0.12, AIM)
+
+        return log_path
+    if isinstance(command, ArenaVelocityCommand):
+
+        def log_target(visualizer: "NewtonRTXVisualizer") -> None:
+            target = world(command.target[follow : follow + 1], 0.1)
+            _log_cubes(visualizer, "goal_target", target, 0.15, GOAL)
+
+        return log_target
+    if isinstance(command, ArenaProfileCommand):
+        profile = PROFILES[command.cfg.profiles[int(command.profile[follow])]]
+        robot = env.scene["robot"].data
+        x, y = (robot.root_pos_w.torch[follow, :2] - origin[:2]).tolist()
+        heading = float(robot.heading_w.torch[follow])
+        track = torch.tensor(exact_track(profile, x, y, heading), device=origin.device)
+        trail = world(track, 0.02)
+
+        def log_track(visualizer: "NewtonRTXVisualizer") -> None:
+            _log_cubes(visualizer, "goal_trail", trail, 0.03, TRAIL)
+
+        return log_track
+    return None
 
 
 # viridis at 0, 1/4, 1/2, 3/4, 1
@@ -229,6 +320,7 @@ def main(
     overrides: tuple[str, ...] = (),
     perception: bool = True,
     perception_noise: bool = True,
+    overview: bool = False,
 ) -> None:
     """Render robot `follow`'s first episode, at most `max_time` seconds.
 
@@ -239,13 +331,14 @@ def main(
         output: The mp4 file.
         num_envs: Parallel environments; the Mixed tiles task wants a multiple of 800.
         follow: The robot the camera follows.
-        eye: Camera offset [m] from that robot's base.
+        eye: Camera offset [m] from that robot's base, or with `overview` from its env's origin.
         max_time: [s] The longest clip.
         physics: Backend preset name; the task's own by default.
         device: Simulation and policy device.
         overrides: Extra `key=value` config overrides; repeat the flag.
         perception: Draw the height map (`perception` group) the policy reads, if it reads one.
         perception_noise: Keep the group's observation noise; off, the policy also reads the heights without it.
+        overview: A still camera looking at the env's origin (the arena's centre) instead of following the robot.
     """
     # OVRTX can't resolve the stones' shared material; the strip and course read GROUNDS in gym.make
     GROUNDS["gravel"] = replace(cast(GravelCfg, GROUNDS["gravel"]), material_path="material")
@@ -278,14 +371,21 @@ def main(
         output.parent.mkdir(parents=True, exist_ok=True)
         writer = imageio.get_writer(output, fps=1.0 / (base.step_dt * EVERY), quality=8)
         obs = env.get_observations()
+        goals = arena_goals(base, follow)
+        if overview:
+            origin = base.scene.env_origins[follow]
+            base.sim.set_camera_view(tuple((origin + offset).tolist()), tuple(origin.tolist()))
         with torch.inference_mode():
             for step in range(int(max_time / base.step_dt)):
                 if step % EVERY == 0:
-                    pos = robot.data.root_pos_w.torch[follow]
-                    base.sim.set_camera_view(
-                        tuple((pos + offset).tolist()), tuple((pos + look).tolist())
-                    )
+                    if not overview:
+                        pos = robot.data.root_pos_w.torch[follow]
+                        base.sim.set_camera_view(
+                            tuple((pos + offset).tolist()), tuple((pos + look).tolist())
+                        )
                     _log_soils(visualizer, fields, base)
+                    if goals is not None:
+                        goals(visualizer)
                     seen = None
                     if perceived is not None:
                         values = obs["perception"][follow]
