@@ -43,6 +43,8 @@ def test_corners_and_arcs_are_turns_and_the_rest_straights() -> None:
     assert not _turn_at("square_left", 0.5) and not _turn_at("square_left", 2.1)
     assert not _turn_at("circle_left", 0.8)
     assert _turn_at("circle_left", 5.0) and _turn_at("circle_left", 10.0)
+    ends = SET.turn.gather(1, torch.stack([torch.zeros_like(SET.last), SET.last], dim=1))
+    assert not ends.any()
 
 
 def test_the_closest_point_does_not_jump_to_where_a_loop_ends() -> None:

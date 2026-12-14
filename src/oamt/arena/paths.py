@@ -24,13 +24,14 @@ from typing import cast
 import torch
 from isaaclab.utils.math import wrap_to_pi
 
+from oamt.strip.metrics import MIN_COT_DISTANCE
+
 SPACING = 0.02  # [m] between a path's points
 SEARCH = 1.0  # [m] ahead of the last closest point, where the next one is looked for
 TURN_WINDOW = 0.5  # [m] each side of a point
 TURN_HEADING = 0.1  # [rad] of direction change over the window that makes it a turn
 CORNER = 0.5  # [rad] a waypoint where the path turns more is a corner
 PASS = 0.1  # [m] before a corner, where the aim moves on past it
-MIN_COT_DISTANCE = 0.5  # [m] of progress for a cost of transport
 GRAVITY = 9.81
 
 
@@ -134,6 +135,11 @@ def _turns(points: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
     behind = (index - w).clamp(min=0)
     after = _direction(points, index, ahead)
     before = _direction(points, behind, index)
+    # at the ends, where one side has no points, the other side's direction
+    after, before = (
+        torch.where(ahead > index, after, before),
+        torch.where(behind < index, before, after),
+    )
     return wrap_to_pi(after - before).abs() > TURN_HEADING
 
 
