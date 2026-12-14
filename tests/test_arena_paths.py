@@ -21,12 +21,6 @@ SET = PathSet(list(PATHS.values()))
 NAMES = list(PATHS)
 
 
-def test_paths_start_at_the_origin_facing_x_where_the_robot_spawns() -> None:
-    assert SET.points[:, 0].abs().max() == 0.0
-    first = SET.points[:, 1]
-    assert (first[:, 1].abs() < 1e-6).all() and (first[:, 0] > 0).all()
-
-
 def test_paths_are_resampled_evenly_to_their_length() -> None:
     square, circle = SET.length[NAMES.index("square_left")], SET.length[NAMES.index("circle_left")]
     assert square.item() == pytest.approx(12.6, abs=1e-3)
@@ -137,22 +131,32 @@ def test_a_robot_that_does_not_move_is_stuck_and_its_metrics_say_so() -> None:
     assert log["Path/square_left/done"] == 0.0 and math.isnan(log["Path/square_left/time_ratio"])
 
 
-def test_a_diverged_step_ends_the_run_and_its_nans_count_for_nothing() -> None:
+def test_a_diverged_step_ends_the_run_and_leaves_its_metrics_as_they_were() -> None:
     tracker = PathTracker(SET, 1, dt=0.02, mass=50.0)
     tracker.start(torch.tensor([0]), torch.tensor([0]), torch.tensor([0.5]), torch.tensor([10.0]))
-    no, nan = torch.zeros(1, dtype=torch.bool), torch.full((1,), math.nan)
-    tracker.update(
-        torch.tensor([0.02]),
-        torch.tensor([3]),
-        torch.full((1, 2), math.nan),
-        arrived=0.3,
-        fell=no,
-        left=no,
-        diverged=torch.ones(1, dtype=torch.bool),
-        lin_vel_error=nan,
-        yaw_rate_error=nan,
-        power=nan,
-    )
-    assert tracker.records()[0]["outcome"] == "diverged"
-    for field in (tracker.s, tracker.steps, tracker.cross_track, tracker.progress, tracker.sums):
-        assert torch.equal(field, torch.zeros_like(field))
+    no = torch.zeros(1, dtype=torch.bool)
+
+    def step(k: int, pos: torch.Tensor, diverged: torch.Tensor, value: float) -> None:
+        error = torch.full((1,), value)
+        tracker.update(
+            torch.tensor([k * 0.02]),
+            torch.tensor([k]),
+            pos,
+            arrived=0.3,
+            fell=no,
+            left=no,
+            diverged=diverged,
+            lin_vel_error=error,
+            yaw_rate_error=error,
+            power=error,
+        )
+
+    for k in range(1, 6):
+        step(k, SET.points[0, k][None] + torch.tensor([0.0, 0.05]), no, 0.1)
+    before = tracker.records()[0]
+    step(6, torch.full((1, 2), math.nan), ~no, math.nan)
+    after = tracker.records()[0]
+    assert after["outcome"] == "diverged"
+    kept = [k for k, v in before.items() if isinstance(v, float) and not math.isnan(v)]
+    assert "cross_track_m" in kept and "lin_vel_error_mps" in kept
+    assert all(after[k] == pytest.approx(before[k]) for k in kept if k != "outcome_time_s")

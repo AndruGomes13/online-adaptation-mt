@@ -84,7 +84,6 @@ class ArenaPathCommandCfg(UniformVelocityCommandCfg):
     integral_band: float = 0.2  # [rad] the integral runs while the heading error is below this
     # a run is stuck after this times its nominal time (length / speed), as on the strip
     timeout_factor: float = 3.0
-    arrived: float = 0.3  # [m] from the path's end
 
 
 def path_outcome(env: PathEnv, outcome: str) -> torch.Tensor:
@@ -113,7 +112,6 @@ class ArenaPaths(Arena):
     def __post_init__(self) -> None:
         super().__post_init__()
         self.arena.yaw = (0.0, 0.0)  # facing the paths' start
-        self.scene.num_envs = 40  # 4 runs of each of the 10 (path, speed) pairs
         command = self.commands.base_velocity
         self.commands.base_velocity = ArenaPathCommandCfg(
             asset_name=command.asset_name,
@@ -121,11 +119,6 @@ class ArenaPaths(Arena):
             rel_standing_envs=0.0,
             ranges=replace(command.ranges, heading=None),
         )
-
-    def pairs(self) -> int:
-        """How many (path, speed) pairs the envs cycle over."""
-        command = cast(ArenaPathCommandCfg, self.commands.base_velocity)
-        return len(command.paths) * len(command.speeds)
 
 
 @configclass
@@ -136,7 +129,10 @@ class ArenaPathsEnvCfg(ArenaPaths, BenchFlatEnvCfg):
 def paths_env_cfg(ground: str) -> ArenaPaths:
     cfg = ArenaPathsEnvCfg()
     cfg.arena.ground = ground
+    command = cast(ArenaPathCommandCfg, cfg.commands.base_velocity)
+    runs = 4
     if ground == "gravel":
         use_physx(cfg)
-        cfg.scene.num_envs = cfg.pairs()  # ~3.5k stones each
+        runs = 1  # ~3.5k stones each
+    cfg.scene.num_envs = runs * len(command.paths) * len(command.speeds)
     return cfg
