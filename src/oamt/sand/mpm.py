@@ -34,9 +34,7 @@ from isaaclab_physx.sim.schemas import PhysxCollisionCfg
 
 PARTICLES_PER_AXIS = 2  # per voxel and axis (8 per voxel)
 MAX_SAND_SPEED = 50.0  # [m/s] a faster particle means the MPM simulation of its env has blown up
-# [m] in the env frame: a particle this low has leaked through the colliders (in 4 of 80 deep-sand strip episodes)
-# and falls freely, touching nothing; it passes MAX_SAND_SPEED about 6 s later
-FALLEN_Z = -2.0
+FALLEN_Z = -2.0  # [m] env frame: sand this low leaked through the colliders and falls freely
 MJWARP_MAX_CONTACTS = 300  # contacts per world reserved in the rigid solver
 JITTER_FRACTION = 0.6  # width of the uniform particle jitter, as a fraction of the particle spacing
 YIELD_PRESSURE = 1.0e15  # [Pa] no compressive cap: purely frictional sand
