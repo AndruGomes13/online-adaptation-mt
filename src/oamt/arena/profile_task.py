@@ -108,11 +108,7 @@ def profiles_env_cfg(ground: str, robot: str = "AnymalD") -> ArenaProfiles:
     cfg.arena.ground = ground
     command = cast(ArenaProfileCommandCfg, cfg.commands.base_velocity)
     if robot == "G1":
-        command.profiles = [
-            name
-            for name, profile in PROFILES.items()
-            if all(s.command[0] >= 0.0 and s.command[1] == 0.0 for s in profile.segments)
-        ]
+        command.profiles = [name for name in PROFILES if name not in ("backward", "sideways")]
     runs = 6
     if ground == "gravel":
         use_physx(cfg)
