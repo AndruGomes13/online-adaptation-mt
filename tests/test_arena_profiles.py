@@ -47,9 +47,7 @@ def _run(
     return tracker.records()[0]
 
 
-def test_a_robot_that_turns_short_shows_a_signed_yaw_error_and_a_quick_one_responds_sooner() -> (
-    None
-):
+def test_turning_short_shows_in_the_yaw_error_and_a_slow_robot_responds_later() -> None:
     exact = segment_means([_run("turn", gain=1.0, lag=0.1)])
     short = segment_means([_run("turn", gain=0.8, lag=0.1)])
     slow = segment_means([_run("turn", gain=1.0, lag=0.4)])
@@ -90,14 +88,21 @@ def test_the_episode_log_has_outcomes_and_every_segments_metrics() -> None:
     assert log["Tracking/speed_error_mps"] > 0.0
 
 
-def test_a_diverged_step_ends_the_run_and_its_nans_count_for_nothing() -> None:
-    tracker = ProfileTracker(SET, 1, dt=0.02)
-    tracker.start(torch.tensor([0]), torch.tensor([NAMES.index("turn")]))
+def test_a_diverged_step_ends_the_run_and_leaves_its_metrics_as_they_were() -> None:
+    p, dt = torch.tensor([NAMES.index("turn")]), 0.02
+    tracker = ProfileTracker(SET, 1, dt)
+    tracker.start(torch.tensor([0]), p)
     no = torch.zeros(1, dtype=torch.bool)
-    tracker.update(
-        torch.tensor([2.0]), torch.full((1, 3), math.nan), fell=no, left=no, diverged=~no
-    )
-    assert tracker.records()[0]["outcome"] == "diverged"
-    for field in (tracker.smoothed, tracker.steps, tracker.sums):
-        assert torch.equal(field, torch.zeros_like(field))
-    assert tracker.response.isnan().all()
+    t = torch.zeros(1)
+    while t[0] < 3.0:  # into turn_+0.5's steady part, turning at 0.4 rad/s
+        t += dt
+        tracker.update(t, torch.tensor([[0.0, 0.0, 0.4]]), fell=no, left=no, diverged=no)
+    before = cast(list[dict[str, float]], tracker.records()[0]["segments"])
+    tracker.update(t + dt, torch.full((1, 3), math.nan), fell=no, left=no, diverged=~no)
+    record = tracker.records()[0]
+    after = cast(list[dict[str, float]], record["segments"])
+    assert record["outcome"] == "diverged"
+    assert after[1]["yaw_rate_error_radps"] == pytest.approx(-0.1, abs=1e-5)
+    for b, a in zip(before, after, strict=True):
+        for metric in ("speed_error_mps", "yaw_rate_error_radps"):
+            assert (math.isnan(b[metric]) and math.isnan(a[metric])) or a[metric] == b[metric]

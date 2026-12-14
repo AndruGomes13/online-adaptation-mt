@@ -85,7 +85,6 @@ class ArenaPathCommandCfg(UniformVelocityCommandCfg):
     integral_band: float = 0.2  # [rad] the integral runs while the heading error is below this
     # a run is stuck after this times its nominal time (length / speed), as on the strip
     timeout_factor: float = 3.0
-    arrived: float = 0.3  # [m] from the path's end
 
 
 def path_outcome(env: PathEnv, outcome: str) -> torch.Tensor:

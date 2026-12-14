@@ -39,7 +39,7 @@ STRIP_ARGS = ["--num-envs", "96", "--episodes-per-env", "1"]
 STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"]
 # 64 crossings or course runs: a share's 95% interval is at most about +-0.12
 ARGS_64 = ["--num-envs", "64", "--episodes-per-env", "1"]
-# the arena tasks' own envs: 4 runs of each (path, speed) pair and 6 of each profile (gravel 1 and 2)
+# the arena tasks' own envs: 4 runs of each (path, speed) pair and 6 of each profile; on gravel 1 and 2
 ARENA_ARGS = ["--episodes-per-env", "1"]
 
 

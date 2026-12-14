@@ -10,7 +10,8 @@ commanded one and the mean yaw rate minus the commanded one (signed, so a turnin
 response time: from the segment's start until the velocity, smoothed over `SMOOTHING`, has gone `RESPONDED` of the way
 from the previous command to this one, along the step (what the step does not change does not count). It is capped
 at `RESPONSE_CAP`, which a run that never responds counts, so that every segment weighs the same. The smoothing
-adds its own lag: a robot that matched each command at once would still take about 0.3 s.
+adds its own lag: a robot that matched each command at once would still take about 0.3 s. The step mixes m/s and
+rad/s: a robot that turns onto a circle at once but speeds up slowly has partly responded.
 """
 
 from __future__ import annotations
@@ -98,19 +99,6 @@ PROFILES: dict[str, Profile] = {
         ),
     )
 }
-
-
-def extent(profile: Profile, dt: float = 0.01) -> float:
-    """The farthest a robot tracking `profile` exactly gets from its start [m], to about a millimetre."""
-    x = y = yaw = far = 0.0
-    for segment in profile.segments:
-        vx, vy, wz = segment.command
-        for _ in range(round(segment.duration / dt)):
-            x += (vx * math.cos(yaw) - vy * math.sin(yaw)) * dt
-            y += (vx * math.sin(yaw) + vy * math.cos(yaw)) * dt
-            yaw += wz * dt
-            far = max(far, math.hypot(x, y))
-    return far
 
 
 class ProfileSet:
@@ -235,13 +223,12 @@ class ProfileTracker:
         Each segment has its name, command and metrics, NaN where it has no steady part, no step to respond to, or
         the run ended before it responded or reached `RESPONSE_CAP`.
         """
-        profiles = self.profiles
+        profiles, p = self.profiles, self.profile
         steps = self.steps[..., None]
         mean = torch.where(steps > 0, self.sums / steps.clamp(min=1), math.nan)
-        command = profiles.command[self.profile]
+        command = profiles.command[p]
         speed_error = (mean[..., :2] - command[..., :2]).norm(dim=-1)
         yaw_error = mean[..., 2] - command[..., 2]
-        p = self.profile
         capped = self.outcome_time[:, None] >= profiles.start[p] + RESPONSE_CAP
         never = capped & (profiles.step[p] >= MIN_STEP) & self.response.isnan()
         response = torch.where(never, RESPONSE_CAP, self.response.clamp(max=RESPONSE_CAP))
@@ -306,6 +293,8 @@ def episode_log(records: list[dict[str, object]]) -> dict[str, float]:
     for name, metrics in means.items():
         log |= {f"Tracking/{name}/{m}": v for m, v in metrics.items()}
     for metric in SEGMENT_METRICS:
-        size = abs if metric == "yaw_rate_error_radps" else (lambda v: v)
-        log[f"Tracking/{metric}"] = _nanmean([size(m[metric]) for m in means.values()])
+        values = [m[metric] for m in means.values()]
+        if metric == "yaw_rate_error_radps":
+            values = [abs(v) for v in values]
+        log[f"Tracking/{metric}"] = _nanmean(values)
     return log

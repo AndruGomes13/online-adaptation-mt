@@ -10,7 +10,7 @@ import torch
 from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
 from oamt.arena.path_task import ArenaPathCommandCfg, paths_env_cfg
 from oamt.arena.profile_task import ArenaProfileCommandCfg, profiles_env_cfg
-from oamt.arena.profiles import PROFILES
+from oamt.arena.profiles import PROFILES, Profile
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
 
@@ -69,3 +69,23 @@ def test_the_g1_walks_the_paths_and_profiles_that_go_forward_only() -> None:
     assert set(paths) == {"square_left", "square_right", "circle_left", "circle_right"}
     profiles = cast(ArenaProfileCommandCfg, profiles_env_cfg("ice", "G1").commands.base_velocity)
     assert set(profiles.profiles) == set(PROFILES) - {"backward", "sideways"}
+
+
+def _extent(profile: Profile, dt: float = 0.01) -> float:
+    """The farthest a robot tracking `profile` exactly gets from its start [m], to about a millimetre."""
+    x = y = yaw = far = 0.0
+    for segment in profile.segments:
+        vx, vy, wz = segment.command
+        for _ in range(round(segment.duration / dt)):
+            x += (vx * math.cos(yaw) - vy * math.sin(yaw)) * dt
+            y += (vx * math.sin(yaw) + vy * math.cos(yaw)) * dt
+            yaw += wz * dt
+            far = max(far, math.hypot(x, y))
+    return far
+
+
+def test_every_profile_tracked_exactly_stays_inside_the_arena() -> None:
+    arena = ArenaCfg()
+    reach = arena.size / 2 - arena.margin
+    # the circles reach it exactly, give or take the integration's error
+    assert all(_extent(p) <= reach + 0.01 for p in PROFILES.values())
