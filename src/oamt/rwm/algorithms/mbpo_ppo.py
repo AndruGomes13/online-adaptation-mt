@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import copy
+
 import torch
 import torch.nn as nn
 import warnings
@@ -50,6 +52,7 @@ class MBPOPPO(PPO):
         max_imagined_episode_length: int = 256,
         uncertainty_penalty_weight: float = 0.0,
         use_real_rollouts: bool = True,
+        anchor_weight: float = 0.0,
         # World model optimizer parameters
         world_model_learning_rate: float = 1e-3,
         world_model_weight_decay: float = 0.0,
@@ -71,6 +74,8 @@ class MBPOPPO(PPO):
             max_imagined_episode_length: Number of steps after which an imagined episode restarts from replay.
             uncertainty_penalty_weight: Weight of the epistemic uncertainty added to the reward of each imagined step.
             use_real_rollouts: Whether the policy is also updated on the simulator rollouts.
+            anchor_weight: Weight of the squared distance between the policy's mean action and the one of the policy
+                as the first update finds it, i.e. the loaded checkpoint.
             world_model_learning_rate: Learning rate of the world model.
             world_model_weight_decay: Weight decay of the world model.
             load_policy: Whether a checkpoint provides the policy and its training state by default. False trains the
@@ -85,6 +90,8 @@ class MBPOPPO(PPO):
             raise ValueError("MBPOPPO does not support RND.")
         if kwargs.get("multi_gpu_cfg") is not None:
             raise ValueError("MBPOPPO does not support distributed training.")
+        if anchor_weight and kwargs.get("symmetry_cfg") is not None:
+            raise ValueError("MBPOPPO's anchor takes the place of the symmetry extension.")
         if imagination_storage is None and not use_real_rollouts:
             raise ValueError("MBPOPPO requires real or imagined rollouts to update the policy.")
         super().__init__(actor, critic, storage, **kwargs)
@@ -96,6 +103,7 @@ class MBPOPPO(PPO):
         self.max_imagined_episode_length = max_imagined_episode_length
         self.uncertainty_penalty_weight = uncertainty_penalty_weight
         self.use_real_rollouts = use_real_rollouts
+        self.anchor_weight = anchor_weight
         self.load_policy = load_policy
         self.load_world_model = load_world_model
         self._world_model_optimizer_cfg = {
@@ -178,6 +186,9 @@ class MBPOPPO(PPO):
             stats_dict.update(self._imagine())
             storages.append(self.imagination_storage)
         if storages:
+            if self.anchor_weight and self.symmetry is None:
+                # PPO adds the anchor's loss as a mirror loss
+                self.symmetry = _Anchor(self.actor, self.anchor_weight)
             real_storage = self.storage
             self.storage = storages[0] if len(storages) == 1 else _JointRolloutStorage(storages)  # type: ignore
             try:
@@ -462,6 +473,27 @@ class MBPOPPO(PPO):
             stats_dict["MBPO/imagined_episode_length"] = torch.cat(episode_lengths).mean().item()
             stats_dict["MBPO/imagined_episode_return"] = torch.cat(episode_returns).mean().item()
         return stats_dict
+
+
+class _Anchor:
+    """A frozen copy of the actor whose mean actions the policy is pulled toward, in PPO's symmetry slot."""
+
+    use_data_augmentation = False
+    use_mirror_loss = True
+
+    def __init__(self, actor: MLPModel, weight: float) -> None:
+        self.actor = copy.deepcopy(actor).eval().requires_grad_(False)
+        self.mirror_loss_coeff = weight
+
+    def augment_batch(self, batch: RolloutStorage.Batch, original_batch_size: int) -> None:
+        pass
+
+    def compute_loss(
+        self, actor: MLPModel, batch: RolloutStorage.Batch, original_batch_size: int
+    ) -> torch.Tensor:
+        with torch.no_grad():
+            target = self.actor(batch.observations)
+        return nn.functional.mse_loss(actor(batch.observations), target)
 
 
 class _JointRolloutStorage:

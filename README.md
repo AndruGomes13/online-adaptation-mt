@@ -56,7 +56,7 @@ uv run oamt-rwm record Oamt-Arena-Snow-AnymalD-WorldModel <run>/model_1499.pt lo
 # How well a world model forecasts a dataset (relative error of 1-, 50- and 400-step autoregressive forecasts)
 uv run oamt-rwm forecast Oamt-Arena-Snow-AnymalD-WorldModel logs/rwm_data/arena_snow <rwmu phase1>/model_1499.pt
 # Adapt a Mixed RWM-U phase-1 checkpoint to one ground: world model fitted to the arena's steps, policy updated on them
-# and in imagination
+# and in imagination, paying 2000 for a fall and held near the policy it starts from (agent.algorithm.anchor_weight)
 uv run oamt-train --task Oamt-Arena-Snow-AnymalD-Adapt --num_envs 16 --checkpoint <rwmu phase1>/model_1499.pt
 # RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-AnymalD --num_envs 4096 physics=ovphysx
