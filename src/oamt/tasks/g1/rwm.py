@@ -156,7 +156,7 @@ SOFT_JOINT_POS_LIMITS = {
 }
 
 
-def _joint_values(default: float, values: dict[str, float]) -> list[float]:
+def joint_values(default: float, values: dict[str, float]) -> list[float]:
     """One value per joint: that of the first name expression matching it, else the default."""
     result = [default] * len(JOINT_NAMES)
     for index, _, value in zip(*resolve_matching_names_values(values, JOINT_NAMES), strict=True):
@@ -170,11 +170,11 @@ STATE_MEAN = (
     [0.5, 0.0, 0.0]
     + [0.0, 0.0, 0.0]
     + [0.0, 0.0, -1.0]
-    + _joint_values(
+    + joint_values(
         0.0, {".*_hip_pitch_joint": -0.25, ".*_knee_joint": 0.5, ".*_ankle_pitch_joint": -0.15}
     )
     + [0.0] * 37
-    + _joint_values(
+    + joint_values(
         0.0,
         {
             "left_hip_roll_joint": 8.0,
@@ -194,8 +194,8 @@ STATE_STD = (
     [0.3, 0.3, 0.1]
     + [0.3, 0.15, 0.2]
     + [0.03, 0.06, 0.04]
-    + _joint_values(0.05, {".*_hip_(pitch|roll)_joint": 0.1, ".*_knee_joint": 0.15})
-    + _joint_values(
+    + joint_values(0.05, {".*_hip_(pitch|roll)_joint": 0.1, ".*_knee_joint": 0.15})
+    + joint_values(
         1.0,
         {
             ".*_hip_pitch_joint": 1.5,
@@ -206,7 +206,7 @@ STATE_STD = (
             ".*_(shoulder_yaw|elbow_pitch|elbow_roll)_joint": 0.5,
         },
     )
-    + _joint_values(
+    + joint_values(
         1.0,
         {
             ".*_hip_pitch_joint": 15.0,
