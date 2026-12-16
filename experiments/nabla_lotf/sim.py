@@ -87,6 +87,7 @@ class Sim:
         self.base_com = t(self.m.body("base").ipos)
         self.gait_offset = t(GAIT_OFFSET)
         self.nominal = t(NOMINAL)
+        self.residual = None  # what the physics misses (`residual`)
 
     def feet(self, qpos):
         """Foot centres, world frame. (The engine's own kinematics output has non-finite gradients on this robot.)"""
@@ -101,7 +102,7 @@ class Sim:
             quat = product(product(quat, self.link_quat[j].expand(n, 4, 4)), turn)
         return pos + rotate(quat, self.foot_offset.expand(n, 4, 3))
 
-    def com(self, ground, foot_pos, foot_vel):
+    def com(self, ground, foot_pos, foot_vel, foot_force=0.0):
         """The engine's per-world parameter row: COM offset, foot_solref, and the external forces."""
         n = len(ground)
         x = torch.zeros(n, 5, 9, device=self.device)
@@ -109,13 +110,14 @@ class Sim:
         x[:, 1:, 6:] = self.foot_offset
         depth = (FOOT_RADIUS - foot_pos[..., 2]).clamp(min=0)
         f = -ground[:, None, 4:5] * depth[..., None] * foot_vel
-        x[:, 1:, :3] = f
+        x[:, 1:, :3] = f + foot_force
         x[:, 0, 2] = -ground[:, 3]
         return torch.cat([torch.zeros(n, 3, device=self.device), ground[:, 1:3], x.flatten(1)], 1)
 
     def physics(self, s, target, ground):
         """One control step towards the joint targets."""
-        com = self.com(ground, s["foot_pos"].detach(), s["foot_vel"].detach())
+        force = self.residual.foot_force(s, target) if self.residual else 0.0
+        com = self.com(ground, s["foot_pos"].detach(), s["foot_vel"].detach(), force)
         q, v, w = torch_ffi.step(
             s["qpos"],
             s["qvel"],
@@ -126,6 +128,8 @@ class Sim:
             iterations=10,
             substeps=SUBSTEPS,
         )
+        if self.residual:
+            q, v = self.residual.correct(s, target, dict(qpos=q, qvel=v))
         pos = self.feet(q)
         vel = (pos.detach() - s["foot_pos"].detach()) / DT
         return dict(qpos=q, qvel=v, warm=w, foot_pos=pos, foot_vel=vel)

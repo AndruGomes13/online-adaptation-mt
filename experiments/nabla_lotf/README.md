@@ -34,6 +34,30 @@ With 10 s of first-order training, 1 s of robot data gives 0% falls (0.86) and 2
 - The flat policy falls 7 times in its 5 s of data on ice, once in 1 s.
 - The robot's state is read without noise or delay.
 
+## A learned residual instead of a fitted ground
+
+`residual.py`, the ground's parameters never fitted unless stated. `velocity` is the paper's residual: a correction of
+every velocity after the step. `contact` takes the place of the friction: a force on each foot from that leg's state,
+over a floor with almost none (0.02), fitted through the engine's gradients (8 s per round). PPO, 4096 worlds, one
+seed; falls (score) after round 1 (5 s of data, 10 s of policy training) and round 3 (15 s, 30 s).
+
+| simulator | ice, 1 | ice, 3 | foam, 1 | foam, 3 | mud, 1 | mud, 3 |
+|---|---|---|---|---|---|---|
+| nominal | 100% (0.07) | 92% (0.17) | 25% (0.78) | 50% (0.70) | 41% (0.64) | 38% (0.69) |
+| fitted ground | 0% (0.94) | 0% (0.96) | 12% (0.88) | 38% (0.68) | 12% (0.88) | 5% (0.93) |
+| `velocity` | 64% (0.35) | 50% (0.46) | 0% (0.89) | 0% (0.82) | 2% (0.83) | 0% (0.91) |
+| `velocity`, shuffled targets (control) | 95% (0.14) | 67% (0.34) | 12% (0.84) | 0% (0.85) | 12% (0.86) | 0% (0.92) |
+| `velocity`, 30 s of data per round | 67% (0.33) | 22% (0.68) | 12% (0.88) | 0% (0.94) | 12% (0.86) | 0% (0.92) |
+| fitted ground + `velocity` | 3% (0.83) | 0% (0.96) | 12% (0.86) | 62% (0.45) | 0% (0.94) | 12% (0.86) |
+| **`contact`** | 31% (0.61) | 0% (0.86) | 0% (0.96) | 0% (0.97) | 0% (0.95) | 2% (0.96) |
+| `contact` without its network (control) | 42% (0.52) | 0% (0.81) | 80% (0.50) | 75% (0.27) | 55% (0.46) | 75% (0.28) |
+| `contact`, data from flat ground (control) | 98% (0.08) | 100% (0.10) | 50% (0.56) | 38% (0.68) | 50% (0.58) | 38% (0.68) |
+
+- `contact` keeps the flat ground at 0% falls too (0.99). On ice its frictionless floor does most of the work.
+- The shuffled control does as well as `velocity` on foam and mud: most of that gain is robustness to disturbances.
+- `forecast.py`: on ice, 5 s of data leave `velocity` worse than no residual under a policy that can walk there (base
+  velocity error after 0.2 s: 0.55 m/s, nominal 0.43, fitted ground 0.13).
+
 ## Running
 
 ```bash
@@ -42,7 +66,8 @@ python speed.py
 python pretrain.py flat.pt --seconds 180
 python pretrain.py wide.pt --seconds 300 --randomize
 python evaluate.py flat.pt wide.pt
-python adapt.py flat.pt out.json --grounds ice foam mud            # --how ppo, --ground-model nominal
+python adapt.py flat.pt out.json --grounds ice foam mud            # --how ppo, --ground-model nominal, contact, ...
+python forecast.py flat.pt runs                                   # runs/ppo-<ground>.pt: policies adapted to each
 ```
 
 `step(kinematics=True)` gives gradients that change from call to call on ANYmal C, Go2 and Spot (non-finite with the
