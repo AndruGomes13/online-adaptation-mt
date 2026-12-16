@@ -183,6 +183,9 @@ class RslRlMbpoPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
     """Whether a checkpoint given to the run also provides the world model. A world model with its own
     ``load_path`` is never taken from that checkpoint, and False fits the world model from scratch."""
 
+    load_noise_scale: float = 1.0
+    """Factor on the exploration noise of a policy loaded from a checkpoint."""
+
 
 @configclass
 class RslRlMbpoPpoRunnerCfg(RslRlOnPolicyRunnerCfg):

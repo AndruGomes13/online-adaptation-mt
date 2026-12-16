@@ -36,6 +36,7 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
   is what Isaac Lab 3.1 passes.
 - **`anchor_weight`** holds the policy's mean actions near those of the policy it starts from, as a loss in PPO's
   symmetry slot (logged as the symmetry loss).
+- **`load_noise_scale`** scales the exploration noise of a loaded policy.
 - **`Real/episodes` and `Real/terminations`** are logged each update.
 - `**kwargs: Any` became `**kwargs: object` (the project bans `typing.Any`).
 

@@ -16,6 +16,9 @@ from oamt.tasks.anymal_d.rwm import (
     BenchMixedRwmUImaginationRunnerCfg,
     BenchMixedRwmURunnerCfg,
 )
+from oamt.tasks.g1.bench import G1BenchMixedPPORunnerCfg
+from oamt.tasks.g1.rwm import STATE_MEAN, G1FlatWorldModelRunnerCfg
+from oamt.tasks.g1.varied_rwm import G1ArenaAdaptRunnerCfg, G1BenchFlatVariedRwmURunnerCfg
 
 
 def test_mixed_rwm_trains_like_the_ppo_benchmark() -> None:
@@ -59,3 +62,20 @@ def test_mixed_imagination_has_a_real_env_on_every_column() -> None:
     assert cfg.scene.num_envs == generator.num_cols
     assert cfg.curriculum.terrain_levels is not None
     assert cfg.compute_final_obs
+
+
+def test_the_g1s_varied_rwm_u_trains_like_its_ppo_benchmark() -> None:
+    ppo, phase_1, adapt = (
+        G1BenchMixedPPORunnerCfg(),
+        G1BenchFlatVariedRwmURunnerCfg(),
+        G1ArenaAdaptRunnerCfg(),
+    )
+    for cfg in (phase_1, adapt):
+        assert class_to_dict(cfg.actor) == class_to_dict(ppo.actor)
+        model = cfg.algorithm.world_model_cfg.model
+        assert model.ensemble_size == 5
+        assert len(model.state_mean) == len(model.state_std) == len(STATE_MEAN)
+    assert phase_1.algorithm.num_imagined_envs == phase_1.algorithm.anchor_weight == 0
+    assert adapt.algorithm.load_policy
+    # the flat runner shares the algorithm default
+    assert G1FlatWorldModelRunnerCfg().algorithm.world_model_cfg.model.state_mean == STATE_MEAN
