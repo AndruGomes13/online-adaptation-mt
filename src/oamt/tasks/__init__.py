@@ -57,6 +57,7 @@ for _robot, _module in (("AnymalD", _RWM), ("G1", _G1)):
 for _module, _prefix, _robot, _variant, _runner in [
     (_BENCH, "Bench", "AnymalD", "Flat", "FlatPPORunner"),
     (_BENCH, "Bench", "AnymalD", "Flat-Sym", "FlatSymPPORunner"),
+    (_BENCH, "Bench", "AnymalD", "Flat-Varied-Sym", "FlatVariedSymPPORunner"),
     (_BENCH, "Bench", "AnymalD", "Compliant", "CompliantPPORunner"),
     (_BENCH, "Bench", "AnymalD", "Compliant-Hard", "CompliantPPORunner"),
     (_BENCH, "Bench", "AnymalD", "Compliant-Soft", "CompliantPPORunner"),
@@ -68,6 +69,7 @@ for _module, _prefix, _robot, _variant, _runner in [
     (_RMA, "Bench", "AnymalD", "Compliant-Rma-Adapt", "CompliantRmaAdaptRunner"),
     (_RMA, "Bench", "AnymalD", "Mixed-Rma", "MixedRmaPPORunner"),
     (_RMA, "Bench", "AnymalD", "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
+    (_G1_BENCH, "G1Bench", "G1", "Flat-Varied-Sym", "FlatVariedSymPPORunner"),
     (_G1_BENCH, "G1Bench", "G1", "Mixed", "MixedPPORunner"),
     (_G1_BENCH, "G1Bench", "G1", "Mixed-Perceptive", "MixedPerceptivePPORunner"),
     (_G1_BENCH, "G1Bench", "G1", "Mixed-Sym", "MixedSymPPORunner"),
