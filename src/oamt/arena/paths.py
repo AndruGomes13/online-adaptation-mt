@@ -163,6 +163,18 @@ def closest(
     ]
 
 
+def off_path(
+    paths: PathSet, path: torch.Tensor, index: torch.Tensor, pos: torch.Tensor
+) -> torch.Tensor:
+    """How far each env's `pos (N, 2)` is from its path, from `SEARCH` behind `index` up to it.
+
+    `index` (`closest`) never goes back, but a robot may slide back along the path, which is not an error across it.
+    """
+    window = torch.arange(round(SEARCH / SPACING) + 1, device=pos.device)
+    points = paths.points[path[:, None], (index[:, None] - window).clamp(min=0)]
+    return (points - pos[:, None]).norm(dim=-1).amin(dim=1)
+
+
 def pursue(
     paths: PathSet,
     path: torch.Tensor,
@@ -289,8 +301,7 @@ class PathTracker:
         the heading, that is the robot's own turning.
         """
         paths, path = self.paths, self.path
-        point = paths.points[path, index]
-        cross_track = (pos - point).norm(dim=1)
+        cross_track = off_path(paths, path, index, pos)
         end = paths.points[path, paths.last[path]]
         s = paths.s[path, index]
         done = ((pos - end).norm(dim=1) < arrived) & (s > paths.length[path] - 2 * arrived)

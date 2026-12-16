@@ -60,8 +60,30 @@ def test_turning_short_shows_in_the_yaw_error_and_a_slow_robot_responds_later() 
     assert 0.1 < exact["turn_+0.5"]["response_s"] < slow["turn_+0.5"]["response_s"] < 2.0
     # a sideways sway the step does not change does not delay it
     assert swaying["turn_+0.5"]["response_s"] == exact["turn_+0.5"]["response_s"]
-    # a robot at 80% goes 60% of the step from 0.5 to 1 rad/s: never, the cap
+    # a robot at 80% goes from 0.4 to 0.8 rad/s on the step to 1, two thirds of the way: never, the cap
     assert short["turn_+1"]["response_s"] == pytest.approx(2.0)
+
+
+def _segments(record: dict[str, object]) -> list[dict[str, float]]:
+    return cast(list[dict[str, float]], record["segments"])
+
+
+def test_a_robot_that_never_moves_does_not_respond_to_a_stop() -> None:
+    _, go, stop = _segments(_run("start_stop", gain=0.0, lag=0.1))
+    assert go["response_s"] == pytest.approx(2.0)
+    assert math.isnan(stop["response_s"])
+    # one that walks at half the speed does stop
+    _, go, stop = _segments(_run("start_stop", gain=0.5, lag=0.1))
+    assert go["response_s"] == pytest.approx(2.0)
+    assert 0.1 < stop["response_s"] < 1.0
+
+
+def test_a_segment_the_run_fell_in_has_no_steady_errors() -> None:
+    # turning exactly; the fall is 0.5 s into the steady part of the second turn, which begins at 5 s
+    segments = _segments(_run("turn", gain=1.0, lag=0.1, fall=6.5))
+    assert segments[1]["yaw_rate_error_radps"] == pytest.approx(0.0, abs=1e-3)
+    assert math.isnan(segments[2]["yaw_rate_error_radps"])
+    assert math.isnan(segments[2]["speed_error_mps"])
 
 
 def test_a_run_that_falls_counts_the_cap_only_where_it_reached_it() -> None:
@@ -88,21 +110,19 @@ def test_the_episode_log_has_outcomes_and_every_segments_metrics() -> None:
     assert log["Tracking/speed_error_mps"] > 0.0
 
 
-def test_a_diverged_step_ends_the_run_and_leaves_its_metrics_as_they_were() -> None:
+def test_a_diverged_step_ends_the_run_and_leaves_its_completed_segments_as_they_were() -> None:
     p, dt = torch.tensor([NAMES.index("turn")]), 0.02
     tracker = ProfileTracker(SET, 1, dt)
     tracker.start(torch.tensor([0]), p)
     no = torch.zeros(1, dtype=torch.bool)
     t = torch.zeros(1)
-    while t[0] < 3.0:  # into turn_+0.5's steady part, turning at 0.4 rad/s
+    while t[0] < 7.0:  # through turn_+0.5 and into turn_+1's steady part, turning at 0.4 rad/s
         t += dt
         tracker.update(t, torch.tensor([[0.0, 0.0, 0.4]]), fell=no, left=no, diverged=no)
-    before = cast(list[dict[str, float]], tracker.records()[0]["segments"])
     tracker.update(t + dt, torch.full((1, 3), math.nan), fell=no, left=no, diverged=~no)
     record = tracker.records()[0]
-    after = cast(list[dict[str, float]], record["segments"])
+    _, turn, unfinished, *_ = _segments(record)
     assert record["outcome"] == "diverged"
-    assert after[1]["yaw_rate_error_radps"] == pytest.approx(-0.1, abs=1e-5)
-    for b, a in zip(before, after, strict=True):
-        for metric in ("speed_error_mps", "yaw_rate_error_radps"):
-            assert (math.isnan(b[metric]) and math.isnan(a[metric])) or a[metric] == b[metric]
+    assert turn["yaw_rate_error_radps"] == pytest.approx(-0.1, abs=1e-5)
+    assert turn["speed_error_mps"] == pytest.approx(0.0, abs=1e-6)
+    assert math.isnan(unfinished["yaw_rate_error_radps"])
