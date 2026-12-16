@@ -93,15 +93,36 @@ class StripVelocityCommand(UniformVelocityCommand):
             return
         # every strip env is a heading env and none stands (`_resample_command`)
         error = wrap_to_pi(self.heading_target - self.robot.data.heading_w.torch)
-        low, high = cfg.ranges.ang_vel_z
-        # held where the integral term alone would reach the yaw-rate limit (no windup)
-        limit = max(abs(low), abs(high)) / cfg.heading_integral_gain
-        self.heading_integral.add_(error * self._env.step_dt).clamp_(-limit, limit)
-        rate = (
-            cfg.heading_control_stiffness * error
-            + cfg.heading_integral_gain * self.heading_integral
+        self.vel_command_b[:, 2] = heading_pi(
+            error,
+            self.heading_integral,
+            self._env.step_dt,
+            cfg.heading_control_stiffness,
+            cfg.heading_integral_gain,
+            cfg.ranges.ang_vel_z,
         )
-        self.vel_command_b[:, 2] = rate.clamp(low, high)
+
+
+def heading_pi(
+    error: torch.Tensor,
+    integral: torch.Tensor,
+    dt: float,
+    kp: float,
+    ki: float,
+    yaw_rate: tuple[float, float],
+    integrate: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """The yaw rate that turns away the heading `error`: proportional and integral, clamped to `yaw_rate`.
+
+    Adds `error dt` to `integral` in place where `integrate` (default everywhere), held where the integral term alone
+    would reach the yaw-rate limit (no windup).
+    """
+    low, high = yaw_rate
+    if ki > 0.0:
+        step = error * dt if integrate is None else torch.where(integrate, error * dt, 0.0)
+        limit = max(abs(low), abs(high)) / ki
+        integral.add_(step).clamp_(-limit, limit)
+    return (kp * error + ki * integral).clamp(low, high)
 
 
 @configclass

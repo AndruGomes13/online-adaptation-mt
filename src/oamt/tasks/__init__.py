@@ -118,6 +118,11 @@ def _lazy_cfg(entry: str, *args: object) -> Callable[[], object]:
     return lambda: getattr(importlib.import_module(module), name)(*args)
 
 
+def arena_task(kind: str, ground: str, robot: str = "AnymalD") -> str:
+    """Task id of the arena `kind` (Paths) on `ground` for `robot`."""
+    return f"Oamt-Arena-{kind}-{ground.title().replace('_', '')}-{robot}"
+
+
 def material_task(ground: str, long: bool = False, robot: str = "AnymalD") -> str:
     """Task id of `ground`'s material-suite strip, or with `long` its long-pit strip, for `robot`."""
     return f"Oamt-Strip-{'Long-' if long else ''}{ground.title().replace('_', '')}-{robot}"
@@ -156,6 +161,21 @@ for _id, _entry, _cfg, _runner in [
         },
     )
 
+
+for _ground in PITS:
+    for _kind, _entry, _cfg in [
+        ("Paths", "oamt.arena.path_env:PathEnv", "oamt.arena.path_task:paths_env_cfg"),
+    ]:
+        gym.register(
+            id=arena_task(_kind, _ground),
+            entry_point=_entry,
+            disable_env_checker=True,
+            kwargs={
+                "default_agent": "rsl_rl",
+                "env_cfg_entry_point": _lazy_cfg(_cfg, _ground),
+                "rsl_rl_cfg_entry_point": _WALK_RUNNER["AnymalD"],
+            },
+        )
 
 for _robot, _runner in _WALK_RUNNER.items():
     for _ground in PITS:

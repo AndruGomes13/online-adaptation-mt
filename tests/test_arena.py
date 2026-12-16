@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
+from oamt.arena.paths import PATHS
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
 
@@ -58,3 +59,9 @@ def test_every_arena_fits_its_ground(ground: str, robot: str) -> None:
     # the preset's backend, as building the env resolves it
     cfg.sim.physics = cfg.sim.physics.default  # ty: ignore[missing-attribute]
     GROUNDS[ground].add(cfg, cfg.arena.patch)
+
+
+def test_every_path_stays_inside_the_arena() -> None:
+    arena = ArenaCfg()
+    reach = arena.size / 2 - arena.margin
+    assert all(math.hypot(x, y) <= reach for p in PATHS.values() for x, y in p.waypoints)
