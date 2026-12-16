@@ -40,6 +40,7 @@ class ArenaCfg:
     arrived: float = 0.3  # [m]
     speed: tuple[float, float] = (0.3, 1.0)  # [m/s]
     direction: tuple[float, float] = (-math.pi, math.pi)  # [rad] of walking in the base frame
+    yaw: tuple[float, float] = (-math.pi, math.pi)  # [rad] the robot spawns facing
     max_time: float = 20.0  # [s]
 
     @property
@@ -105,7 +106,7 @@ class ArenaVelocityCommand(UniformVelocityCommand):
         self.is_standing_env[env_ids] = standing
 
     def _update_command(self) -> None:
-        pos = _base_pos(self._env)[:, :2]
+        pos = base_pos(self._env)[:, :2]
         arrived = (pos - self.target).norm(dim=1) < self.arena.arrived
         self.time_left.masked_fill_(arrived, 0.0)  # resampled next step
         command = steer(
@@ -120,7 +121,7 @@ class ArenaVelocityCommand(UniformVelocityCommand):
         self.vel_command_b[:] = command * ~self.is_standing_env[:, None]
 
 
-def _base_pos(env: ManagerBasedEnv) -> torch.Tensor:
+def base_pos(env: ManagerBasedEnv) -> torch.Tensor:
     return env.scene["robot"].data.root_pos_w.torch - env.scene.env_origins
 
 
@@ -129,12 +130,12 @@ def fell(env: ManagerBasedRLEnv) -> torch.Tensor:
     arena = cast(Arena, env.cfg).arena
     floor = -arena.depth if GROUNDS[arena.ground].stands_on_floor else 0.0
     tilted = env.scene["robot"].data.projected_gravity_b.torch[:, 2] > FALL_GRAVITY_Z
-    return tilted | (_base_pos(env)[:, 2] - floor < ARENA_FALL_HEIGHT)
+    return tilted | (base_pos(env)[:, 2] - floor < ARENA_FALL_HEIGHT)
 
 
 def left(env: ManagerBasedRLEnv) -> torch.Tensor:
     arena = cast(Arena, env.cfg).arena
-    return (_base_pos(env)[:, :2].abs() > arena.size / 2).any(dim=1)
+    return (base_pos(env)[:, :2].abs() > arena.size / 2).any(dim=1)
 
 
 @configclass

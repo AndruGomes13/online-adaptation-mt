@@ -211,10 +211,11 @@ class RFTSandActionCfg(ActionTermCfg):
     plastic: bool = True  # no spring-back, see rft3d
 
 
-# The old repo's fit to Newton MPM sand (friction 0.6, density 1600 kg/m^3, voxel 2 cm) under a G1 foot box; this
-# repo's fit is within 1.5 % on xi. Reproduce: `oamt-calibrate record <json>` then `oamt-calibrate fit <json>`.
+# A fit to Newton MPM sand (friction 0.6, density 1600 kg/m^3, voxel 2 cm) under a G1 foot box: xi from
+# `oamt-calibrate record <json>` then `oamt-calibrate fit <json>`; mu_surf and v_eps stay the old repo's (the fit
+# gives mu_surf 0.81 and puts v_eps at its 0.001 bound).
 NEWTON_SAND_MU06 = RFTSandActionCfg(
-    bed=SandBedCfg(rho_c_range=(3310.0, 3310.0), mu_int_range=(0.6, 0.6), mu_surf_range=(0.8, 0.8)),
+    bed=SandBedCfg(rho_c_range=(4200.0, 4200.0), mu_int_range=(0.6, 0.6), mu_surf_range=(0.8, 0.8)),
     v_eps=0.01,
 )
 

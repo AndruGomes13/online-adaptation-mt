@@ -2,12 +2,17 @@
 
 import math
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import torch
 from isaaclab.managers import RewardTermCfg
 
 from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
+from oamt.arena.path_task import ArenaPathCommandCfg, paths_env_cfg
+from oamt.arena.paths import PATHS
+from oamt.arena.profile_task import ArenaProfileCommandCfg, profiles_env_cfg
+from oamt.arena.profiles import PROFILES, exact_track
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
 from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg
@@ -83,3 +88,19 @@ def test_the_world_model_arena_records_and_rewards_what_mixed_trains_with() -> N
     assert arena.compute_final_obs
     with pytest.raises(ValueError, match="needs Newton"):
         arena_env_cfg("gravel", world_model=True)
+
+
+def test_the_g1_walks_the_paths_and_profiles_that_go_forward_only() -> None:
+    paths = cast(ArenaPathCommandCfg, paths_env_cfg("ice", "G1").commands.base_velocity).paths
+    assert set(paths) == {"square_left", "square_right", "circle_left", "circle_right"}
+    profiles = cast(ArenaProfileCommandCfg, profiles_env_cfg("ice", "G1").commands.base_velocity)
+    assert set(profiles.profiles) == set(PROFILES) - {"backward", "sideways"}
+
+
+def test_every_path_and_profile_tracked_exactly_stays_inside_the_arena() -> None:
+    arena = ArenaCfg()
+    reach = arena.size / 2 - arena.margin
+    assert all(math.hypot(x, y) <= reach for p in PATHS.values() for x, y in p.waypoints)
+    track = [xy for p in PROFILES.values() for xy in exact_track(p, spacing=0.01)]
+    # the circles reach it exactly, give or take the integration's error
+    assert max(math.hypot(x, y) for x, y in track) <= reach + 0.01
