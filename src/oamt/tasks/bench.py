@@ -39,6 +39,10 @@ def blind_on_physx(cfg: LocomotionVelocityRoughEnvCfg) -> None:
     assert isinstance(physics, RoughPhysicsCfg)
     # the rough preset picks Newton; the project trains on PhysX (the preset field is typed loosely)
     physics.default = physics.ovphysx
+    # Newton: the elliptic cone holds mu in every direction as PhysX does (pyramidal: about mu / sqrt(2) diagonally);
+    # impratio stiffens the friction rows so a foot below the limit holds instead of creeping
+    physics.newton_mjwarp.solver_cfg.cone = "elliptic"
+    physics.newton_mjwarp.solver_cfg.impratio = 100.0
     cfg.scene.height_scanner = None
     cfg.observations.policy.height_scan = None
 
