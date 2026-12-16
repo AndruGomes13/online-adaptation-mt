@@ -12,7 +12,7 @@ import torch
 from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 
 from oamt.grounds.sand import MPMSandCfg
-from oamt.sand.mpm import MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
+from oamt.sand.mpm import FALLEN_Z, MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
 from oamt.strip.metrics import CURVE, CrossingTracker
 from oamt.strip.scene import GROUNDS, Ground, add_strip, pit_z
@@ -124,6 +124,10 @@ def test_sand_diverged_flags_fast_and_non_finite_particles_per_env() -> None:
     assert sand_diverged(pos, vel).tolist() == [False, True, True, True]
     pos[0, 0] = 100.0  # far but slow sand (kicked out of the pit) is fine
     assert not sand_diverged(pos, vel)[0]
+    pos[1, 3, 2] = FALLEN_Z - 1.0  # fast sand falling off the strip is fine too
+    assert not sand_diverged(pos, vel)[1]
+    pos[3, 7, 2] = FALLEN_Z - 1.0  # but never a non-finite one
+    assert sand_diverged(pos, vel)[3]
 
 
 def _tracker(

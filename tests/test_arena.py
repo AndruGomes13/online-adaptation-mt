@@ -2,14 +2,21 @@
 
 import math
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import torch
-from isaaclab.managers import RewardTermCfg
+from isaaclab.envs import ManagerBasedRLEnv
+from isaaclab.managers import ObservationTermCfg, RewardTermCfg, SceneEntityCfg
 
-from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
+from oamt.arena.env import ArenaCfg, arena_env_cfg, ended, fell, left, steer
+from oamt.arena.path_task import ArenaPathCommandCfg, paths_env_cfg
+from oamt.arena.paths import PATHS
+from oamt.arena.profile_task import ArenaProfileCommandCfg, profiles_env_cfg
+from oamt.arena.profiles import PROFILES, exact_track
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
+from oamt.tasks import mdp as oamt_mdp
 from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg
 
 
@@ -53,6 +60,41 @@ def test_a_fall_is_a_tilt_or_a_low_base_and_leaving_is_past_the_edge() -> None:
     assert not fell(_env("water", pos, [up] * 4))[1]
 
 
+def _base_sensor(net: list[float], own: list[float]) -> dict[str, object]:
+    """Upward forces [N] on each env's base: all of them, and those from two of the robot's own bodies."""
+
+    def history(forces: torch.Tensor) -> SimpleNamespace:
+        return SimpleNamespace(torch=forces[..., None] * torch.tensor([0.0, 0.0, 1.0]))
+
+    data = SimpleNamespace(
+        net_normal_forces_w_history=history(torch.tensor(net)[:, None, None]),
+        normal_force_matrix_w_history=history(
+            torch.tensor(own)[:, None, None, None].expand(-1, 1, 1, 2) / 2
+        ),
+    )
+    return {"contact_forces": SimpleNamespace(data=data)}
+
+
+BASE = cast(SceneEntityCfg, SimpleNamespace(name="contact_forces", body_ids=[0]))
+
+
+def test_external_contact_leaves_out_the_robots_own_bodies() -> None:
+    sensors = _base_sensor(net=[5.0, 5.0, 0.0], own=[5.0, 0.0, -5.0])
+    env = cast(ManagerBasedRLEnv, SimpleNamespace(scene=SimpleNamespace(sensors=sensors)))
+    assert oamt_mdp.external_contact(env, 1.0, BASE)[:, 0].tolist() == [False, True, True]
+
+
+def test_a_fall_or_divergence_without_base_contact_sets_the_termination_label() -> None:
+    # standing, low, tilted, diverged
+    pos = [[0.0, 0, 0.5], [0.0, 0, 0.15], [0.0, 0, 0.5], [math.nan, 0, 0.5]]
+    up, side = [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]
+    env = _env("snow", pos, [up, up, side, up])
+    env.scene.sensors = _base_sensor(net=[0.0] * 4, own=[0.0] * 4)
+    assert ended(env, 1.0, BASE)[:, 0].tolist() == [False, True, True, True]
+    env.scene.sensors = _base_sensor(net=[5.0] * 4, own=[0.0] * 4)
+    assert ended(env, 1.0, BASE).all()
+
+
 @pytest.mark.parametrize("robot", ["AnymalD", "G1"])
 @pytest.mark.parametrize("ground", list(PITS))
 def test_every_arena_fits_its_ground(ground: str, robot: str) -> None:
@@ -80,6 +122,32 @@ def test_the_world_model_arena_records_and_rewards_what_mixed_trains_with() -> N
             _terms(getattr(arena.observations, group)).keys()
             == _terms(getattr(mixed.observations, group)).keys()
         )
+    group = arena.observations.labels  # ty: ignore[missing-attribute]
+    labels = {
+        name: term.func
+        for name, term in _terms(group).items()
+        if isinstance(term, ObservationTermCfg)
+    }
+    assert labels.pop("base_contact") is ended
+    assert set(labels.values()) == {oamt_mdp.external_contact}
+    assert arena.terminations.base_contact.func is oamt_mdp.external_illegal_contact
+    assert arena.rewards.undesired_contacts.func is oamt_mdp.undesired_contacts
     assert arena.compute_final_obs
     with pytest.raises(ValueError, match="needs Newton"):
         arena_env_cfg("gravel", world_model=True)
+
+
+def test_the_g1_walks_the_paths_and_profiles_that_go_forward_only() -> None:
+    paths = cast(ArenaPathCommandCfg, paths_env_cfg("ice", "G1").commands.base_velocity).paths
+    assert set(paths) == {"square_left", "square_right", "circle_left", "circle_right"}
+    profiles = cast(ArenaProfileCommandCfg, profiles_env_cfg("ice", "G1").commands.base_velocity)
+    assert set(profiles.profiles) == set(PROFILES) - {"backward", "sideways"}
+
+
+def test_every_path_and_profile_tracked_exactly_stays_inside_the_arena() -> None:
+    arena = ArenaCfg()
+    reach = arena.size / 2 - arena.margin
+    assert all(math.hypot(x, y) <= reach for p in PATHS.values() for x, y in p.waypoints)
+    track = [xy for p in PROFILES.values() for xy in exact_track(p, spacing=0.01)]
+    # the circles reach it exactly, give or take the integration's error
+    assert max(math.hypot(x, y) for x, y in track) <= reach + 0.01

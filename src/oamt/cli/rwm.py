@@ -71,9 +71,10 @@ def _rollout(
 
 
 def split_episodes(rows: np.ndarray, ends: np.ndarray) -> list[np.ndarray]:
-    """One env's rows cut after every row that ends an episode; the last episode may be unfinished."""
+    """One env's finite rows cut after every row that ends an episode; the last episode may be unfinished."""
     cuts = np.flatnonzero(ends[:-1]) + 1
-    return np.split(rows, cuts)
+    parts = [part[np.isfinite(part).all(axis=1)] for part in np.split(rows, cuts)]
+    return [part for part in parts if len(part)]
 
 
 @app.command
@@ -97,13 +98,15 @@ def record(
     Args:
         task: A `-WorldModel` task, whose env has the state and label groups.
         checkpoint: Policy checkpoint (`model_N.pt`).
-        output: Directory for `state_action_data_<env>_<episode>.csv`.
+        output: Directory for `state_action_data_<env>_<episode>.csv`; it must hold no CSV yet.
         num_envs: Robots recorded in parallel.
         num_steps: Control steps per robot.
         seed: Environment and torch seed.
         device: Simulation and policy device.
         overrides: Extra `key=value` config overrides; repeat the flag.
     """
+    if any(output.glob("*.csv")):
+        raise ValueError(f"{output} already holds a recording")
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
     env_cfg, agent_cfg = resolve_task_config(task, "rsl_rl_cfg_entry_point", overrides=overrides)
     check_overrides(env_cfg, agent_cfg, overrides)
