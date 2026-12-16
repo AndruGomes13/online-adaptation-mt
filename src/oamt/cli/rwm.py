@@ -201,7 +201,8 @@ def forecast(
         result = dynamics.evaluate()
         if not result:
             raise ValueError(
-                f"no recorded episode covers a {horizon}-step forecast and its history"
+                f"no episode covers a {horizon}-step forecast and its history within one of the "
+                f"{num_envs} dataset segments; try fewer `--num-envs`"
             )
         error = float(result["autoregressive_error"])
         print(f"forecast {horizon:4d} steps: relative error {error:.4f}")  # noqa: T201  # CLI report
