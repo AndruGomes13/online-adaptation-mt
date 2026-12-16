@@ -21,7 +21,7 @@ def reset_sand_history(env: ManagerBasedEnv, env_ids: torch.Tensor | slice) -> N
 
     The asset reset (which Isaac Lab runs before reset events) restores the particles but not the solver history,
     and sand with stale history blows up a few steps later. Only those envs reset (Newton's per-world MPM reset,
-    experimental in Newton 1.6, needs `separate_worlds`), and only the particle history: resetting all state would
+    experimental in Newton 1.6; see `oamt.sand.mpm`), and only the particle history: resetting all state would
     also send the coupled rigid bodies (a robot's joints) back to the model defaults (#26).
     """
     if SAND_NAME not in env.scene.deformable_objects:
@@ -38,4 +38,5 @@ def sand_blew_up(env: ManagerBasedEnv) -> torch.Tensor:
     if sand is None:
         return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
     particles = cast("MPMObjectData", sand.data)
-    return sand_diverged(particles.particle_pos_w.torch, particles.particle_vel_w.torch)
+    pos = particles.particle_pos_w.torch - env.scene.env_origins[:, None, :]
+    return sand_diverged(pos, particles.particle_vel_w.torch)
