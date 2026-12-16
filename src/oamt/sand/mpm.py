@@ -5,12 +5,15 @@ Upstream: robotic_world_model `eval_newton/src/eval_newton/sand.py` (newton-eval
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import isaaclab.sim as sim_utils
+import newton
 import numpy as np
 import torch
+import warp as wp
 from isaaclab.assets import RigidObjectCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sim import SimulationCfg
@@ -31,9 +34,11 @@ from isaaclab_newton.sim.spawners.mpm import MPMGridCfg, MPMParticleMaterialCfg,
 # 3.0.0 has no public lattice API; this is the grid spawner's own
 from isaaclab_newton.sim.spawners.mpm.mpm import _generate_grid_particles  # noqa: PLC2701
 from isaaclab_physx.sim.schemas import PhysxCollisionCfg
+from newton.solvers import SolverImplicitMPM
 
 PARTICLES_PER_AXIS = 2  # per voxel and axis (8 per voxel)
 MAX_SAND_SPEED = 50.0  # [m/s] a faster particle means the MPM simulation of its env has blown up
+FALLEN_Z = -2.0  # [m] env frame: sand this low was thrown off the ground and falls freely
 MJWARP_MAX_CONTACTS = 300  # contacts per world reserved in the rigid solver
 JITTER_FRACTION = 0.6  # width of the uniform particle jitter, as a fraction of the particle spacing
 YIELD_PRESSURE = 1.0e15  # [Pa] no compressive cap: purely frictional sand
@@ -47,6 +52,36 @@ SAND_NAME = "sand"  # the scene entity the sand is spawned as
 PHYSX_CONTACT_BAND = 0.002
 
 Vec3 = tuple[float, float, float]
+
+
+_validate_reset = SolverImplicitMPM._validate_reset_warmstart_fields  # noqa: SLF001
+
+
+def _validate_reset_on_shared_grid(
+    self: SolverImplicitMPM, world_mask: wp.array[wp.bool] | None
+) -> tuple[object, ...]:
+    """Newton's check, letting a shared grid reset some worlds when its stress warm start is on the particles.
+
+    The check refuses any grid-backed warm start, but a particle warm start never reads its grid stress field back.
+    """
+    if self._stress_warmstart in ("grid", "smoothed"):
+        return _validate_reset(self, world_mask)
+    data = self._last_step_data
+    stress, data.ws_stress_field = data.ws_stress_field, None
+    try:
+        return _validate_reset(self, world_mask)
+    finally:
+        data.ws_stress_field = stress
+
+
+# Drop once newton#6017 is released. Checked against these versions' source: another may read the field back
+if newton.__version__ in ("1.6.1", "1.9.0"):
+    SolverImplicitMPM._validate_reset_warmstart_fields = _validate_reset_on_shared_grid  # noqa: SLF001
+else:
+    warnings.warn(
+        f"Newton {newton.__version__}: MPM sand on a shared grid cannot reset single envs",
+        stacklevel=1,
+    )
 
 
 @dataclass(frozen=True)
@@ -150,7 +185,9 @@ def add_sand(
             voxel_size=sand.voxel_size,
             max_iterations=MPM_MAX_ITERATIONS,
             collider_basis="pic27",
-            separate_worlds=True,
+            # per-env resets on a shared grid need the particle warm start and `_validate_reset_on_shared_grid`
+            separate_worlds=False,
+            warmstart_mode="particles",
         ),
         all_particles=True,
         include_child_joints=False,
@@ -210,7 +247,10 @@ def sand_spawner_cfg(
 
 
 def sand_diverged(particle_pos: torch.Tensor, particle_vel: torch.Tensor) -> torch.Tensor:
-    """Per env, whether any particle is non-finite or faster than MAX_SAND_SPEED; inputs are (num_envs, N, 3)."""
-    finite = particle_pos.isfinite().all(dim=2)
-    slow = particle_vel.norm(dim=2) <= MAX_SAND_SPEED  # False for NaN / inf
+    """Per env, whether any particle is non-finite, or faster than MAX_SAND_SPEED above FALLEN_Z.
+
+    Inputs are (num_envs, N, 3), positions in the env frame.
+    """
+    finite = particle_pos.isfinite().all(dim=2) & particle_vel.isfinite().all(dim=2)
+    slow = (particle_vel.norm(dim=2) <= MAX_SAND_SPEED) | (particle_pos[..., 2] < FALLEN_Z)
     return ~(finite & slow).all(dim=1)
