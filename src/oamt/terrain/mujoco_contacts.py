@@ -35,9 +35,9 @@ def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
     PhysX compliant contact is a spring of the tile material's stiffness [N/m] and damping [N s/m]. MuJoCo's
     force-space mode scales the gains by the bodies' inverse weight, which gets the resting sinkage right on the
     elliptic cone; it only applies between two force-space shapes and mixes their gains, so the robots switch too and
-    the tiles get geom priority. MuJoCo's constraint impedance d
-    (solimp[1]) then makes the contact move as if the foot were 1/(1-d) heavier, dropping the damping ratio by
-    sqrt(1-d), so the tiles' damping is scaled up by 1/sqrt(1-d).
+    the tiles get geom priority. MuJoCo's constraint impedance d (solimp) makes the contact move as if the foot were
+    1/(1-d) heavier, so the tiles take d = 0.5: at the default 0.95 soft ground answers a step several times too late.
+    The damping ratio drops by sqrt(1-d), so the tiles' damping is scaled up by 1/sqrt(1-d).
     """
     # importing the solver manager loads USD, which must wait for Kit on Isaac Sim
     from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
@@ -58,9 +58,12 @@ def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
     mode = model.mujoco.solref_mode.numpy()
     mode[soft + robots] = SOLREF_MODE_FORCE_SPACE
     model.mujoco.solref_mode.assign(mode)
+    solimp = model.mujoco.geom_solimp.numpy()
+    solimp[soft, :2] = 0.5
+    model.mujoco.geom_solimp.assign(solimp)
     if not NEWTON_5766_FIXED:
         kd = model.shape_material_kd.numpy()
-        kd[soft] /= np.sqrt(1.0 - model.mujoco.geom_solimp.numpy()[soft, 1])
+        kd[soft] /= np.sqrt(1.0 - solimp[soft, 1])
         model.shape_material_kd.assign(kd)
     prioritize_shapes(pattern)
 

@@ -50,9 +50,9 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   PhysX-only importer plus the Newton-side rebuild from `terrain.npz` are gone. `Ground-{Hard,Soft,DR}` became the
   `Bench-Compliant{,-Hard,-Soft}` variants.
 - **Newton contact switch as a startup event** (`terrain/mujoco_contacts.py`, `EventsCfgTiles`). On Newton every
-  tile task gets MuJoCo's force-space contact mode on the soft tiles and robot shapes, geom priority for the tiles
-  and the `1/sqrt(1-d)` damping correction behind `NEWTON_5766_FIXED` (newton#5766). The old code applied this only
-  by hand in the sim2sim script. No-op on PhysX, without a terrain, or on a rigid-only ground.
+  tile task gets MuJoCo's force-space contact mode on the soft tiles and robot shapes, geom priority and impedance 0.5
+  for the tiles and the `1/sqrt(1-d)` damping correction behind `NEWTON_5766_FIXED` (newton#5766). The old code
+  applied this only by hand in the sim2sim script. No-op on PhysX, without a terrain, or on a rigid-only ground.
 - **Sim2sim is one command run twice.** Same generator and seed on both sides (no terrain export), same actuator,
   no joint remap. Friction is one coefficient (0.6) per body with PhysX `friction_combine_mode="max"`, so both
   solvers see the same number; the old PhysX half kept multiply with the robot's 0.8/0.6 against the ground's 1.0,
@@ -62,12 +62,11 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 
 ## Strip, MPM sand and the eval suite (`src/oamt/strip/`, `src/oamt/sand/mpm.py`) versus `eval_newton`
 
-- **Built from a registered training task** (`--task`, default `Oamt-Bench-Flat-AnymalD`), which also moves the
-  strip onto the rough task's MuJoCo-Warp preset (pyramidal cone, impratio 1) instead of the flat task's (elliptic,
-  impratio 100).
+- **Built from a registered training task** (`--task`, default `Oamt-Bench-Flat-AnymalD`), so the strip runs on that
+  task's MuJoCo-Warp settings (elliptic cone, impratio 100).
 - **Fall height measured from the pit floor** (`strip/metrics.py`); the old criterion used the absolute base height,
   which counted a robot standing on a pit floor deeper than 0.2 m as fallen.
-- Both changes make the old suite results incomparable: `SUITE_VERSION` is 2.
+- Both changes make the old suite results incomparable.
 - **Sand thrown off the strip is not a divergence** (`sand_diverged`): a fast particle below `FALLEN_Z` (-2 m, env
   frame) no longer counts; a non-finite one still does. A particle a foot throws past the strip's edge falls freely
   past `MAX_SAND_SPEED` and ended healthy episodes as diverged.

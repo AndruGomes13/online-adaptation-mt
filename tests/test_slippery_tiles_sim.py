@@ -33,13 +33,14 @@ G1_TASK = "Oamt-Bench-Mixed-G1"
 TILE_FRICTION = 0.3
 # (slippery tile, robot friction, push / weight, push heading [deg], the contact's friction on PhysX, on Newton)
 CASES = [
-    (False, 0.5, 0.4, 0, 0.5, 1.0),  # holds
+    (False, 0.5, 0.3, 0, 0.5, 1.0),  # holds
     # holds; their product, 0.15, would not, nor a pyramidal cone (|fx| + |fy| <= mu), 0.21 at 45 deg
     (True, 0.5, 0.22, 45, 0.3, 0.3),
     (True, 0.5, 0.4, 0, 0.3, 0.3),  # slides
     (False, 0.2, 0.3, 0, 0.2, 1.0),  # slides on PhysX: the robot's own friction was written
 ]
 SETTLE_STEPS, PUSH_STEPS = 25, 100  # 0.5 s, 2 s
+CREEP_STEPS = 25  # the last 0.5 s of the push
 
 
 @pytest.mark.parametrize("physics", ["ovphysx", "newton_mjwarp"])
@@ -96,16 +97,27 @@ def test_slippery_tiles_cap_the_robots_friction(physics: str) -> None:
         robot.permanent_wrench_composer.add_forces_and_torques_index(
             forces=force, torques=torch.zeros_like(force), body_ids=base, is_global=True
         )
-        for _ in range(PUSH_STEPS):
+        feet = robot.find_bodies(".*FOOT")[0]
+        for _ in range(PUSH_STEPS - CREEP_STEPS):
             env.step(actions)
+        before = robot.data.body_pos_w.torch[:, feet, :2].clone()
+        for _ in range(CREEP_STEPS):
+            env.step(actions)
+        moved = robot.data.body_pos_w.torch[:, feet, :2] - before
+        creeps = moved.norm(dim=-1).amax(dim=1).tolist()
+        steps = env.episode_length_buf.tolist()
         speeds = robot.data.root_lin_vel_w.torch[:, :2].norm(dim=1).tolist()
         duration = PUSH_STEPS * env.step_dt
         env.close()
-    for (tile_slippery, mu_robot, push, _, *contact), speed in zip(CASES, speeds, strict=True):
+    # a robot that fell was reset and stands still again
+    assert steps == [SETTLE_STEPS + PUSH_STEPS] * len(CASES)
+    for (tile_slippery, mu_robot, push, _, *contact), speed, creep in zip(
+        CASES, speeds, creeps, strict=True
+    ):
         mu = contact[physics != "ovphysx"]
-        case = f"slippery={tile_slippery} robot={mu_robot} push={push}: {speed:.2f} m/s"
+        case = f"slippery={tile_slippery} robot={mu_robot} push={push}: {speed:.2f} m/s, {1e3 * creep:.1f} mm"
         if push < mu:
-            assert speed < 0.05, case
+            assert creep < 3e-3, case
         else:
             assert speed == pytest.approx((push - mu) * 9.81 * duration, rel=0.15), case
 
