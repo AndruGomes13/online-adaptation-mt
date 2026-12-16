@@ -75,7 +75,8 @@ class MBPOPPO(PPO):
             uncertainty_penalty_weight: Weight of the epistemic uncertainty added to the reward of each imagined step.
             use_real_rollouts: Whether the policy is also updated on the simulator rollouts.
             anchor_weight: Weight of the squared distance between the policy's mean action and the one of the policy
-                as the first update finds it, i.e. the loaded checkpoint.
+                as the first update finds it, i.e. the loaded checkpoint. A resumed run is held to the policy it
+                resumes from.
             world_model_learning_rate: Learning rate of the world model.
             world_model_weight_decay: Weight decay of the world model.
             load_policy: Whether a checkpoint provides the policy and its training state by default. False trains the

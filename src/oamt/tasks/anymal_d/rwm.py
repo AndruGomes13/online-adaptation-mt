@@ -278,9 +278,8 @@ class ArenaAdaptRunnerCfg(BenchMixedRwmUImaginationRunnerCfg):
     """Adaptation to one arena ground, `--checkpoint <Mixed RWM-U phase 1>`: its policy and world model go on learning.
 
     The world model is fitted to the arena's real steps; the policy is updated on them and on rollouts imagined from
-    them, penalized with the ensemble's disagreement, and held near the policy it starts from: without that pull, a
-    run's outcome on the strip swings with its trajectory and ice runs settle on standing. Its real-step budget is the
-    env count x 24 x the iterations.
+    them, penalized with the ensemble's disagreement, and held near the policy it starts from: without that pull,
+    the ice policy settles on standing. Its real-step budget is the env count x 24 x the iterations.
     """
 
     experiment_name = "anymal_d_arena_adapt"

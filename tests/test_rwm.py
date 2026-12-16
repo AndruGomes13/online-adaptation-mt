@@ -11,7 +11,7 @@ from rsl_rl.env import VecEnv
 from rsl_rl.runners import OnPolicyRunner
 from tensordict import TensorDict
 
-from oamt.rwm.algorithms.mbpo_ppo import MBPOPPO, _Anchor
+from oamt.rwm.algorithms.mbpo_ppo import MBPOPPO
 from oamt.rwm.env.differentiable_task import DifferentiableTask, EuclideanStateRepresentation, State
 
 EPISODE_LENGTH = 5
@@ -184,17 +184,17 @@ def test_checkpoint_loads_through_the_ppo_selection_of_the_train_cli() -> None:
         assert torch.equal(value, actor[name])
 
 
-def test_anchor_is_the_policy_learning_starts_from() -> None:
-    torch.manual_seed(0)
-    runner = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg(anchor_weight=1.0))
-    start = copy.deepcopy(runner.alg.actor.state_dict())
-    runner.learn(3)
-    assert isinstance(runner.alg.symmetry, _Anchor)
-    anchor = runner.alg.symmetry.actor.state_dict()
-    assert all(torch.equal(anchor[name], value) for name, value in start.items())
-    assert not all(
-        torch.equal(runner.alg.actor.state_dict()[name], value) for name, value in start.items()
-    )
+def test_the_anchor_holds_the_policy_near_the_one_it_starts_from() -> None:
+    def drift(anchor_weight: float) -> float:
+        torch.manual_seed(0)
+        runner = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg(anchor_weight=anchor_weight))
+        actor = runner.alg.actor
+        obs = TensorDict({"policy": torch.randn(64, 2)}, batch_size=64)
+        before = actor(obs)
+        runner.learn(20)
+        return (actor(obs) - before).abs().mean().item()
+
+    assert drift(100.0) < 0.2 * drift(0.0)
 
 
 def test_recorder_takes_a_fall_from_the_observations_before_the_reset() -> None:

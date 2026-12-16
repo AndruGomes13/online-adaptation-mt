@@ -166,7 +166,8 @@ class RslRlMbpoPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
     """Whether the policy is also updated on the simulated rollouts."""
 
     anchor_weight: float = 0.0
-    """Weight of the squared distance between the policy's mean action and the one of the policy it starts from."""
+    """Weight of the squared distance between the policy's mean action and the one of the policy it starts from
+    (a resumed run: the policy it resumes from)."""
 
     world_model_learning_rate: float = 1.0e-3
     """Learning rate of the world model."""
