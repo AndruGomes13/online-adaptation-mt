@@ -11,7 +11,12 @@ from isaaclab_tasks.core.velocity.config.g1.rough_env_cfg import G1RoughEnvCfg
 
 from oamt.grounds.soil import Foot
 from oamt.tasks import mdp as oamt_mdp
-from oamt.tasks.bench import EventsCfgTiles, blind_on_physx, use_mixed_ground
+from oamt.tasks.bench import (
+    EventsCfgTiles,
+    blind_on_physx,
+    use_mixed_ground,
+    use_varied_flat_ground,
+)
 from oamt.tasks.g1.rwm import FOOT, ObservationsCfgRwm
 from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, g1_symmetric_states
 from oamt.tasks.rma import (
@@ -52,6 +57,18 @@ class G1BenchMixedEnvCfg(G1BenchEnvCfg):
         use_mixed_ground(self)
 
 
+@configclass
+class G1BenchFlatVariedEnvCfg(G1BenchEnvCfg):
+    """Blind on flat ground whose stiffness and friction vary as on Mixed."""
+
+    events: EventsCfgTiles = EventsCfgTiles()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        use_varied_flat_ground(self)
+
+
+G1BenchFlatVariedSymEnvCfg = G1BenchFlatVariedEnvCfg  # the runner adds the symmetry
 G1BenchMixedSymEnvCfg = G1BenchMixedEnvCfg  # the runner adds the symmetry
 
 
@@ -111,6 +128,11 @@ class G1BenchMixedSymPPORunnerCfg(G1BenchMixedPPORunnerCfg):
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
         use_symmetry(self, compute_symmetric_states)
+
+
+@configclass
+class G1BenchFlatVariedSymPPORunnerCfg(G1BenchMixedSymPPORunnerCfg):
+    experiment_name = "g1_bench_flat_varied_sym"
 
 
 @configclass
