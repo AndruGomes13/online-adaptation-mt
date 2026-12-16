@@ -319,7 +319,8 @@ class ArenaAdaptRunnerCfg(BenchRoughRwmUImaginationRunnerCfg):
     """Adaptation to one arena ground, `--checkpoint <rough RWM-U phase 1>`: its policy and world model go on learning.
 
     The world model is fitted to the arena's real steps; the policy is updated on them and on rollouts imagined from
-    them, penalized with the ensemble's disagreement. Its real-step budget is the env count x 24 x the iterations.
+    them, penalized with the ensemble's disagreement, and held near the policy it starts from: without that pull,
+    the ice policy settles on standing. Its real-step budget is the env count x 24 x the iterations.
     """
 
     experiment_name = "anymal_d_arena_adapt"
@@ -329,3 +330,5 @@ class ArenaAdaptRunnerCfg(BenchRoughRwmUImaginationRunnerCfg):
     def __post_init__(self) -> None:
         super().__post_init__()
         self.algorithm.load_policy = True
+        self.algorithm.uncertainty_penalty_weight = -0.005
+        self.algorithm.anchor_weight = 0.5

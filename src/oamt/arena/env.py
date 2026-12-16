@@ -39,7 +39,8 @@ class ArenaCfg:
     ground: str = "snow"
     size: float = 6.0  # [m] side of the square
     border: float = 1.0  # [m] of rigid frame around it
-    margin: float = 1.0  # [m] targets keep this far from the edge
+    margin: float = 1.0  # [m] targets keep this far from the edge; below 0, they lie on the frame
+    reach: float = 0.0  # [m] past the edge, onto the frame, a robot may walk before it has left
     arrived: float = 0.3  # [m]
     speed: tuple[float, float] = (0.3, 1.0)  # [m/s]
     direction: tuple[float, float] = (-math.pi, math.pi)  # [rad] of walking in the base frame
@@ -102,6 +103,7 @@ class ArenaVelocityCommand(UniformVelocityCommand):
         self.direction = torch.zeros(env.num_envs, device=env.device)
         self.speed = torch.zeros(env.num_envs, device=env.device)
         super().__init__(cfg, env)
+        self.metrics["targets_reached"] = torch.zeros(env.num_envs, device=env.device)
 
     def _resample_command(self, env_ids: Sequence[int] | slice) -> None:
         arena = self.arena
@@ -116,6 +118,7 @@ class ArenaVelocityCommand(UniformVelocityCommand):
         pos = base_pos(self._env)[:, :2]
         arrived = (pos - self.target).norm(dim=1) < self.arena.arrived
         self.time_left.masked_fill_(arrived, 0.0)  # resampled next step
+        self.metrics["targets_reached"] += arrived
         command = steer(
             pos,
             self.robot.data.heading_w.torch,
@@ -148,7 +151,7 @@ def ended(env: ManagerBasedRLEnv, threshold: float, sensor_cfg: SceneEntityCfg) 
 
 def left(env: ManagerBasedRLEnv) -> torch.Tensor:
     arena = cast(Arena, env.cfg).arena
-    return (base_pos(env)[:, :2].abs() > arena.size / 2).any(dim=1)
+    return (base_pos(env)[:, :2].abs() > arena.size / 2 + arena.reach).any(dim=1)
 
 
 @configclass
@@ -200,7 +203,8 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
     """The arena as a place to learn: what `Walk` drops for evaluation, back as the benchmark trains with it.
 
     Contacts count only the ground (`external_contact`): Newton's contact margin presses the base and the thighs
-    together while the robot walks upright. Every termination but a time-out sets the termination label.
+    together while the robot walks upright. Every termination but a time-out sets the termination label and costs
+    `termination_penalty`, so that real and imagined rollouts both pay for a fall.
     """
 
     def __post_init__(self) -> None:
@@ -220,6 +224,11 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
             if isinstance(term, ObservationTermCfg):
                 term.func = oamt_mdp.external_contact
         observations.labels.base_contact.func = ended
+        # the bench's rewards as its __post_init__ left them, but for turning, which the arena's steering needs, and
+        # joint accelerations, which on ice outweigh the tracking terms and teach the policy to stand still
+        self.rewards.track_ang_vel_z_exp.weight = 1.0
+        self.rewards.dof_acc_l2.weight = -2.5e-8
+        self.rewards.termination_penalty = RewTerm(func=mdp.is_terminated, weight=-2000.0)  # ty: ignore[missing-attribute]
         # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
         self.compute_final_obs = True
         # 4096 robots on mud or snow need up to 13 million; Newton drops the contacts beyond the limit
@@ -263,6 +272,9 @@ def arena_env_cfg(ground: str, robot: str = "AnymalD", world_model: bool = False
     else:
         cfg = {"AnymalD": ArenaEnvCfg, "G1": G1ArenaEnvCfg}[robot]()
     cfg.arena.ground = ground
+    if world_model and not GROUNDS[ground].stands_on_floor:
+        # targets on the rigid frame too, so that learning keeps stepping between it and the ground
+        cfg.arena.margin, cfg.arena.reach = -cfg.arena.border / 2, cfg.arena.border
     if ground == "gravel":
         use_physx(cfg)
         cfg.scene.num_envs = 8  # ~3.5k stones each

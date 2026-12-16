@@ -265,6 +265,19 @@ def test_a_checkpoint_gives_its_world_model_to_a_fresh_policy() -> None:
         assert torch.equal(value, actor[name])
 
 
+def test_the_anchor_holds_the_policy_near_the_one_it_starts_from() -> None:
+    def drift(anchor_weight: float) -> float:
+        torch.manual_seed(0)
+        runner = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg(anchor_weight=anchor_weight))
+        actor = runner.alg.actor
+        obs = TensorDict({"policy": torch.randn(64, 2)}, batch_size=64)
+        before = actor(obs)
+        runner.learn(20)
+        return (actor(obs) - before).abs().mean().item()
+
+    assert drift(100.0) < 0.2 * drift(0.0)
+
+
 def test_recorder_takes_a_fall_from_the_observations_before_the_reset() -> None:
     from oamt.cli.rwm import _rollout  # noqa: PLC0415  # the CLI imports Isaac Lab's task registry
 

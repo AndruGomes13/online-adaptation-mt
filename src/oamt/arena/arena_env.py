@@ -22,8 +22,11 @@ class ArenaEnv(ManagerBasedRLEnv):
         arena, newton = cfg.arena, on_newton(cfg)
         if arena.ground not in PITS:
             raise ValueError(f"no arena for {arena.ground!r}; one of {', '.join(PITS)}")
-        if not 0.0 <= arena.margin < arena.size / 2:
-            raise ValueError("targets need 0 <= margin < size / 2")
+        if (
+            not -arena.reach <= arena.margin < arena.size / 2
+            or not 0.0 <= arena.reach <= arena.border
+        ):
+            raise ValueError("targets need -reach <= margin < size / 2 and 0 <= reach <= border")
         ground, patch = ground_cfg(arena.ground, newton), arena.patch
         if arena.friction is not None:
             if arena.ground != "ice":
