@@ -68,6 +68,9 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 - **Fall height measured from the pit floor** (`strip/metrics.py`); the old criterion used the absolute base height,
   which counted a robot standing on a pit floor deeper than 0.2 m as fallen.
 - Both changes make the old suite results incomparable: `SUITE_VERSION` is 2.
+- **Sand thrown off the strip is not a divergence** (`sand_diverged`): a fast particle below `FALLEN_Z` (-2 m, env
+  frame) no longer counts; a non-finite one still does. A particle a foot throws past the strip's edge falls freely
+  past `MAX_SAND_SPEED` and ended healthy episodes as diverged.
 - Ramp rotations are two axis-angle cases in numpy (no scipy); `_generate_grid_particles` stays a private import
   (no public lattice API in 3.0.0); `substeps=1` for newton#5517 and `reset_solver_state(flags=PARTICLE)` keep their
   upstream reasons.

@@ -152,7 +152,8 @@ def record(
                 )
             )
             diverged |= sand_diverged(
-                particles.particle_pos_w.torch, particles.particle_vel_w.torch
+                particles.particle_pos_w.torch - scene.env_origins[:, None, :],
+                particles.particle_vel_w.torch,
             )
 
     traj = torch.stack(rows, dim=2).cpu()  # [E, 4, T]

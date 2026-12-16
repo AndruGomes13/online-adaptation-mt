@@ -38,4 +38,5 @@ def sand_blew_up(env: ManagerBasedEnv) -> torch.Tensor:
     if sand is None:
         return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
     particles = cast("MPMObjectData", sand.data)
-    return sand_diverged(particles.particle_pos_w.torch, particles.particle_vel_w.torch)
+    pos = particles.particle_pos_w.torch - env.scene.env_origins[:, None, :]
+    return sand_diverged(pos, particles.particle_vel_w.torch)
