@@ -355,6 +355,7 @@ def main(
         if overview:
             origin = base.scene.env_origins[follow]
             base.sim.set_camera_view(tuple((origin + offset).tolist()), tuple(origin.tolist()))
+        ended = ""
         with torch.inference_mode():
             for step in range(int(max_time / base.step_dt)):
                 if step % EVERY == 0:
@@ -377,13 +378,19 @@ def main(
                     if seen is not None:
                         frame = inset(frame, *seen)
                     writer.append_data(frame)
-                obs, _, dones, _ = env.step(pi(obs))
+                obs, _, dones, extras = env.step(pi(obs))
                 pi.reset(dones)
                 if dones[follow]:
+                    # a strip reports how the crossing ended
+                    episodes = extras.get("episodes", [])
+                    records = [r for r in episodes if r["env"] == follow and "outcome" in r]
+                    ended = "".join(
+                        f" {r['outcome']} after {r['outcome_time_s']:.1f} s" for r in records
+                    )
                     break
         writer.close()
         env.close()
-    print(output)  # noqa: T201  # CLI report
+    print(f"{output}{ended}")  # noqa: T201  # CLI report
 
 
 if __name__ == "__main__":
