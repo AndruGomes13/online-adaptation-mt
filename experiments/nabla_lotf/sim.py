@@ -60,10 +60,15 @@ def product(a, b):
     """Quaternion product, w x y z."""
     w, x, y, z = a.unbind(-1)
     r, i, j, k = b.unbind(-1)
-    return torch.stack([
-        w * r - x * i - y * j - z * k, w * i + x * r + y * k - z * j,
-        w * j - x * k + y * r + z * i, w * k + x * j - y * i + z * r,
-    ], -1)
+    return torch.stack(
+        [
+            w * r - x * i - y * j - z * k,
+            w * i + x * r + y * k - z * j,
+            w * j - x * k + y * r + z * i,
+            w * k + x * j - y * i + z * r,
+        ],
+        -1,
+    )
 
 
 class Sim:
@@ -72,9 +77,7 @@ class Sim:
     def __init__(self, device="cuda"):
         self.m, self.device = robot_model(), device
         self.params = PhysicsParams(("foot_solref", "xfrc"), xfrc_bodies=("base", *SHANKS))
-        torch_ffi.init(
-            model=self.m, foot_pairs=[0, 1, 2, 3], com_body="base", params=self.params
-        )
+        torch_ffi.init(model=self.m, foot_pairs=[0, 1, 2, 3], com_body="base", params=self.params)
         t = lambda x: torch.as_tensor(np.asarray(x), dtype=torch.float32, device=device)  # noqa: E731
         self.q0 = t(Q0)
         links = [[self.m.body(f"{leg}_{b}").id for leg in LEGS] for b in ("HIP", "THIGH", "SHANK")]
@@ -114,8 +117,14 @@ class Sim:
         """One control step towards the joint targets."""
         com = self.com(ground, s["foot_pos"].detach(), s["foot_vel"].detach())
         q, v, w = torch_ffi.step(
-            s["qpos"], s["qvel"], s["warm"], target, ground[:, 0].contiguous(), com,
-            iterations=10, substeps=SUBSTEPS,
+            s["qpos"],
+            s["qvel"],
+            s["warm"],
+            target,
+            ground[:, 0].contiguous(),
+            com,
+            iterations=10,
+            substeps=SUBSTEPS,
         )
         pos = self.feet(q)
         vel = (pos.detach() - s["foot_pos"].detach()) / DT
@@ -149,11 +158,20 @@ class Sim:
         quat = quat / quat.norm(dim=1, keepdim=True)
         up = torch.zeros_like(s["qpos"][:, :3]) + torch.tensor([0.0, 0.0, 1.0], device=self.device)
         a = 2 * np.pi * s["phase"][:, None]
-        return torch.cat([
-            2 * rotate_inv(quat, s["qvel"][:, :3]), 0.25 * s["qvel"][:, 3:6], rotate_inv(quat, up),
-            s["cmd"], s["qpos"][:, 7:] - self.q0, 0.05 * s["qvel"][:, 6:], s["act"],
-            torch.sin(a), torch.cos(a),
-        ], 1)
+        return torch.cat(
+            [
+                2 * rotate_inv(quat, s["qvel"][:, :3]),
+                0.25 * s["qvel"][:, 3:6],
+                rotate_inv(quat, up),
+                s["cmd"],
+                s["qpos"][:, 7:] - self.q0,
+                0.05 * s["qvel"][:, 6:],
+                s["act"],
+                torch.sin(a),
+                torch.cos(a),
+            ],
+            1,
+        )
 
     def step(self, s, act, ground):
         n = self.physics(s, self.q0 + ACTION_SCALE * act, ground)
@@ -161,15 +179,24 @@ class Sim:
         n["phase"] = (s["phase"] + GAIT_HZ * DT) % 1
         quat = n["qpos"][:, 3:7]
         v, w = rotate_inv(quat, n["qvel"][:, :3]), n["qvel"][:, 3:6]
-        g = rotate_inv(quat, torch.zeros_like(v) + torch.tensor([0.0, 0.0, 1.0], device=self.device))
+        g = rotate_inv(
+            quat, torch.zeros_like(v) + torch.tensor([0.0, 0.0, 1.0], device=self.device)
+        )
         ev = (v[:, :2] - s["cmd"][:, :2]).square().sum(1)
         ew = (w[:, 2] - s["cmd"][:, 2]).square()
         swing = torch.sin(2 * np.pi * (n["phase"][:, None] + self.gait_offset)).clamp(min=0)
         foot = (n["foot_pos"][..., 2] - FOOT_RADIUS - CLEARANCE * swing).square().sum(1)
         reward = (
-            1.0 + torch.exp(-ev / 0.25) + 0.5 * torch.exp(-ew / 0.25) - 0.3 * ev - 0.1 * ew
-            - 1.0 * v[:, 2].square() - 0.05 * w[:, :2].square().sum(1) - 3.0 * g[:, :2].square().sum(1)
-            - 20.0 * (n["qpos"][:, 2] - HEIGHT + 0.03).square() - 30.0 * foot
+            1.0
+            + torch.exp(-ev / 0.25)
+            + 0.5 * torch.exp(-ew / 0.25)
+            - 0.3 * ev
+            - 0.1 * ew
+            - 1.0 * v[:, 2].square()
+            - 0.05 * w[:, :2].square().sum(1)
+            - 3.0 * g[:, :2].square().sum(1)
+            - 20.0 * (n["qpos"][:, 2] - HEIGHT + 0.03).square()
+            - 30.0 * foot
             - 0.02 * (act - s["act"]).square().sum(1)
             - 0.02 * (n["qpos"][:, 7:] - self.q0).square().sum(1)
         )

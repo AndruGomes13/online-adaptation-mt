@@ -14,7 +14,9 @@ print("init", round(time.time() - t0, 1), "s")
 
 
 def timed(f, n=20):
-    f(); torch.cuda.synchronize(); t = time.time()
+    f()
+    torch.cuda.synchronize()
+    t = time.time()
     for _ in range(n):
         f()
     torch.cuda.synchronize()
@@ -22,13 +24,17 @@ def timed(f, n=20):
 
 
 for B in (256, 1024, 4096):
-    s = sim.reset(B); g = sim.nominal.expand(B, 5).contiguous()
+    s = sim.reset(B)
+    g = sim.nominal.expand(B, 5).contiguous()
     act = torch.zeros(B, 12, device="cuda", requires_grad=True)
+
     def fwd():
         with torch.no_grad():
             sim.physics(s, sim.q0 + act, g)
+
     def both():
         sim.physics(s, sim.q0 + act, g)["qvel"].square().sum().backward()
+
     print(B, "worlds: step", round(timed(fwd), 2), "ms, step+gradient", round(timed(both), 2), "ms")
     for how in ("first_order", "ppo"):
         L = Learner(sim, sampler(sim, *FLAT), worlds=B)

@@ -117,17 +117,23 @@ class Learner:
             J = J + disc * r
             nxt = self.vobs(s2)
             value = self.critic(nxt)[:, 0]
-            obs.append(o.detach()); acts.append(a); rs.append(r.detach()); fs.append(fell)
+            obs.append(o.detach())
+            acts.append(a)
+            rs.append(r.detach())
+            fs.append(fell)
             s, out = self.advance(s2, fell)
             J = J + torch.where(out, GAMMA * disc * value, 0.0)
             disc = torch.where(fell | out, 1.0, GAMMA * disc)
-            vn.append(value.detach().nan_to_num()); cuts.append(out)
+            vn.append(value.detach().nan_to_num())
+            cuts.append(out)
         J = J + torch.where(fell | out, 0.0, disc * value)
         (-J[torch.isfinite(J)].sum()).backward()
         g = torch.stack([-a.grad for a in acts]).flatten(0, 1)
         n = g.norm(dim=1)
         ok = torch.isfinite(n)
-        g = torch.where(ok[:, None], g, 0.0) * (3 * n[ok].median() / n.clamp(min=1e-12)).clamp(max=1)[:, None].nan_to_num(0)
+        g = torch.where(ok[:, None], g, 0.0) * (3 * n[ok].median() / n.clamp(min=1e-12)).clamp(
+            max=1
+        )[:, None].nan_to_num(0)
         y = torch.stack(acts).detach().flatten(0, 1) + self.delta * g / g.square().mean().sqrt()
         x = torch.cat(obs)
         for i in torch.randint(len(x), (8, min(len(x), 8192)), device=x.device):
@@ -152,7 +158,9 @@ class Learner:
                 s2, r, fell = self.sim.step(s, a, self.g)
                 vn = self.critic(self.vobs(s2))[:, 0].nan_to_num()  # a diverged world has fallen
                 s, out = self.advance(s2, fell)
-                buf.append((o, vo, a, d.loc, d.log_prob(a).sum(1), r, fell, out, vn, self.critic(vo)[:, 0]))
+                buf.append(
+                    (o, vo, a, d.loc, d.log_prob(a).sum(1), r, fell, out, vn, self.critic(vo)[:, 0])
+                )
             o, vo, a, mu, lp, r, fell, out, vn, v = (torch.stack(x) for x in zip(*buf))
             ret = self.targets(r, v, vn, fell, out)
             adv = ret - v
@@ -193,5 +201,7 @@ class Learner:
             i += 1
             if t > nxt:
                 nxt += log
-                print(f"  {how} {t:6.1f}s it {i:5d} reward {rew:.3f} falls/s {falls:.4f}", flush=True)
+                print(
+                    f"  {how} {t:6.1f}s it {i:5d} reward {rew:.3f} falls/s {falls:.4f}", flush=True
+                )
         return out

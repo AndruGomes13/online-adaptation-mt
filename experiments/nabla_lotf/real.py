@@ -13,13 +13,24 @@ import numpy as np
 Q0 = np.array([0, 0.4, -0.8, 0, 0.4, -0.8, 0, -0.4, 0.8, 0, -0.4, 0.8])
 FEET = [f"{leg}_SHANK_foot" for leg in ("LF", "RF", "LH", "RH")]
 DT, STEPS = 0.02, 20
-COMMANDS = np.array([
-    [0.5, 0, 0], [1.0, 0, 0], [-0.5, 0, 0], [0, 0.3, 0], [0, 0, 0.8], [0.5, 0, 0.5], [0.3, -0.3, 0], [0.7, 0.2, -0.4],
-])
+COMMANDS = np.array(
+    [
+        [0.5, 0, 0],
+        [1.0, 0, 0],
+        [-0.5, 0, 0],
+        [0, 0.3, 0],
+        [0, 0, 0.8],
+        [0.5, 0, 0.5],
+        [0.3, -0.3, 0],
+        [0.7, 0.2, -0.4],
+    ]
+)
 # friction; stiffness [N/m] and damping [N s/m] of a soft ground; drag on a sunk foot [N s/m^2]
 GROUNDS = {
-    "flat": (0.8, None, None, 0), "ice": (0.1, None, None, 0),
-    "foam": (0.9, 3000, 100, 0), "mud": (0.5, 4000, 300, 2000),
+    "flat": (0.8, None, None, 0),
+    "ice": (0.1, None, None, 0),
+    "foam": (0.9, 3000, 100, 0),
+    "mud": (0.5, 4000, 300, 2000),
 }
 
 
@@ -68,8 +79,18 @@ class Robot:
         r, a = r.reshape(3, 3), 2 * np.pi * self.phase
         q, v = self.d.qpos, self.d.qvel
         self.vel = np.array([*(r.T @ v[:3])[:2], v[5]])
-        return np.concatenate([2 * r.T @ v[:3], 0.25 * v[3:6], r[2], cmd, q[7:] - Q0, 0.05 * v[6:], self.act,
-                               [np.sin(a), np.cos(a)]])
+        return np.concatenate(
+            [
+                2 * r.T @ v[:3],
+                0.25 * v[3:6],
+                r[2],
+                cmd,
+                q[7:] - Q0,
+                0.05 * v[6:],
+                self.act,
+                [np.sin(a), np.cos(a)],
+            ]
+        )
 
     def step(self, act):
         self.act, self.phase = act, (self.phase + 1.5 * DT) % 1
@@ -79,7 +100,11 @@ class Robot:
                 self.soft_ground()
             mujoco.mj_step(self.m, self.d)
         x, y = self.d.qpos[4:6]
-        return self.d.qpos[2] < 0.3 or 1 - 2 * (x * x + y * y) < 0.5 or not np.isfinite(self.d.qvel).all()
+        return (
+            self.d.qpos[2] < 0.3
+            or 1 - 2 * (x * x + y * y) < 0.5
+            or not np.isfinite(self.d.qvel).all()
+        )
 
 
 def policy(weights, x):
@@ -112,18 +137,36 @@ def episode(w, xml, ground, seconds, i):
 
 
 def evaluate(pool, ck, xml, ground, episodes=64, seconds=10.0):
-    r = np.array(list(pool.map(partial(episode, weights(ck), xml, ground, seconds), range(episodes))), float)
-    return dict(falls=round(float(r[:, 0].mean()), 3), score=round(float(r[:, 1].mean()), 3), err=round(float(np.nanmean(r[:, 2])), 3))
+    r = np.array(
+        list(pool.map(partial(episode, weights(ck), xml, ground, seconds), range(episodes))), float
+    )
+    return dict(
+        falls=round(float(r[:, 0].mean()), 3),
+        score=round(float(r[:, 1].mean()), 3),
+        err=round(float(np.nanmean(r[:, 2])), 3),
+    )
 
 
 def collect(ck, xml, ground, seconds, seed):
     """One robot walking, a new command every second, stood up again after a fall: its log and the falls."""
-    robot, w, rng, log, falls = Robot(xml, ground, seed), weights(ck), np.random.default_rng(seed), [], 0
+    robot, w, rng, log, falls = (
+        Robot(xml, ground, seed),
+        weights(ck),
+        np.random.default_rng(seed),
+        [],
+        0,
+    )
     fresh = True
     for t in range(round(seconds / DT)):
         if t % 50 == 0:
             cmd = rng.uniform(-1, 1, 3) * (1.0, 0.5, 1.0)
-        o, q, v, last, phase = robot.obs(cmd), robot.d.qpos.copy(), robot.d.qvel.copy(), robot.act, robot.phase
+        o, q, v, last, phase = (
+            robot.obs(cmd),
+            robot.d.qpos.copy(),
+            robot.d.qvel.copy(),
+            robot.act,
+            robot.phase,
+        )
         act = policy(w, o)
         log.append(dict(qpos=q, qvel=v, last=last, phase=phase, cmd=cmd, act=act, fresh=fresh))
         fresh = False

@@ -9,13 +9,19 @@ HI = (1.2, 0.25, 2.0, 120.0, 6000.0)
 
 def windows(sim, log, k):
     """Start states and the `k` actions and states that follow, for every stretch of the log without a reset."""
-    t = {n: torch.as_tensor(x, dtype=torch.float32, device=sim.device) for n, x in log.items() if n != "fresh"}
+    t = {
+        n: torch.as_tensor(x, dtype=torch.float32, device=sim.device)
+        for n, x in log.items()
+        if n != "fresh"
+    }
     fresh = log["fresh"]
     i = torch.tensor(
         [i for i in range(1, len(fresh) - k) if not fresh[i : i + k + 1].any()], device=sim.device
     )
     pos = sim.feet(t["qpos"])
-    start = dict(qpos=t["qpos"][i], qvel=t["qvel"][i], foot_pos=pos[i], foot_vel=(pos[i] - pos[i - 1]) / 0.02)
+    start = dict(
+        qpos=t["qpos"][i], qvel=t["qvel"][i], foot_pos=pos[i], foot_vel=(pos[i] - pos[i - 1]) / 0.02
+    )
     start["warm"] = torch.zeros_like(start["qvel"])
     j = i[:, None] + torch.arange(k, device=sim.device)
     return start, t["act"][j], t["qpos"][j + 1], t["qvel"][j + 1]
@@ -42,12 +48,17 @@ def replay_error(sim, data, ground):
 def identify(sim: Sim, log, k=10, n_windows=96, candidates=128, rounds=12):
     """The fitted ground's mean and spread, and the replay error of the nominal and the fitted ground."""
     data = windows(sim, log, k)
-    pick = torch.linspace(0, len(data[1]) - 1, min(n_windows, len(data[1])), device=sim.device).long()
+    pick = torch.linspace(
+        0, len(data[1]) - 1, min(n_windows, len(data[1])), device=sim.device
+    ).long()
     data = ({n: x[pick] for n, x in data[0].items()}, *(x[pick] for x in data[1:]))
     lo, hi = (torch.tensor(x, device=sim.device) for x in (LO, HI))
     log_dims = torch.tensor([True, True, True, False, False], device=sim.device)
-    enc = lambda g: torch.where(log_dims, (g.clamp(min=1e-9) / lo.clamp(min=1e-9)).log() / (hi / lo.clamp(min=1e-9)).log(), (g - lo) / (hi - lo))  # noqa: E731,E501
-    dec = lambda x: torch.where(log_dims, lo.clamp(min=1e-9) * (hi / lo.clamp(min=1e-9)) ** x, lo + (hi - lo) * x)  # noqa: E731,E501
+    floor = lo.clamp(min=1e-9)
+
+    def dec(x):
+        return torch.where(log_dims, floor * (hi / floor) ** x, lo + (hi - lo) * x)
+
     mean, std = torch.full((5,), 0.5, device=sim.device), torch.full((5,), 0.4, device=sim.device)
     for _ in range(rounds):
         x = (mean + std * torch.randn(candidates, 5, device=sim.device)).clamp(0, 1)
