@@ -59,6 +59,7 @@ class MBPOPPO(PPO):
         # Checkpoint parameters
         load_policy: bool = True,
         load_world_model: bool = True,
+        load_noise_scale: float = 1.0,
         **kwargs: object,
     ) -> None:
         """Initialize PPO with learned dynamics and an optional storage for imagined rollouts.
@@ -83,6 +84,7 @@ class MBPOPPO(PPO):
                 policy from scratch.
             load_world_model: Whether a checkpoint provides the world model by default. False fits the world model
                 from scratch.
+            load_noise_scale: Factor on the exploration noise of a loaded policy.
             **kwargs: Arguments of :class:`~rsl_rl.algorithms.ppo.PPO`.
         """
         if actor.is_recurrent or critic.is_recurrent:
@@ -107,6 +109,7 @@ class MBPOPPO(PPO):
         self.anchor_weight = anchor_weight
         self.load_policy = load_policy
         self.load_world_model = load_world_model
+        self.load_noise_scale = load_noise_scale
         self._world_model_optimizer_cfg = {
             "lr": world_model_learning_rate,
             "weight_decay": world_model_weight_decay,
@@ -276,7 +279,10 @@ class MBPOPPO(PPO):
         self.dynamics.clear()
         self._transition_start = None
         self._rollout = None
-        return super().load(loaded_dict, load_cfg, strict)
+        load_iteration = super().load(loaded_dict, load_cfg, strict)
+        if load_cfg.get("actor"):
+            self.actor.distribution.std_param.data *= self.load_noise_scale
+        return load_iteration
 
     @staticmethod
     def construct_algorithm(obs: TensorDict, env: VecEnv, cfg: dict, device: str) -> MBPOPPO:

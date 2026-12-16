@@ -184,6 +184,17 @@ def test_checkpoint_loads_through_the_ppo_selection_of_the_train_cli() -> None:
         assert torch.equal(value, actor[name])
 
 
+def test_a_loaded_policy_keeps_its_actions_and_scales_its_noise() -> None:
+    torch.manual_seed(0)
+    source = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg()).alg
+    alg = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg(load_noise_scale=0.3)).alg
+    alg.load(source.save(), None, True)
+    obs = TensorDict({"policy": torch.randn(64, 2)}, batch_size=64)
+    assert torch.equal(alg.actor(obs), source.actor(obs))
+    scaled, noise = (a.actor.state_dict()["distribution.std_param"] for a in (alg, source))
+    assert torch.allclose(scaled, 0.3 * noise)
+
+
 def test_the_anchor_holds_the_policy_near_the_one_it_starts_from() -> None:
     def drift(anchor_weight: float) -> float:
         torch.manual_seed(0)

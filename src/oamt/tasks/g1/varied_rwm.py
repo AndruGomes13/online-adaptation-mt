@@ -143,3 +143,7 @@ class G1ArenaAdaptRunnerCfg(G1BenchFlatVariedRwmURunnerCfg):
         self.algorithm.max_imagined_episode_length = 64
         self.algorithm.uncertainty_penalty_weight = -0.005
         self.algorithm.anchor_weight = 0.5
+        # the Mixed policy's noise, up to 1.2 rad on arms and fingers, topples it on foam and blurs the world model;
+        # an entropy bonus would triple the hips' noise again within the 500 iterations
+        self.algorithm.load_noise_scale = 0.3
+        self.algorithm.entropy_coef = 0.0
