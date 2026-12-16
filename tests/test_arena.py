@@ -2,12 +2,15 @@
 
 import math
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import torch
 
 from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
+from oamt.arena.path_task import ArenaPathCommandCfg, paths_env_cfg
 from oamt.arena.paths import PATHS
+from oamt.arena.profile_task import ArenaProfileCommandCfg, profiles_env_cfg
 from oamt.arena.profiles import PROFILES, exact_track
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
@@ -60,6 +63,13 @@ def test_every_arena_fits_its_ground(ground: str, robot: str) -> None:
     # the preset's backend, as building the env resolves it
     cfg.sim.physics = cfg.sim.physics.default  # ty: ignore[missing-attribute]
     GROUNDS[ground].add(cfg, cfg.arena.patch)
+
+
+def test_the_g1_walks_the_paths_and_profiles_that_go_forward_only() -> None:
+    paths = cast(ArenaPathCommandCfg, paths_env_cfg("ice", "G1").commands.base_velocity).paths
+    assert set(paths) == {"square_left", "square_right", "circle_left", "circle_right"}
+    profiles = cast(ArenaProfileCommandCfg, profiles_env_cfg("ice", "G1").commands.base_velocity)
+    assert set(profiles.profiles) == set(PROFILES) - {"backward", "sideways"}
 
 
 def test_every_path_and_profile_tracked_exactly_stays_inside_the_arena() -> None:

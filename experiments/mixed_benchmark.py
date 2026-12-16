@@ -1,6 +1,6 @@
 """The Mixed benchmark: the Mixed tiles, the material and long strips, the course, and the arena paths and tracking.
 
-The tiles run on PhysX and on Newton; the arena tasks are the ANYmal-D's only.
+The tiles run on PhysX and on Newton.
 
 Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ...
 [--tiles-only oracle=<rma phase-1 run>/model_1499.pt] [--robot G1]`; a label given several times (one checkpoint per
@@ -55,7 +55,7 @@ def conditions(robot: Robot) -> dict[str, tuple[str, list[str]]]:
         **{
             f"{kind.lower()}_{g}": (arena_task(kind, g, robot), ARENA_ARGS)
             for kind in ("Paths", "Tracking")
-            for g in (PITS if robot == "AnymalD" else ())
+            for g in PITS
         },
     }
 
@@ -190,10 +190,8 @@ def summarize(out: Path) -> None:
     sims = {"PhysX": physx, "Newton": newton}
     strips = {f"{k}_{g}": _estimates(out, f"{k}_{g}") for k in ("strip", "long") for g in PITS}
     course = _estimates(out, "course")
-    paths = {g: _estimates(out, f"paths_{g}") for g in PITS if (out / f"paths_{g}.json").exists()}
-    tracking = {
-        g: _estimates(out, f"tracking_{g}") for g in PITS if (out / f"tracking_{g}.json").exists()
-    }
+    paths = {g: _estimates(out, f"paths_{g}") for g in PITS}
+    tracking = {g: _estimates(out, f"tracking_{g}") for g in PITS}
     tables = [
         _table(
             "Mixed tiles on PhysX: fell", {g: _column(physx, f"Tiles/{g}/fell") for g in groups}, 2
@@ -242,7 +240,6 @@ def summarize(out: Path) -> None:
                 ("turn_cross_track_m", "cross-track on turns [m]"),
                 ("yaw_drift_radps", "yaw drift on straights [rad/s]"),
             )
-            if paths
         ),
         *(
             _table(
@@ -257,7 +254,6 @@ def summarize(out: Path) -> None:
                 ("fell", "fell"),
                 ("left", "left the arena"),
             )
-            if tracking
         ),
     ]
     note = (

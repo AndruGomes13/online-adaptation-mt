@@ -20,6 +20,7 @@ from oamt.arena.env import Arena
 from oamt.arena.profiles import PROFILES, Outcome, ProfileSet
 from oamt.strip.env import use_physx
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
+from oamt.tasks.g1 import bench as g1
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
@@ -85,7 +86,6 @@ class ArenaProfiles(Arena):
             rel_standing_envs=0.0,
             ranges=replace(command.ranges, heading=None),
         )
-        self.scene.num_envs = 6 * len(PROFILES)
 
 
 @configclass
@@ -93,10 +93,25 @@ class ArenaProfilesEnvCfg(ArenaProfiles, BenchFlatEnvCfg):
     """The flat benchmark task tracking the arena's command profiles."""
 
 
-def profiles_env_cfg(ground: str) -> ArenaProfiles:
-    cfg = ArenaProfilesEnvCfg()
+@configclass
+class G1ArenaProfilesEnvCfg(ArenaProfiles, g1.G1BenchEnvCfg):
+    """The G1's benchmark task tracking the arena's command profiles."""
+
+
+def profiles_env_cfg(ground: str, robot: str = "AnymalD") -> ArenaProfiles:
+    """`robot` tracking the profiles on `ground`: 6 runs of each, on gravel 2.
+
+    The G1 walks forward only, so it tracks the profiles without backward or sideways walking. Overriding the
+    profiles later keeps this number of envs: set `scene.num_envs` to match.
+    """
+    cfg = {"AnymalD": ArenaProfilesEnvCfg, "G1": G1ArenaProfilesEnvCfg}[robot]()
     cfg.arena.ground = ground
+    command = cast(ArenaProfileCommandCfg, cfg.commands.base_velocity)
+    if robot == "G1":
+        command.profiles = [name for name in PROFILES if name not in ("backward", "sideways")]
+    runs = 6
     if ground == "gravel":
         use_physx(cfg)
-        cfg.scene.num_envs = 2 * len(PROFILES)  # ~3.5k stones each
+        runs = 2  # ~3.5k stones each
+    cfg.scene.num_envs = runs * len(command.profiles)
     return cfg

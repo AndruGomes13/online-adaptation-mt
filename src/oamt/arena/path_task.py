@@ -20,6 +20,7 @@ from oamt.arena.env import Arena, base_pos
 from oamt.arena.paths import PATHS, Outcome, PathSet, closest, pursue
 from oamt.strip.env import heading_pi, use_physx
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
+from oamt.tasks.g1 import bench as g1
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv
@@ -126,10 +127,22 @@ class ArenaPathsEnvCfg(ArenaPaths, BenchFlatEnvCfg):
     """The flat benchmark task following the arena's paths."""
 
 
-def paths_env_cfg(ground: str) -> ArenaPaths:
-    cfg = ArenaPathsEnvCfg()
+@configclass
+class G1ArenaPathsEnvCfg(ArenaPaths, g1.G1BenchEnvCfg):
+    """The G1's benchmark task following the arena's paths."""
+
+
+def paths_env_cfg(ground: str, robot: str = "AnymalD") -> ArenaPaths:
+    """`robot` following the paths on `ground`: 4 runs of each (path, speed) pair, on gravel 1.
+
+    The G1 walks forward only, so it follows the paths that face along. Overriding the paths or speeds later keeps
+    this number of envs: set `scene.num_envs` to match.
+    """
+    cfg = {"AnymalD": ArenaPathsEnvCfg, "G1": G1ArenaPathsEnvCfg}[robot]()
     cfg.arena.ground = ground
     command = cast(ArenaPathCommandCfg, cfg.commands.base_velocity)
+    if robot == "G1":
+        command.paths = [name for name, spec in PATHS.items() if spec.facing]
     runs = 4
     if ground == "gravel":
         use_physx(cfg)
