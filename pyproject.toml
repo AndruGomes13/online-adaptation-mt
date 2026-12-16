@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Online adaptation of legged-robot policies with learned world models, on Isaac Lab 3"
 readme = "README.md"
 requires-python = "==3.12.*"
+# Before raising isaaclab or newton: docs/upgrading.md
 dependencies = [
   "cyclopts>=4.16.1",
   "gymnasium",

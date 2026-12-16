@@ -42,6 +42,7 @@ class ArenaCfg:
     arrived: float = 0.3  # [m]
     speed: tuple[float, float] = (0.3, 1.0)  # [m/s]
     direction: tuple[float, float] = (-math.pi, math.pi)  # [rad] of walking in the base frame
+    yaw: tuple[float, float] = (-math.pi, math.pi)  # [rad] the robot spawns facing
     max_time: float = 20.0  # [s]
 
     @property
@@ -108,7 +109,7 @@ class ArenaVelocityCommand(UniformVelocityCommand):
         self.is_standing_env[env_ids] = standing
 
     def _update_command(self) -> None:
-        pos = _base_pos(self._env)[:, :2]
+        pos = base_pos(self._env)[:, :2]
         arrived = (pos - self.target).norm(dim=1) < self.arena.arrived
         self.time_left.masked_fill_(arrived, 0.0)  # resampled next step
         self.metrics["targets_reached"] += arrived
@@ -124,7 +125,7 @@ class ArenaVelocityCommand(UniformVelocityCommand):
         self.vel_command_b[:] = command * ~self.is_standing_env[:, None]
 
 
-def _base_pos(env: ManagerBasedEnv) -> torch.Tensor:
+def base_pos(env: ManagerBasedEnv) -> torch.Tensor:
     return env.scene["robot"].data.root_pos_w.torch - env.scene.env_origins
 
 
@@ -133,19 +134,18 @@ def fell(env: ManagerBasedRLEnv) -> torch.Tensor:
     arena = cast(Arena, env.cfg).arena
     floor = -arena.depth if GROUNDS[arena.ground].stands_on_floor else 0.0
     tilted = env.scene["robot"].data.projected_gravity_b.torch[:, 2] > FALL_GRAVITY_Z
-    return tilted | (_base_pos(env)[:, 2] - floor < ARENA_FALL_HEIGHT)
+    return tilted | (base_pos(env)[:, 2] - floor < ARENA_FALL_HEIGHT)
 
 
 def ended(env: ManagerBasedRLEnv, threshold: float, sensor_cfg: SceneEntityCfg) -> torch.Tensor:
     """The termination label: the base's contact (`external_contact`), or the arena's own fall or divergence."""
-    return (
-        oamt_mdp.external_contact(env, threshold, sensor_cfg) | (fell(env) | diverged(env))[:, None]
-    )
+    contact = oamt_mdp.external_contact(env, threshold, sensor_cfg)
+    return contact | (fell(env) | diverged(env))[:, None]
 
 
 def left(env: ManagerBasedRLEnv) -> torch.Tensor:
     arena = cast(Arena, env.cfg).arena
-    return (_base_pos(env)[:, :2].abs() > arena.size / 2 + arena.reach).any(dim=1)
+    return (base_pos(env)[:, :2].abs() > arena.size / 2 + arena.reach).any(dim=1)
 
 
 @configclass
@@ -207,9 +207,7 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
         for term in vars(observations.labels).values():
             if isinstance(term, ObservationTermCfg):
                 term.func = oamt_mdp.external_contact
-        observations.labels.base_contact.func = (
-            ended  # the last label, which the world model reads as termination
-        )
+        observations.labels.base_contact.func = ended
         # the bench's rewards as its __post_init__ left them, but for turning, which the arena's steering needs, and
         # joint accelerations, which on ice outweigh the tracking terms and teach the policy to stand still
         self.rewards.track_ang_vel_z_exp.weight = 1.0
@@ -231,7 +229,7 @@ def arena_env_cfg(ground: str, robot: str = "AnymalD", world_model: bool = False
     if world_model and robot != "AnymalD":
         raise ValueError("the arena's world-model variant exists for the ANYmal-D only")
     if world_model and ground == "gravel":
-        # PhysX takes one filter partner per sensor body, so the robot touching itself would count as contacts
+        # PhysX takes one partner per filter expression and `ROBOT_PARTNERS` is one for all of the robot's bodies
         raise ValueError("the arena's world-model variant needs Newton; gravel runs on PhysX")
     if world_model:
         cfg = ArenaWorldModelEnvCfg()

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-
 from isaaclab.envs import ManagerBasedRLEnv
 
 from oamt.arena.env import Arena
@@ -29,7 +27,7 @@ class ArenaEnv(ManagerBasedRLEnv):
         cfg.walk(0.0, arena.size + 2 * arena.border, ground.contact_margin)
         drop = arena.depth if arena.ground == "water" else 0.0  # onto the pool's floor
         cfg.events.reset_base.params["pose_range"] = {
-            "yaw": (-math.pi, math.pi),
+            "yaw": arena.yaw,
             "z": (-drop, -drop),
         }
         cfg.episode_length_s = arena.max_time
