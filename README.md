@@ -56,6 +56,8 @@ uv run oamt-eval Oamt-Arena-Snow-AnymalD ppo=<run>/model_1499.pt --num-envs 32 -
 # The arena as a place to learn (ANYmal-D, Newton grounds): -WorldModel adds the contact sensor, rewards and world-model groups back;
 # record a policy there, one CSV per episode
 uv run oamt-rwm record Oamt-Arena-Snow-AnymalD-WorldModel <run>/model_1499.pt logs/rwm_data/arena_snow --num-envs 64 --num-steps 3000
+# or train plain PPO on that ground, from scratch
+uv run oamt-train --task Oamt-Arena-Snow-AnymalD-WorldModel --agent rsl_rl_ppo_cfg_entry_point --num_envs 4096
 # Arena paths: from the centre, squares and circles turning left and right, and the square walked facing +x (sideways and
 # backward); pure pursuit that stops and turns at the corners. Per run: done/fell/left/stuck, time over nominal,
 # cross-track on straights and turns, speed, and the yaw drift on straights (the policy's own turning). Perfect tracking

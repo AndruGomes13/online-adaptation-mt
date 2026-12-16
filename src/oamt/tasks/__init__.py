@@ -179,6 +179,8 @@ for _ground in (g for g in PITS if g != "gravel"):  # gravel runs on PhysX: `are
                 "oamt.arena.env:arena_env_cfg", _ground, "AnymalD", True
             ),
             "rsl_rl_cfg_entry_point": f"{_RWM}:BenchRoughRwmURunnerCfg",
+            # plain PPO on the ground itself: `oamt-train --agent rsl_rl_ppo_cfg_entry_point`
+            "rsl_rl_ppo_cfg_entry_point": f"{_BENCH}:ArenaPPORunnerCfg",
         },
     )
 

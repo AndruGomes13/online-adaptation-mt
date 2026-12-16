@@ -117,6 +117,11 @@ class BenchFlatPPORunnerCfg(BenchPPORunnerCfg):
 
 
 @configclass
+class ArenaPPORunnerCfg(BenchPPORunnerCfg):
+    experiment_name = "anymal_d_arena"
+
+
+@configclass
 class BenchFlatSymPPORunnerCfg(BenchFlatPPORunnerCfg):
     experiment_name = "anymal_d_bench_flat_sym"
 
