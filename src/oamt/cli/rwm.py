@@ -28,6 +28,7 @@ from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import check_overrides  # noqa: E402
+from oamt.rwm.algorithms.mbpo_ppo import MBPOPPO  # noqa: E402
 from oamt.rwm.cfg import RslRlMbpoPpoRunnerCfg  # noqa: E402
 from oamt.rwm.env.dataset_env import DatasetEnv  # noqa: E402
 
@@ -142,6 +143,72 @@ def record(
     terminal = data[..., -1]
     falls = int(np.count_nonzero(np.isfinite(terminal) & (terminal > 0.5)))
     print(f"{data.shape[0]} x {num_steps} steps, {spans} files, {falls} falls -> {output}")  # noqa: T201  # CLI report
+
+
+@app.command
+def forecast(
+    task: str,
+    dataset: Path,
+    world_model: Path,
+    *,
+    horizons: tuple[int, ...] = (1, 50, 400),
+    num_envs: int = 64,
+    num_trajectories: int = 1000,
+    seed: int = 42,
+    device: str = "cuda:0",
+    overrides: tuple[str, ...] = (),
+) -> None:
+    """Relative error of a world model's autoregressive forecasts along a dataset's recorded actions.
+
+    Each forecast is conditioned on the recorded history before its start, then rolls the model's mean prediction
+    forward under the recorded actions, as the learner's own evaluation does: the summed absolute error of the
+    normalized states over the summed absolute normalized targets.
+
+    Args:
+        task: A `-WorldModel` task whose runner config builds the world model of the checkpoint.
+        dataset: CSV file or directory of CSV files (`oamt-rwm record`).
+        world_model: Checkpoint with a world model.
+        horizons: Forecast lengths [control steps]; a dataset needs episodes of 31 steps more than the longest.
+        num_envs: Dataset segments replayed in parallel to fill replay.
+        num_trajectories: Forecasts per horizon.
+        seed: Torch seed of the sampled forecasts.
+        device: Evaluation device.
+        overrides: Extra `key=value` config overrides; repeat the flag.
+    """
+    env_cfg, agent_cfg = resolve_task_config(task, "rsl_rl_cfg_entry_point", overrides=overrides)
+    check_overrides(env_cfg, agent_cfg, overrides)
+    agent_cfg = cast(
+        RslRlMbpoPpoRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
+    )
+    agent_cfg.device = device
+    # replay stores the recorded actions; nothing is fitted or imagined
+    agent_cfg.obs_groups["prev_action"] = ["prev_action"]
+    algorithm = agent_cfg.algorithm
+    algorithm.world_model_cfg.load_path = str(world_model.resolve())
+    algorithm.use_real_rollouts = False
+    algorithm.num_imagined_envs = 1  # MBPOPPO refuses to train on nothing; nothing is trained here
+    env = DatasetEnv(env_cfg, agent_cfg, str(dataset.resolve()), num_envs, device)
+    algorithm.world_model_cfg.replay_buffer_capacity = num_envs * (int(env.max_episode_length) + 1)
+    alg = cast(MBPOPPO, create_rsl_rl_runner(env, agent_cfg).alg)
+    torch.manual_seed(seed)
+    with torch.inference_mode():
+        obs = env.get_observations().to(device)
+        for _ in range(env.max_episode_length):
+            alg.act(obs)
+            obs, rewards, dones, extras = env.step(torch.zeros(num_envs, env.num_actions))
+            alg.process_env_step(obs, rewards, dones, extras)
+    dynamics = alg.dynamics
+    dynamics.num_eval_trajectories = num_trajectories
+    for horizon in horizons:
+        dynamics.eval_trajectory_length = horizon
+        result = dynamics.evaluate()
+        if not result:
+            raise ValueError(
+                f"no episode covers a {horizon}-step forecast and its history within one of the "
+                f"{num_envs} dataset segments; try fewer `--num-envs`"
+            )
+        error = float(result["autoregressive_error"])
+        print(f"forecast {horizon:4d} steps: relative error {error:.4f}")  # noqa: T201  # CLI report
 
 
 @app.command

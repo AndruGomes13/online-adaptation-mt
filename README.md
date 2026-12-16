@@ -60,6 +60,11 @@ uv run oamt-eval Oamt-Arena-Snow-AnymalD ppo=<run>/model_1499.pt --num-envs 32 -
 uv run oamt-rwm record Oamt-Arena-Snow-AnymalD-WorldModel <run>/model_1499.pt logs/rwm_data/arena_snow --num-envs 64 --num-steps 3000
 # or train plain PPO on that ground, with a blind critic (a --checkpoint to start from needs one too)
 uv run oamt-train --task Oamt-Arena-Snow-AnymalD-Train
+# How well a world model forecasts a dataset (relative error of 1-, 50- and 400-step autoregressive forecasts)
+uv run oamt-rwm forecast Oamt-Arena-Snow-AnymalD-WorldModel logs/rwm_data/arena_snow <rwmu phase1>/model_1499.pt
+# Adapt a rough RWM-U phase-1 checkpoint to one ground: world model fitted to the arena's steps, policy updated on them
+# and in imagination
+uv run oamt-train --task Oamt-Arena-Snow-AnymalD-Adapt --num_envs 16 --checkpoint <rwmu phase1>/model_1499.pt
 # Arena paths: from the centre, squares and circles turning left and right, and the square walked facing +x (sideways and
 # backward); pure pursuit that stops and turns at the corners. Per run: done/fell/left/stuck, time over nominal,
 # cross-track on straights and turns, speed, and the yaw drift on straights (the policy's own turning). Perfect tracking
