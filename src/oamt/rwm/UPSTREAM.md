@@ -9,7 +9,7 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
 
 | here | upstream | status |
 |---|---|---|
-| `algorithms/mbpo_ppo.py` | `rsl_rl_rwm` `rsl_rl/algorithms/mbpo_ppo.py` | two adaptations, below |
+| `algorithms/mbpo_ppo.py` | `rsl_rl_rwm` `rsl_rl/algorithms/mbpo_ppo.py` | adaptations, below |
 | `extensions/recurrent_dynamics.py` | `rsl_rl_rwm` `rsl_rl/extensions/recurrent_dynamics.py` | verbatim (import paths only) |
 | `env/differentiable_task.py` | `rsl_rl_rwm` `rsl_rl/env/differentiable_task.py` | verbatim |
 | `storage/replay_buffer.py` | `rsl_rl_rwm` `rsl_rl/storage/replay_buffer.py` | verbatim; rsl_rl 6.0.0's own (used by SAC) is older |
@@ -34,6 +34,9 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
   selection (`actor`, `critic`, `iteration`, ...), with no `world_model` key and the policy loaded even when
   `load_policy=False`. `load` replaces such a selection with `get_default_load_cfg()` and the optimizer choice, which
   is what Isaac Lab 3.1 passes.
+- **`anchor_weight`** holds the policy's mean actions near those of the policy it starts from, as a loss in PPO's
+  symmetry slot (logged as the symmetry loss).
+- **`Real/episodes` and `Real/terminations`** are logged each update.
 - `**kwargs: Any` became `**kwargs: object` (the project bans `typing.Any`).
 
 ## Upstream changes that do not apply

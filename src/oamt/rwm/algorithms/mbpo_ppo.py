@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import copy
+
 import torch
 import torch.nn as nn
 import warnings
@@ -50,6 +52,7 @@ class MBPOPPO(PPO):
         max_imagined_episode_length: int = 256,
         uncertainty_penalty_weight: float = 0.0,
         use_real_rollouts: bool = True,
+        anchor_weight: float = 0.0,
         # World model optimizer parameters
         world_model_learning_rate: float = 1e-3,
         world_model_weight_decay: float = 0.0,
@@ -71,6 +74,9 @@ class MBPOPPO(PPO):
             max_imagined_episode_length: Number of steps after which an imagined episode restarts from replay.
             uncertainty_penalty_weight: Weight of the epistemic uncertainty added to the reward of each imagined step.
             use_real_rollouts: Whether the policy is also updated on the simulator rollouts.
+            anchor_weight: Weight of the squared distance between the policy's mean action and the one of the policy
+                as the first update finds it, i.e. the loaded checkpoint. A resumed run is held to the policy it
+                resumes from.
             world_model_learning_rate: Learning rate of the world model.
             world_model_weight_decay: Weight decay of the world model.
             load_policy: Whether a checkpoint provides the policy and its training state by default. False trains the
@@ -85,6 +91,8 @@ class MBPOPPO(PPO):
             raise ValueError("MBPOPPO does not support RND.")
         if kwargs.get("multi_gpu_cfg") is not None:
             raise ValueError("MBPOPPO does not support distributed training.")
+        if anchor_weight and kwargs.get("symmetry_cfg") is not None:
+            raise ValueError("MBPOPPO's anchor takes the place of the symmetry extension.")
         if imagination_storage is None and not use_real_rollouts:
             raise ValueError("MBPOPPO requires real or imagined rollouts to update the policy.")
         super().__init__(actor, critic, storage, **kwargs)
@@ -96,6 +104,7 @@ class MBPOPPO(PPO):
         self.max_imagined_episode_length = max_imagined_episode_length
         self.uncertainty_penalty_weight = uncertainty_penalty_weight
         self.use_real_rollouts = use_real_rollouts
+        self.anchor_weight = anchor_weight
         self.load_policy = load_policy
         self.load_world_model = load_world_model
         self._world_model_optimizer_cfg = {
@@ -127,6 +136,9 @@ class MBPOPPO(PPO):
             num_imagined_envs, dtype=torch.long, device=self.device
         )
         self._imagined_episode_return = torch.zeros(num_imagined_envs, device=self.device)
+        # episodes of the simulator rollout that ended since the last update, and those not by a time-out
+        self._real_episodes = torch.zeros((), dtype=torch.long, device=self.device)
+        self._real_terminations = torch.zeros((), dtype=torch.long, device=self.device)
 
     def act(self, obs: TensorDict) -> torch.Tensor:
         """Record the physical start of the transition and sample actions."""
@@ -148,6 +160,12 @@ class MBPOPPO(PPO):
         if self._transition_start is None:
             raise RuntimeError("act() must precede process_env_step().")
         step_dones = dones.reshape(-1).bool()
+        time_outs = extras.get("time_outs")
+        ended = step_dones  # a finite-horizon task passes no time-outs
+        if time_outs is not None:
+            ended = step_dones & ~time_outs.to(self.device).reshape(-1).bool()
+        self._real_episodes += step_dones.sum()
+        self._real_terminations += ended.sum()
         self.dynamics.observe(
             self._transition_start,
             obs.select(*self.obs_groups["state"]),
@@ -170,14 +188,23 @@ class MBPOPPO(PPO):
         """Fit the dynamics, imagine rollouts and run the PPO update on the real and imagined rollouts.
 
         Returns:
-            The mean losses and the statistics of the world model, the imagined rollouts and the policy update.
+            The mean losses and the statistics of the world model, the imagined rollouts and the policy update, and
+            the simulator episodes that ended since the last update, `Real/episodes`, and those not by a time-out,
+            `Real/terminations`; on a `DatasetEnv`, the replayed ones.
         """
         loss_dict, stats_dict = self._update_world_model()
+        stats_dict["Real/episodes"] = self._real_episodes.item()
+        stats_dict["Real/terminations"] = self._real_terminations.item()
+        self._real_episodes.zero_()
+        self._real_terminations.zero_()
         storages = [self.storage] if self._collects_real_rollouts else []
         if self._updates_policy and self.imagination_storage is not None and self.dynamics.ready:
             stats_dict.update(self._imagine())
             storages.append(self.imagination_storage)
         if storages:
+            if self.anchor_weight and self.symmetry is None:
+                # PPO adds the anchor's loss as a mirror loss
+                self.symmetry = _Anchor(self.actor, self.anchor_weight)
             real_storage = self.storage
             self.storage = storages[0] if len(storages) == 1 else _JointRolloutStorage(storages)  # type: ignore
             try:
@@ -462,6 +489,27 @@ class MBPOPPO(PPO):
             stats_dict["MBPO/imagined_episode_length"] = torch.cat(episode_lengths).mean().item()
             stats_dict["MBPO/imagined_episode_return"] = torch.cat(episode_returns).mean().item()
         return stats_dict
+
+
+class _Anchor:
+    """A frozen copy of the actor whose mean actions the policy is pulled toward, in PPO's symmetry slot."""
+
+    use_data_augmentation = False
+    use_mirror_loss = True
+
+    def __init__(self, actor: MLPModel, weight: float) -> None:
+        self.actor = copy.deepcopy(actor).eval().requires_grad_(False)
+        self.mirror_loss_coeff = weight
+
+    def augment_batch(self, batch: RolloutStorage.Batch, original_batch_size: int) -> None:
+        pass
+
+    def compute_loss(
+        self, actor: MLPModel, batch: RolloutStorage.Batch, original_batch_size: int
+    ) -> torch.Tensor:
+        with torch.no_grad():
+            target = self.actor(batch.observations)
+        return nn.functional.mse_loss(actor(batch.observations), target)
 
 
 class _JointRolloutStorage:

@@ -114,9 +114,14 @@ def _weights(rewards: object) -> dict[str, float]:
     }
 
 
-def test_the_world_model_arena_records_and_rewards_what_mixed_trains_with() -> None:
+def test_the_world_model_arena_records_and_rewards_what_mixed_trains_with_and_falls() -> None:
     arena, mixed = arena_env_cfg("ice", world_model=True), BenchMixedEnvCfg()
-    assert _weights(arena.rewards) == _weights(mixed.rewards)
+    assert _weights(arena.rewards) == {
+        **_weights(mixed.rewards),
+        "track_ang_vel_z_exp": 1.0,
+        "dof_acc_l2": -2.5e-8,
+        "termination_penalty": -2000.0,
+    }
     for group in ("state", "goal", "labels"):
         assert (
             _terms(getattr(arena.observations, group)).keys()
@@ -135,6 +140,13 @@ def test_the_world_model_arena_records_and_rewards_what_mixed_trains_with() -> N
     assert arena.compute_final_obs
     with pytest.raises(ValueError, match="needs Newton"):
         arena_env_cfg("gravel", world_model=True)
+
+
+def test_only_the_learning_arena_on_a_flush_ground_sends_robots_onto_the_frame() -> None:
+    learning = arena_env_cfg("snow", world_model=True).arena
+    assert learning.margin < 0.0 and learning.reach == learning.border
+    for cfg in (arena_env_cfg("snow"), arena_env_cfg("water", world_model=True)):
+        assert (cfg.arena.margin, cfg.arena.reach) == (ArenaCfg().margin, 0.0)
 
 
 def test_the_g1_walks_the_paths_and_profiles_that_go_forward_only() -> None:
