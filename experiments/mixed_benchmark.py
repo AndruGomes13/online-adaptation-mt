@@ -235,6 +235,8 @@ def summarize(out: Path) -> None:
             )
             for key, title in (
                 ("done", "done"),
+                ("fell", "fell"),
+                ("left", "left the arena"),
                 ("time_ratio", "time over nominal (runs done)"),
                 ("cross_track_m", "cross-track on straights [m]"),
                 ("turn_cross_track_m", "cross-track on turns [m]"),
