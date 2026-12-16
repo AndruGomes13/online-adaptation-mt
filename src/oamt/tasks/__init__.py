@@ -116,6 +116,12 @@ for _task_id, _module, _env, _runner in [
         "G1BenchFlatVariedRwmEnvCfg",
         "G1BenchFlatVariedRwmURunnerCfg",
     ),
+    (
+        "Oamt-Bench-Mixed-RwmU-G1",
+        _G1_VARIED,
+        "G1BenchMixedRwmEnvCfg",
+        "G1BenchMixedRwmURunnerCfg",
+    ),
 ]:
     gym.register(
         id=_task_id,

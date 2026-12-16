@@ -1,8 +1,12 @@
-"""RWM-U for the G1 on flat ground of varied stiffness and friction, and its adaptation in the arena."""
+"""RWM-U for the G1 on the Mixed ground and on its flat tiles alone (Flat-Varied), and its adaptation in the arena."""
 
 from isaaclab.utils import configclass
 
-from oamt.tasks.g1.bench import G1BenchFlatVariedEnvCfg, G1BenchMixedPPORunnerCfg
+from oamt.tasks.g1.bench import (
+    G1BenchFlatVariedEnvCfg,
+    G1BenchMixedEnvCfg,
+    G1BenchMixedPPORunnerCfg,
+)
 from oamt.tasks.g1.rwm import G1FlatWorldModelRunnerCfg, joint_values
 
 # Normalizers of the world-model state, in STATE_MEAN's layout, from 128k steps of a blind Mixed policy on varied flat
@@ -84,6 +88,13 @@ class G1BenchFlatVariedRwmEnvCfg(G1BenchFlatVariedEnvCfg):
 
 
 @configclass
+class G1BenchMixedRwmEnvCfg(G1BenchMixedEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.compute_final_obs = True  # as on Flat-Varied
+
+
+@configclass
 class G1BenchFlatVariedRwmURunnerCfg(G1FlatWorldModelRunnerCfg):
     """Phase 1: the benchmark's PPO with an ensemble of five world models fitted alongside."""
 
@@ -103,8 +114,23 @@ class G1BenchFlatVariedRwmURunnerCfg(G1FlatWorldModelRunnerCfg):
 
 
 @configclass
+class G1BenchMixedRwmURunnerCfg(G1BenchFlatVariedRwmURunnerCfg):
+    """On Mixed.
+
+    With `--checkpoint <Mixed PPO>` and `agent.algorithm.load_world_model=False`, it goes on from that policy and fits
+    a new world model to it, in fewer iterations.
+    """
+
+    experiment_name = "g1_bench_mixed_rwm_u"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.max_iterations = G1BenchMixedPPORunnerCfg().max_iterations
+
+
+@configclass
 class G1ArenaAdaptRunnerCfg(G1BenchFlatVariedRwmURunnerCfg):
-    """The ANYmal-D's `ArenaAdaptRunnerCfg` for the G1, `--checkpoint <Flat-Varied RWM-U phase 1>`."""
+    """The ANYmal-D's `ArenaAdaptRunnerCfg` for the G1, `--checkpoint <Mixed or Flat-Varied RWM-U phase 1>`."""
 
     experiment_name = "g1_arena_adapt"
     run_name = "adapt"
