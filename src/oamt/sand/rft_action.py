@@ -267,7 +267,8 @@ class ElastoplasticCfg:
     """The spring that holds a body to its anchor in the sand until 3D-RFT yields (`oamt.sand.rft_kernels`).
 
     Explicit at the physics step dt on a link of mass m, it is stable for K dt^2 / m well under 4 and C dt / m under 1.
-    The drag is capped at the sand's resistance.
+    The drag is capped at the sand's resistance and light (5% of critical under 15 kg), so firm sand bounces: below
+    yield it gives a slow press of 147 N back its 1.1 J, 17% of the work at rho_c 500 and 88% at 3310.
     """
 
     stiffness: float = 1.0e4  # K [N/m]

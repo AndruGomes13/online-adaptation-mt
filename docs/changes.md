@@ -105,9 +105,9 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 - The wrench lever stays hand-computed about the CoM: Isaac Lab 3's composer `positions=` path takes one point per
   body, so it cannot carry a distributed load's moment. The wrench is applied per physics substep on PhysX and once
   per env step on Newton (Newton handles the decimation itself).
-- `NEWTON_SAND_MU06` keeps the old repo's fit numbers; `reset_root_on_sand` and the preset wait for the first sand
-  task (`Bench-Sand` is deferred). `RFT_COEFFICIENTS` and the basis order match the paper's SI Table S3 term for term
-  (rechecked against the PNAS supplement; no `c3^16` typo here).
+- `NEWTON_SAND_MU06` takes that fit's xi (its `mu_surf` and `v_eps` stay the old repo's); `reset_root_on_sand` and
+  the preset wait for the first sand task (`Bench-Sand` is deferred). `RFT_COEFFICIENTS` and the basis order match the
+  paper's SI Table S3 term for term (rechecked against the PNAS supplement; no `c3^16` typo here).
 - The wrench is a Warp kernel (`rft_kernels.rft_wrench`): one thread per element, a skip for elements above the sand,
   atomic sums per body. On a 4090 with 4096 envs it costs 0.12-0.13 ms per substep against torch's 4-4.7 ms, for the
   same forces (3e-7 relative).
@@ -117,7 +117,9 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
 - Elastoplastic 3D-RFT (`ElastoplasticCfg`, on in Mixed-Sand): pure 3D-RFT, applied explicitly per 5 ms substep to
   a 0.3 kg foot, chatters at ~1.5 m/s. Instead each body in the sand holds to an anchor by a 10^4 N/m spring that
   yields at 3D-RFT's resistance, plus a 40 N s/m drag capped at that resistance (it also acts while the sand
-  yields). A standing ANYmal's feet in sand move at 0.3 m/s RMS (0.2 on rigid ground).
+  yields). A standing ANYmal's feet in sand move at 0.3 m/s RMS (0.2 on rigid ground). Below yield the spring gives
+  its energy back, so firm sand bounces: after a slow press of a foot to 147 N, 17% of the work returns at rho_c 500,
+  37% at 1150 and 88% at 3310.
 - Mixed-Sand (`Oamt-Bench-Mixed-Sand-AnymalD`, PPO): the Mixed terrain with 5 of its 20 columns as sand pits (5
   compliant, 10 rough), 5 cm deep in the first curriculum row to 30 cm in the last; a pit is a rigid floor and rim.
   The contact sensor does not see the sand, so the air-time reward also counts a foot the sand pushes over 1 N as in

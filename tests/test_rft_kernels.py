@@ -141,6 +141,7 @@ def _reference_wrench(
     lin_vel: torch.Tensor,
     ang_vel: torch.Tensor,
     v_eps: float,
+    plastic: bool,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Force and moment about the CoM of each sand body moving at `lin_vel`, `ang_vel`."""
     ids = SAND_BODIES[elem_body]
@@ -151,7 +152,7 @@ def _reference_wrench(
     vel = lin_vel[:, elem_body] + torch.linalg.cross(ang_vel[:, elem_body], r, dim=-1)
     in_pit = (p[..., 0] < -0.05) & (p[..., 0] > -8.0 + 0.05)
     depth = (-p[..., 2]).clamp(min=0.0) * in_pit
-    alpha = rft3d.rft_alpha(n, vel, s["xi"][:, None], s["mu"][:, None], v_eps, True)
+    alpha = rft3d.rft_alpha(n, vel, s["xi"][:, None], s["mu"][:, None], v_eps, plastic)
     d_force = alpha * (depth * grid.areas)[..., None]
     lever = p - s["com"][:, ids]
     shape = (NUM_ENVS, len(SAND_BODIES))
@@ -173,9 +174,8 @@ def _element_inputs(grid: rft3d.SurfaceGrid, elem_body: torch.Tensor) -> list[ob
     ]
 
 
-def test_wrench_matches_torch_reference_across_a_tile_edge() -> None:
-    """The elements on the pit's side of its rim alone carry the load."""
-    s = _scene(seed=1, z0=-0.08)
+def _box_and_sphere() -> tuple[rft3d.SurfaceGrid, torch.Tensor]:
+    """The elements of the first sand body, a box, and of the second, a sphere, and the body of each."""
     box = rft3d.box_surface_grid((-0.1, -0.04, -0.03), (0.1, 0.04, 0.03), per_face=5)
     sphere = rft3d.sphere_surface_grid(0.03, 64)
     grid = rft3d.SurfaceGrid(
@@ -183,8 +183,25 @@ def test_wrench_matches_torch_reference_across_a_tile_edge() -> None:
         torch.cat((box.normals, sphere.normals)),
         torch.cat((box.areas, sphere.areas)),
     )
-    elem_body = torch.cat((torch.zeros(len(box.areas)), torch.ones(len(sphere.areas)))).long()
+    return grid, torch.cat((torch.zeros(len(box.areas)), torch.ones(len(sphere.areas)))).long()
 
+
+def _assert_wrench(
+    force: wp.array2d[wp.vec3],
+    torque: wp.array2d[wp.vec3],
+    expected_f: torch.Tensor,
+    expected_t: torch.Tensor,
+) -> None:
+    scale = float(expected_f.norm(dim=-1).max())
+    assert scale > 10.0  # some bodies are sunk in the pit
+    torch.testing.assert_close(wp.to_torch(force), expected_f, atol=1.0e-4 * scale, rtol=1.0e-4)
+    torch.testing.assert_close(wp.to_torch(torque), expected_t, atol=1.0e-5 * scale, rtol=1.0e-4)
+
+
+def test_wrench_matches_torch_reference_across_a_tile_edge() -> None:
+    """The elements on the pit's side of its rim alone carry the load."""
+    s = _scene(seed=1, z0=-0.08)
+    grid, elem_body = _box_and_sphere()
     force = wp.zeros((NUM_ENVS, 2), dtype=wp.vec3, device=DEVICE)
     torque = wp.zeros((NUM_ENVS, 2), dtype=wp.vec3, device=DEVICE)
     xi, mu, pos, quat = _body_inputs(s)
@@ -207,13 +224,38 @@ def test_wrench_matches_torch_reference_across_a_tile_edge() -> None:
     )
 
     lin_vel, ang_vel = s["lin_vel"][:, SAND_BODIES], s["ang_vel"][:, SAND_BODIES]
-    expected_f, expected_t = _reference_wrench(s, grid, elem_body, lin_vel, ang_vel, 0.01)
-    scale = float(expected_f.norm(dim=-1).max())
-    assert scale > 10.0  # some bodies are sunk in the pit
-    torch.testing.assert_close(wp.to_torch(force), expected_f, atol=1.0e-4 * scale, rtol=1.0e-4)
-    torch.testing.assert_close(wp.to_torch(torque), expected_t, atol=1.0e-5 * scale, rtol=1.0e-4)
+    expected_f, expected_t = _reference_wrench(s, grid, elem_body, lin_vel, ang_vel, 0.01, True)
+    _assert_wrench(force, torque, expected_f, expected_t)
     beyond = s["pos"][:, SAND_BODIES, 0] > 0.2
     assert beyond.any() and float(wp.to_torch(force)[beyond].abs().max()) == 0.0
+
+
+def test_yield_matches_torch_reference_for_motion_away_from_the_anchor() -> None:
+    s = _scene(seed=2, z0=-0.08)
+    grid, elem_body = _box_and_sphere()
+    com = s["com"][:, SAND_BODIES]
+    away = torch.randn(com.shape, generator=torch.Generator().manual_seed(3))
+    force = wp.zeros((NUM_ENVS, 2), dtype=wp.vec3, device=DEVICE)
+    torque = wp.zeros((NUM_ENVS, 2), dtype=wp.vec3, device=DEVICE)
+    submerged = wp.zeros((NUM_ENVS, 2), dtype=wp.int32, device=DEVICE)
+    wp.launch(
+        rft_kernels.rft_yield,
+        dim=(NUM_ENVS, len(grid.areas)),
+        inputs=[
+            _pit(),
+            *_body_inputs(s),
+            _vec3(s["com"]),
+            *_element_inputs(grid, elem_body),
+            _vec3(com - 0.01 * away),
+        ],
+        outputs=[force, torque, submerged],
+        device=DEVICE,
+    )
+    direction = away / away.norm(dim=-1, keepdim=True)
+    still = torch.zeros_like(direction)
+    expected_f, expected_t = _reference_wrench(s, grid, elem_body, direction, still, 0.0, False)
+    _assert_wrench(force, torque, expected_f, expected_t)
+    assert (wp.to_torch(submerged)[expected_f.norm(dim=-1) > 0.0] > 0).all()
 
 
 def test_elastoplastic_update_holds_yields_and_lets_go() -> None:
