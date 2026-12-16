@@ -61,8 +61,8 @@ recorder. `oamt-rwm record` writes the same columns from any checkpoint on a `-W
 step holding the state, the policy action that led to it and the labels observed with it. It writes one file per
 episode, `state_action_data_<env>_<episode>.csv`, whose last row is the state and labels before the reset (the same
 reset-only `final_obs` as above). Episodes get a time limit beyond the recording, but a task may end them sooner:
-the arena at its time limit, when the robot leaves it, falls (`fell`) or diverges. Only a base contact sets the
-termination label, so those episodes end as time-outs.
+the arena at its time limit, when the robot leaves it, falls (`fell`) or diverges. A fall sets the termination label;
+leaving ends as a time-out, and so does a divergence, whose non-finite row is not written.
 
 `DatasetEnv` deviates from upstream in two ways. Each file's last row ends an episode (a time-out), and so does a set
 termination label (a termination): upstream concatenates the files and splits them into equal segments, so a segment could run

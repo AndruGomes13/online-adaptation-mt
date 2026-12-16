@@ -44,10 +44,10 @@ def _dataset_env(tmp_path: Path, episodes: list[np.ndarray], num_envs: int) -> D
     return DatasetEnv(env_cfg, agent_cfg, str(tmp_path), num_envs)
 
 
-def test_the_recorder_cuts_after_each_reset() -> None:
-    rows = np.arange(6)[:, None]
+def test_the_recorder_cuts_after_each_reset_and_drops_a_diverged_state() -> None:
+    rows = np.array([0, 1, 2, 3, np.nan, 5])[:, None]
     ends = np.array([False, True, False, False, True, True])
-    assert [part[:, 0].tolist() for part in split_episodes(rows, ends)] == [[0, 1], [2, 3, 4], [5]]
+    assert [part[:, 0].tolist() for part in split_episodes(rows, ends)] == [[0, 1], [2, 3], [5]]
 
 
 def _walk(env: DatasetEnv, num_steps: int) -> list[list[tuple[int, int, str]]]:
