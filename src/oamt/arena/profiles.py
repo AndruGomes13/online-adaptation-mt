@@ -5,11 +5,12 @@ no controller closes the loop, so every policy gets the same commands. Each env 
 the arena's centre. The profiles stay inside the arena when tracked exactly: turning in place, one full circle each
 (so that one circle's drift does not carry the robot out on the next), and walks that come back.
 
-Per segment, over its steady part (`SETTLE` after its start to its end): the mean planar velocity's distance from the
-commanded one and the mean yaw rate minus the commanded one (signed, so a turning bias shows). And the
+Per segment the run completed, over its steady part (`SETTLE` after its start to its end): the mean planar velocity's
+distance from the commanded one and the mean yaw rate minus the commanded one (signed, so a turning bias shows). And the
 response time: from the segment's start until the velocity, smoothed over `SMOOTHING`, has gone `RESPONDED` of the way
-from the previous command to this one, along the step (what the step does not change does not count). It is capped
-at `RESPONSE_CAP`, which a run that never responds counts, so that every segment weighs the same. The smoothing
+from where it was at that start to this command, along the step from the previous command (what the step does not change
+does not count). It is capped at `RESPONSE_CAP`, which a run that never responds counts. A robot that is already there,
+as one that never moved is when told to stop, has nothing to respond to and gets no response time. The smoothing
 adds its own lag: a robot that matched each command at once would still take about 0.3 s, and the step the new
 command acts in counts too (one control step). The step mixes m/s and rad/s: a robot that turns onto a circle at once
 but speeds up slowly has partly responded.
@@ -30,7 +31,7 @@ SETTLE = 1.0  # [s] after a segment's start, where its steady part begins
 SMOOTHING = 0.2  # [s] time constant of the smoothed velocity the response time reads
 RESPONDED = 0.8  # of the step: this far along it, the robot has responded
 RESPONSE_CAP = 2.0  # [s] no longer than the shortest segment with a step
-MIN_STEP = 0.2  # [m/s, rad/s] a smaller step has no response time
+MIN_STEP = 0.2  # [m/s, rad/s] a robot closer than this to the new command has no response time
 
 
 @dataclass(frozen=True)
@@ -123,8 +124,8 @@ def exact_track(
 class ProfileSet:
     """Profiles as tensors, padded with zero-length segments.
 
-    `start (Q, S)` and `end (Q, S)` [s] of each segment, its `command (Q, S, 3)`, the `step (Q, S)` to it from the
-    segment before, and each profile's `duration (Q,)`.
+    `start (Q, S)` and `end (Q, S)` [s] of each segment, its `command (Q, S, 3)`, the `direction (Q, S, 3)` of the step
+    to it from the segment before (zero for the first), and each profile's `duration (Q,)`.
     """
 
     def __init__(self, profiles: Sequence[Profile], device: torch.device | str = "cpu") -> None:
@@ -139,8 +140,8 @@ class ProfileSet:
         self.end = durations.cumsum(dim=1).to(device)
         self.start = self.end - durations.to(device)
         self.duration = self.end[:, -1]
-        self.step = (self.command[:, 1:] - self.command[:, :-1]).norm(dim=-1)
-        self.step = torch.cat([torch.zeros_like(self.step[:, :1]), self.step], dim=1)
+        step = self.command.diff(dim=1, prepend=self.command[:, :1])
+        self.direction = torch.nn.functional.normalize(step, dim=-1)
 
     def segment(self, profile: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
         """The segment each env is in at `t` [s].
@@ -175,7 +176,11 @@ class ProfileTracker:
         self.outcome = torch.zeros(n, dtype=torch.long, device=device)
         self.outcome_time = torch.full((n,), math.nan, device=device)
         self.smoothed = torch.zeros(n, 3, device=device)
-        # per segment: steady steps, sums of the velocity (vx, vy, yaw rate), the response time
+        self.segment = torch.full((n,), -1, device=device)
+        self.entry = torch.zeros(n, 3, device=device)  # the smoothed velocity as the segment began
+        # per segment: how far along its step the command was as it began, steady steps, sums of the velocity (vx, vy,
+        # yaw rate), the response time
+        self.gap = torch.zeros(n, s, device=device)
         self.steps = torch.zeros(n, s, device=device)
         self.sums = torch.zeros(n, s, 3, device=device)
         self.response = torch.full((n, s), math.nan, device=device)
@@ -184,7 +189,8 @@ class ProfileTracker:
         self.profile[env_ids] = profile
         self.outcome[env_ids] = Outcome.NONE
         self.outcome_time[env_ids] = math.nan
-        for field in (self.smoothed, self.steps, self.sums):
+        self.segment[env_ids] = -1
+        for field in (self.smoothed, self.entry, self.gap, self.steps, self.sums):
             field[env_ids] = 0.0
         self.response[env_ids] = math.nan
 
@@ -214,6 +220,12 @@ class ProfileTracker:
         segment = profiles.segment(profile, t)
         start = profiles.start[profile, segment]
         command = profiles.command[profile, segment]
+        direction = profiles.direction[profile, segment]
+        begins = (active & (segment != self.segment)).nonzero()[:, 0]
+        self.segment[begins] = segment[begins]
+        self.entry[begins] = self.smoothed[begins]
+        gap = ((command - self.entry) * direction).sum(dim=1)
+        self.gap[begins, segment[begins]] = gap[begins]
         alpha = self.dt / (SMOOTHING + self.dt)
         self.smoothed.copy_(
             torch.where(active[:, None], self.smoothed + alpha * (velocity - self.smoothed), 0.0)
@@ -222,15 +234,12 @@ class ProfileTracker:
         one_hot = torch.nn.functional.one_hot(segment, self.steps.shape[1]).bool() & steady[:, None]
         self.steps += one_hot
         self.sums += torch.where(one_hot[..., None], velocity[:, None], 0.0)
-        # the response: the first time RESPONDED along the step
-        step = profiles.step[profile, segment]
-        delta = command - profiles.command[profile, (segment - 1).clamp(min=0)]
-        # NaN without a step, which never responds
-        along = ((self.smoothed - command + delta) * delta).sum(dim=1) / step**2
+        # the response: the first time RESPONDED of the gap is closed
+        closed = ((self.smoothed - self.entry) * direction).sum(dim=1)
         first = (
             active
-            & (step >= MIN_STEP)
-            & (along >= RESPONDED)
+            & (gap >= MIN_STEP)
+            & (closed >= RESPONDED * gap)
             & self.response.gather(1, segment[:, None])[:, 0].isnan()
         )
         rows = first.nonzero()[:, 0]
@@ -239,17 +248,21 @@ class ProfileTracker:
     def records(self, env_ids: torch.Tensor | None = None) -> list[dict[str, object]]:
         """One dict per env of `env_ids` (default all): profile, outcome, outcome time, and per segment metrics.
 
-        Each segment has its name, command and metrics, NaN where it has no steady part, no step to respond to, or
-        the run ended before it responded or reached `RESPONSE_CAP`.
+        Each segment has its name, command and metrics. The steady errors are NaN where the run ended before the segment
+        did: the steps on the way to a fall are not steady. The response time is NaN where there was nothing to respond
+        to, or the run ended before it responded or reached `RESPONSE_CAP`.
         """
         profiles, p = self.profiles, self.profile
         steps = self.steps[..., None]
-        mean = torch.where(steps > 0, self.sums / steps.clamp(min=1), math.nan)
+        completed = self.outcome_time[:, None] >= profiles.end[p]
+        mean = torch.where(
+            completed[..., None] & (steps > 0), self.sums / steps.clamp(min=1), math.nan
+        )
         command = profiles.command[p]
         speed_error = (mean[..., :2] - command[..., :2]).norm(dim=-1)
         yaw_error = mean[..., 2] - command[..., 2]
         capped = self.outcome_time[:, None] >= profiles.start[p] + RESPONSE_CAP
-        never = capped & (profiles.step[p] >= MIN_STEP) & self.response.isnan()
+        never = capped & (self.gap >= MIN_STEP) & self.response.isnan()
         response = torch.where(never, RESPONSE_CAP, self.response.clamp(max=RESPONSE_CAP))
         ids = slice(None) if env_ids is None else env_ids
         columns = [x[ids].tolist() for x in (command, speed_error, yaw_error, response)]

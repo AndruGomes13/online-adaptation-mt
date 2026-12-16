@@ -52,10 +52,12 @@ uv run oamt-eval Oamt-Course-AnymalD dev=<run>/model_1499.pt --physics newton_mj
 uv run oamt-eval Oamt-Arena-Snow-AnymalD ppo=<run>/model_1499.pt --num-envs 32 --episodes-per-env 2
 # Arena paths: from the centre, squares and circles turning left and right, and the square walked facing +x (sideways and
 # backward); pure pursuit that stops and turns at the corners. Per run: done/fell/left/stuck, time over nominal,
-# cross-track on straights and turns, speed, and the yaw drift on straights (the policy's own turning)
+# cross-track on straights and turns, speed, and the yaw drift on straights (the policy's own turning). Perfect tracking
+# takes 1.15 x nominal on average (the square at 1 m/s 1.42, for its corners); only the runs done count in it
 uv run oamt-eval Oamt-Arena-Paths-Ice-AnymalD ppo=<run>/model_1499.pt --episodes-per-env 1
 # Arena tracking: open-loop command profiles from the centre (turning in place, circles each way at 0.5 and 1 m/s,
-# start/stop, backward, sideways); per segment the steady speed and yaw-rate errors and the response time to its step.
+# start/stop, backward, sideways); per segment completed the steady speed and yaw-rate errors, and the response
+# time to its step (2 s if it never responds, none if the robot is already there, as a stuck one told to stop).
 # Both also as -G1, which walks forward only: the paths it faces along and the profiles without backward or sideways
 uv run oamt-eval Oamt-Arena-Tracking-Ice-AnymalD ppo=<run>/model_1499.pt --episodes-per-env 1
 # RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
