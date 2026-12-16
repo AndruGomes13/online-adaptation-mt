@@ -30,6 +30,8 @@ uv run oamt-train --task Oamt-Bench-Mixed-RwmU-Imagination-AnymalD --checkpoint 
 # Benchmark grounds: Oamt-Bench-{Flat,Compliant,Compliant-Hard,Compliant-Soft,Rough,Mixed}-AnymalD; eval on one stiffness
 uv run oamt-train --task Oamt-Bench-Compliant-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --overrides "env.scene.terrain.stiffness=[2500.0]" --overrides "env.scene.terrain.damping=[106.0]"
+# Blind on flat ground with Mixed's stiffness and friction variation, no height differences (also -G1), with symmetry
+uv run oamt-train --task Oamt-Bench-Flat-Varied-Sym-AnymalD --num_envs 4096 physics=ovphysx
 # Strip crossing (no pit, an empty pit or a ground: sand, gravel, snow, ...), the benchmark suite and the material suite
 uv run oamt-strip run <run>/model_1499.pt out.json --overrides env.strip.ground=sand --overrides env.strip.pit_depth=0.2
 uv run experiments/strip_suite.py <run>/model_1499.pt ppo_flat

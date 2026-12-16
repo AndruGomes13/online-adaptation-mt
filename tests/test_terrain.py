@@ -7,9 +7,12 @@ from isaaclab.terrains import TerrainGenerator, TerrainGeneratorCfg
 from isaaclab.terrains.config.rough import ROUGH_TERRAINS_CFG
 from isaaclab.utils import replace
 
+from oamt.tasks.anymal_d.bench import BenchFlatVariedEnvCfg, BenchMixedEnvCfg
+from oamt.tasks.g1.bench import G1BenchFlatVariedEnvCfg
 from oamt.terrain import layout
 from oamt.terrain.mixed import (
     COMPLIANT_TILE,
+    MixedTerrainImporterCfg,
     SunkenFlatTerrainCfg,
     column_sub_terrains,
     slippery_levels,
@@ -91,3 +94,15 @@ def test_slippery_tiles_spread_evenly_over_the_friction_levels() -> None:
     assert sorted(np.unique(slippery, return_counts=True)[1].tolist()) == [10, 10, 10]
     np.testing.assert_array_equal(levels, slippery_levels(60, [0.3, 0.45, 0.6], 0.5, seed=0))
     assert np.isinf(slippery_levels(60, [], 0.0, seed=0)).all()  # none by default
+
+
+@pytest.mark.parametrize("cfg_class", [BenchFlatVariedEnvCfg, G1BenchFlatVariedEnvCfg])
+def test_varied_flat_ground_is_mixed_without_the_rough_columns(cfg_class: type) -> None:
+    flat, mixed = cfg_class().scene.terrain, BenchMixedEnvCfg().scene.terrain
+    assert isinstance(flat, MixedTerrainImporterCfg) and isinstance(mixed, MixedTerrainImporterCfg)
+    assert set(column_sub_terrains(flat.terrain_generator)) == {COMPLIANT_TILE}
+    for field in ("stiffness", "damping", "friction", "slippery_share"):
+        assert getattr(flat, field) == getattr(mixed, field)
+    # without the curriculum the robots must start on every row
+    assert flat.max_init_terrain_level is None and cfg_class().curriculum.terrain_levels is None
+    assert set(ROUGH_TERRAINS_CFG.sub_terrains) < set(mixed.terrain_generator.sub_terrains)

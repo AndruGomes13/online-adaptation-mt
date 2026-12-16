@@ -24,6 +24,7 @@ from oamt.tasks.bench import (
     EventsCfgTiles,
     blind_on_physx,
     use_mixed_ground,
+    use_varied_flat_ground,
 )
 from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, anymal_symmetric_states
 from oamt.tasks.symmetry import use_symmetry
@@ -100,7 +101,19 @@ class BenchMixedEnvCfg(BenchRoughEnvCfg):
         use_mixed_ground(self)
 
 
+@configclass
+class BenchFlatVariedEnvCfg(BenchRoughEnvCfg):
+    """Blind on flat ground whose stiffness and friction vary as on Mixed."""
+
+    events: EventsCfgTiles = EventsCfgTiles()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        use_varied_flat_ground(self)
+
+
 BenchFlatSymEnvCfg = BenchFlatEnvCfg  # the runner adds the symmetry
+BenchFlatVariedSymEnvCfg = BenchFlatVariedEnvCfg  # the runner adds the symmetry
 BenchMixedSymEnvCfg = BenchMixedEnvCfg  # the runner adds the symmetry
 
 
@@ -130,6 +143,11 @@ class BenchFlatSymPPORunnerCfg(BenchFlatPPORunnerCfg):
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
         use_symmetry(self, anymal.compute_symmetric_states)
+
+
+@configclass
+class BenchFlatVariedSymPPORunnerCfg(BenchFlatSymPPORunnerCfg):
+    experiment_name = "anymal_d_bench_flat_varied_sym"
 
 
 @configclass

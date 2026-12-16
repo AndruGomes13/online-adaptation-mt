@@ -76,3 +76,14 @@ def use_mixed_ground(cfg: LocomotionVelocityRoughEnvCfg) -> None:
         "static_friction_range": DR_STATIC_FRICTION,
         "dynamic_friction_range": DR_DYNAMIC_FRICTION,
     }
+
+
+def use_varied_flat_ground(cfg: LocomotionVelocityRoughEnvCfg) -> None:
+    """The Mixed ground's flat tiles alone: their stiffness, slippery share and robot friction, but no height differences."""
+    use_mixed_ground(cfg)
+    terrain = cfg.scene.terrain
+    assert terrain.terrain_generator is not None
+    terrain.terrain_generator.sub_terrains = {COMPLIANT_TILE: SunkenFlatTerrainCfg(proportion=1.0)}
+    # every row is equally hard: spawn on all of them and drop the curriculum
+    terrain.max_init_terrain_level = None
+    cfg.curriculum.terrain_levels = None
