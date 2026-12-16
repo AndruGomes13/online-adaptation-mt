@@ -271,3 +271,20 @@ class BenchMixedRwmUImaginationRunnerCfg(BenchMixedRwmImaginationRunnerCfg):
         super().__post_init__()
         _ensemble(self.algorithm)
         self.algorithm.uncertainty_penalty_weight = -0.02
+
+
+@configclass
+class ArenaAdaptRunnerCfg(BenchMixedRwmUImaginationRunnerCfg):
+    """Adaptation to one arena ground, `--checkpoint <Mixed RWM-U phase 1>`: its policy and world model go on learning.
+
+    The world model is fitted to the arena's real steps; the policy is updated on them and on rollouts imagined from
+    them, penalized with the ensemble's disagreement. Its real-step budget is the env count x 24 x the iterations.
+    """
+
+    experiment_name = "anymal_d_arena_adapt"
+    run_name = "adapt"
+    max_iterations = 500
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.algorithm.load_policy = True
