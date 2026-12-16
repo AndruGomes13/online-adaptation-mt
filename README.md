@@ -55,6 +55,10 @@ uv run oamt-eval Oamt-Arena-Snow-AnymalD ppo=<run>/model_1499.pt --num-envs 32 -
 # cross-track on straights and turns, speed, and the yaw drift on straights (the policy's own turning). Perfect tracking
 # takes 1.15 x nominal on average (the square at 1 m/s 1.42, for its corners); only the runs done count in it
 uv run oamt-eval Oamt-Arena-Paths-Ice-AnymalD ppo=<run>/model_1499.pt --num-envs 40 --episodes-per-env 1
+# Arena tracking: open-loop command profiles from the centre (turning in place, circles each way at 0.5 and 1 m/s,
+# start/stop, backward, sideways); per segment completed the steady speed and yaw-rate errors, and the response
+# time to its step (2 s if it never responds, none if the robot is already there, as a stuck one told to stop)
+uv run oamt-eval Oamt-Arena-Tracking-Ice-AnymalD ppo=<run>/model_1499.pt --episodes-per-env 1
 # RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx

@@ -8,6 +8,7 @@ import torch
 
 from oamt.arena.env import ArenaCfg, arena_env_cfg, fell, left, steer
 from oamt.arena.paths import PATHS
+from oamt.arena.profiles import PROFILES, exact_track
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
 
@@ -61,7 +62,10 @@ def test_every_arena_fits_its_ground(ground: str, robot: str) -> None:
     GROUNDS[ground].add(cfg, cfg.arena.patch)
 
 
-def test_every_path_stays_inside_the_arena() -> None:
+def test_every_path_and_profile_tracked_exactly_stays_inside_the_arena() -> None:
     arena = ArenaCfg()
     reach = arena.size / 2 - arena.margin
     assert all(math.hypot(x, y) <= reach for p in PATHS.values() for x, y in p.waypoints)
+    track = [xy for p in PROFILES.values() for xy in exact_track(p, spacing=0.01)]
+    # the circles reach it exactly, give or take the integration's error
+    assert max(math.hypot(x, y) for x, y in track) <= reach + 0.01
