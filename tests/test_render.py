@@ -2,7 +2,7 @@
 
 import torch
 
-from oamt.cli.render import cubes, grid_mesh
+from oamt.cli.render import cubes, grid_mesh, top_surface
 
 
 def test_grid_mesh_normals_follow_the_slope() -> None:
@@ -23,3 +23,14 @@ def test_cubes_are_centred_on_their_points() -> None:
     assert torch.allclose(points.view(2, 8, 3).mean(dim=1), centers)
     assert torch.allclose(points[8:].amax(dim=0) - points[8:].amin(dim=0), torch.full((3,), 0.1))
     assert int(triangles[12:].min()) == 8  # the second cube indexes its own vertices
+
+
+def test_top_surface_is_the_highest_grain_of_each_cell_and_low_where_there_is_none() -> None:
+    grains = torch.tensor(
+        [[x + 0.5, y + 0.5, z] for x in range(6) for y in range(5) for z in (-0.1, 0.0)]
+    )
+    outside = torch.tensor([[-0.5, 0.5, 9.0], [6.5, 0.5, 9.0]])
+    surface = top_surface(torch.cat([grains, outside]), 6, 5, empty=-1.0)
+    assert surface.shape == (5, 6) and torch.allclose(surface, torch.zeros(5, 6))
+    dug = top_surface(grains[grains[:, 0] < 3.0], 6, 5, empty=-1.0)
+    assert torch.allclose(dug[:, 0], torch.zeros(5)) and torch.allclose(dug[:, -1], -torch.ones(5))

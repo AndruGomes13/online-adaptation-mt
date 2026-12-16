@@ -1,11 +1,11 @@
 """Render a policy in a task as a path-traced mp4 (Newton OVRTX), the camera following one robot.
 
-The renderer draws only the scene's USD, so each frame adds the soil height fields' current surface as a mesh, each
-water pool gets a translucent box, and gravel stones get their own material. A perceptive policy's height map (its
-`perception` observation, noise and clipping included) shows as small cubes at the heights the followed robot reads,
-red where a value is clipped, and as a top-down inset in the corner of the frame. In the arena, the followed robot's
-goals show too: its path, corners and the point it steers at; its random target; or where its command profile
-would take it, tracked exactly.
+The renderer draws only the scene's USD, so each frame adds the current surface of the soil height fields and of the
+MPM sand as a mesh, each water pool gets a translucent box, and gravel stones get their own material. A perceptive
+policy's height map (its `perception` observation, noise and clipping included) shows as small cubes at the heights
+the followed robot reads, red where a value is clipped, and as a top-down inset in the corner of the frame. In the
+arena, the followed robot's goals show too: its path, corners and the point it steers at; its random target; or where
+its command profile would take it, tracked exactly.
 """
 
 from collections.abc import Callable
@@ -43,11 +43,13 @@ from oamt.grounds.base import started_grounds  # noqa: E402
 from oamt.grounds.gravel import GravelCfg  # noqa: E402
 from oamt.grounds.soil import SoilField  # noqa: E402
 from oamt.grounds.water import WaterCfg  # noqa: E402
+from oamt.sand.mpm import SAND_NAME  # noqa: E402
 from oamt.strip.env import Strip  # noqa: E402
 from oamt.strip.scene import GROUNDS  # noqa: E402
 from oamt.tasks.perception import HEIGHT_OFFSET, height_map, perception_term  # noqa: E402
 
 if TYPE_CHECKING:
+    from isaaclab_newton.assets.mpm_object.mpm_object_data import MPMObjectData
     from isaaclab_visualizers.newton import NewtonRTXVisualizer
 
 app = cyclopts.App(help=__doc__)
@@ -57,6 +59,8 @@ SEEN, CLIPPED = (0.1, 0.95, 0.35), (0.95, 0.2, 0.1)
 INSET_CELL = 14  # [px] per point of the inset map
 INSET_RANGE = 0.2  # [m] the inset's colors span the median height +- this
 TRAIL, GOAL, AIM = (0.15, 0.45, 0.95), (1.0, 0.55, 0.1), (0.95, 0.1, 0.1)
+SAND_CELL, SAND_AT_REST = 0.02, 0.5  # [m] of the drawn surface, [m/s]
+SAND_COLOR = (0.76, 0.6, 0.4)
 TRAIL_EVERY = 0.1  # [m] between a trail's cubes
 FOLLOW_EYE, OVERVIEW_EYE = (-1.8, -2.4, 1.2), (-4.5, -4.5, 5.0)  # [m] the camera's default offsets
 
@@ -80,6 +84,19 @@ def grid_mesh(
         -1, 3
     )
     return torch.stack([x, y, z], dim=-1).reshape(-1, 3), normals.reshape(-1, 3), triangles.int()
+
+
+def top_surface(points: torch.Tensor, nx: int, ny: int, empty: float) -> torch.Tensor:
+    """Heights (ny, nx) of the highest of `points` (n, 3) in each cell, x and y in cells; `empty` where there is none.
+
+    Averaged over the 3 x 3 cells around, which hides the single grains.
+    """
+    ix, iy = points[:, 0].floor().long(), points[:, 1].floor().long()
+    inside = (ix >= 0) & (ix < nx) & (iy >= 0) & (iy < ny)
+    z = torch.full((ny * nx,), empty, device=points.device)
+    z.scatter_reduce_(0, (iy * nx + ix)[inside], points[inside, 2], "amax")
+    padded = torch.nn.functional.pad(z.view(1, 1, ny, nx), (1, 1, 1, 1), mode="replicate")
+    return torch.nn.functional.avg_pool2d(padded, 3, stride=1)[0, 0]
 
 
 def cubes(centers: torch.Tensor, edge: float) -> tuple[torch.Tensor, torch.Tensor]:
@@ -283,6 +300,36 @@ def _log_soils(
             )
 
 
+def _log_sand(visualizer: "NewtonRTXVisualizer", env: ManagerBasedRLEnv) -> None:
+    """Stage the surface of every env's MPM sand, as `_log_soils`; nothing in a scene without sand.
+
+    Grains in flight are left out: the highest of them would be a spike in the surface.
+    """
+    sand = env.scene.deformable_objects.get(SAND_NAME)
+    if sand is None:
+        return
+    pit = cast(Strip, env.cfg).strip.layout().pit
+    (x0, y0, z0), (x1, y1, _) = pit.bounds
+    nx, ny = round((x1 - x0) / SAND_CELL), round((y1 - y0) / SAND_CELL)
+    data = cast("MPMObjectData", sand.data)
+    for e, origin in enumerate(env.scene.env_origins):
+        resting = data.particle_vel_w.torch[e].norm(dim=1) < SAND_AT_REST
+        grains = data.particle_pos_w.torch[e][resting] - origin
+        cells = (grains[:, :2] - grains.new_tensor([x0, y0])) / SAND_CELL
+        z = top_surface(torch.cat([cells, grains[:, 2:]], dim=1), nx, ny, empty=z0 - 0.02)
+        half = SAND_CELL / 2
+        points, normals, triangles = grid_mesh(z, x0 + half, y0 + half, SAND_CELL, SAND_CELL)
+        visualizer.log_mesh(
+            f"sand_{e}",
+            wp.from_torch(points + origin, dtype=wp.vec3),
+            wp.from_torch(triangles.flatten()),
+            normals=wp.from_torch(normals, dtype=wp.vec3),
+            color=SAND_COLOR,
+            roughness=1.0,
+            backface_culling=False,
+        )
+
+
 @app.default
 def main(
     task: str,
@@ -365,6 +412,7 @@ def main(
                             tuple((pos + offset).tolist()), tuple((pos + look).tolist())
                         )
                     _log_soils(visualizer, fields, base)
+                    _log_sand(visualizer, base)
                     if goals is not None:
                         goals(visualizer)
                     seen = None
