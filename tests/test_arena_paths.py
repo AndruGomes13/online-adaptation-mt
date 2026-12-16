@@ -54,6 +54,49 @@ def test_the_closest_point_does_not_jump_to_where_a_loop_ends() -> None:
     assert SET.s[p, index].item() == pytest.approx(1.0, abs=SPACING)  # SEARCH ahead, no further
 
 
+def test_a_robot_sliding_back_along_its_path_is_not_off_it() -> None:
+    p, no = torch.tensor([NAMES.index("circle_left")]), torch.zeros(1, dtype=torch.bool)
+    tracker = PathTracker(SET, 1, dt=0.02, mass=50.0)
+    tracker.start(torch.tensor([0]), p, torch.tensor([0.5]), torch.tensor([60.0]))
+    index = torch.zeros(1, dtype=torch.long)
+    out, back = torch.linspace(0.0, 0.8, 41), torch.linspace(0.8, 0.4, 21)
+    for k, x in enumerate(torch.cat([out, back]).tolist()):
+        pos = torch.tensor([[x, 0.03]])  # beside the straight lead-in
+        index = closest(SET, p, index, pos)
+        tracker.update(
+            torch.tensor([k * 0.02]),
+            index,
+            pos,
+            arrived=0.3,
+            fell=no,
+            left=no,
+            diverged=no,
+            lin_vel_error=torch.zeros(1),
+            yaw_rate_error=torch.zeros(1),
+            power=torch.zeros(1),
+        )
+    record = tracker.records()[0]
+    assert record["cross_track_m"] == pytest.approx(0.03, abs=2e-3)
+    assert record["cross_track_max_m"] == pytest.approx(0.03, abs=2e-3)
+    assert record["progress"] == pytest.approx(0.8 / SET.length[p].item(), abs=1e-2)  # kept
+
+
+def test_walking_sideways_aims_along_the_path_in_the_base_frame() -> None:
+    # the path runs along +x; a robot that has turned 90 degrees left walks to its own right
+    p = torch.tensor([NAMES.index("square_sideways")])
+    velocity, error = pursue(
+        SET,
+        p,
+        torch.zeros(1, dtype=torch.long),
+        torch.zeros(1, 2),
+        torch.tensor([math.pi / 2]),
+        torch.tensor([0.5]),
+        lookahead=0.5,
+    )
+    assert velocity[0].tolist() == pytest.approx([0.0, -0.5], abs=1e-5)
+    assert error.item() == pytest.approx(-math.pi / 2)  # back to its start heading
+
+
 def _follow(name: str, speed: float, bias: float, seconds: float = 60.0) -> PathTracker:
     """A robot that moves as commanded, plus its own turn `bias` [rad/s], along `name`."""
     p = torch.tensor([NAMES.index(name)])
@@ -103,6 +146,11 @@ def test_a_turning_robot_follows_every_path_to_its_end(name: str, speed: float) 
     assert record["cross_track_m"] < 0.08
     assert record["turn_cross_track_m"] < 0.08
     assert record["cross_track_max_m"] < 0.2
+    assert record["yaw_drift_radps"] == pytest.approx(bias, abs=1e-5)
+    steps = record["outcome_time_s"] / 0.02 + 1
+    energy = 100.0 * 0.02 * steps
+    distance = record["progress"] * SET.length[NAMES.index(name)].item()
+    assert record["cot"] == pytest.approx(energy / (50.0 * 9.81 * distance), rel=1e-3)
 
 
 def test_a_robot_that_does_not_move_is_stuck_and_its_metrics_say_so() -> None:

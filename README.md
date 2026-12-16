@@ -52,7 +52,8 @@ uv run oamt-eval Oamt-Course-AnymalD dev=<run>/model_1499.pt --physics newton_mj
 uv run oamt-eval Oamt-Arena-Snow-AnymalD ppo=<run>/model_1499.pt --num-envs 32 --episodes-per-env 2
 # Arena paths: from the centre, squares and circles turning left and right, and the square walked facing +x (sideways and
 # backward); pure pursuit that stops and turns at the corners. Per run: done/fell/left/stuck, time over nominal,
-# cross-track on straights and turns, speed, and the yaw drift on straights (the policy's own turning)
+# cross-track on straights and turns, speed, and the yaw drift on straights (the policy's own turning). Perfect tracking
+# takes 1.15 x nominal on average (the square at 1 m/s 1.42, for its corners); only the runs done count in it
 uv run oamt-eval Oamt-Arena-Paths-Ice-AnymalD ppo=<run>/model_1499.pt --num-envs 40 --episodes-per-env 1
 # RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
 uv run oamt-train --task Oamt-Bench-Compliant-Rma-AnymalD --num_envs 4096 physics=ovphysx
