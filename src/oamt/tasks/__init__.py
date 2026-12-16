@@ -9,6 +9,7 @@ from oamt.strip.layout import PITS
 
 _RWM = "oamt.tasks.anymal_d.rwm"
 _G1 = "oamt.tasks.g1.rwm"
+_G1_VARIED = "oamt.tasks.g1.varied_rwm"
 _BENCH = "oamt.tasks.anymal_d.bench"
 _RMA = "oamt.tasks.anymal_d.rma"
 _G1_BENCH = "oamt.tasks.g1.bench"
@@ -87,19 +88,33 @@ for _module, _prefix, _robot, _variant, _runner in [
         },
     )
 
-# RWM and RWM-U on the Mixed terrain: phase 1 and phase 2 (imagination)
-for _task_id, _env, _runner in [
-    ("Oamt-Bench-Mixed-Rwm-AnymalD", "BenchMixedRwmEnvCfg", "BenchMixedRwmRunnerCfg"),
+# RWM and RWM-U on the Mixed terrain, phase 1 and phase 2 (imagination), and RWM-U's phase 1 on its flat tiles
+for _task_id, _module, _env, _runner in [
+    ("Oamt-Bench-Mixed-Rwm-AnymalD", _RWM, "BenchMixedRwmEnvCfg", "BenchMixedRwmRunnerCfg"),
     (
         "Oamt-Bench-Mixed-Rwm-Imagination-AnymalD",
+        _RWM,
         "BenchMixedRwmImaginationEnvCfg",
         "BenchMixedRwmImaginationRunnerCfg",
     ),
-    ("Oamt-Bench-Mixed-RwmU-AnymalD", "BenchMixedRwmEnvCfg", "BenchMixedRwmURunnerCfg"),
+    ("Oamt-Bench-Mixed-RwmU-AnymalD", _RWM, "BenchMixedRwmEnvCfg", "BenchMixedRwmURunnerCfg"),
     (
         "Oamt-Bench-Mixed-RwmU-Imagination-AnymalD",
+        _RWM,
         "BenchMixedRwmImaginationEnvCfg",
         "BenchMixedRwmUImaginationRunnerCfg",
+    ),
+    (
+        "Oamt-Bench-Flat-Varied-RwmU-AnymalD",
+        _RWM,
+        "BenchFlatVariedRwmEnvCfg",
+        "BenchFlatVariedRwmURunnerCfg",
+    ),
+    (
+        "Oamt-Bench-Flat-Varied-RwmU-G1",
+        _G1_VARIED,
+        "G1BenchFlatVariedRwmEnvCfg",
+        "G1BenchFlatVariedRwmURunnerCfg",
     ),
 ]:
     gym.register(
@@ -108,8 +123,8 @@ for _task_id, _env, _runner in [
         disable_env_checker=True,
         kwargs={
             "default_agent": "rsl_rl",
-            "env_cfg_entry_point": f"{_RWM}:{_env}",
-            "rsl_rl_cfg_entry_point": f"{_RWM}:{_runner}",
+            "env_cfg_entry_point": f"{_module}:{_env}",
+            "rsl_rl_cfg_entry_point": f"{_module}:{_runner}",
         },
     )
 
@@ -165,21 +180,23 @@ for _id, _entry, _cfg, _runner in [
 
 
 for _ground in (g for g in PITS if g != "gravel"):  # gravel runs on PhysX: `arena_env_cfg`
-    # the arena as a place to learn: record with `oamt-rwm record`, adapt a Mixed RWM-U checkpoint
-    for _phase, _runner in (
-        ("WorldModel", "BenchMixedRwmURunnerCfg"),
-        ("Adapt", "ArenaAdaptRunnerCfg"),
+    # the arena as a place to learn: record with `oamt-rwm record`, adapt an RWM-U phase-1 checkpoint
+    for _robot, _phase, _runner in (
+        ("AnymalD", "WorldModel", f"{_RWM}:BenchMixedRwmURunnerCfg"),
+        ("AnymalD", "Adapt", f"{_RWM}:ArenaAdaptRunnerCfg"),
+        ("G1", "WorldModel", f"{_G1_VARIED}:G1BenchFlatVariedRwmURunnerCfg"),
+        ("G1", "Adapt", f"{_G1_VARIED}:G1ArenaAdaptRunnerCfg"),
     ):
         gym.register(
-            id=f"Oamt-Arena-{_ground.title().replace('_', '')}-AnymalD-{_phase}",
+            id=f"Oamt-Arena-{_ground.title().replace('_', '')}-{_robot}-{_phase}",
             entry_point=_ARENA,
             disable_env_checker=True,
             kwargs={
                 "default_agent": "rsl_rl",
                 "env_cfg_entry_point": _lazy_cfg(
-                    "oamt.arena.env:arena_env_cfg", _ground, "AnymalD", True
+                    "oamt.arena.env:arena_env_cfg", _ground, _robot, True
                 ),
-                "rsl_rl_cfg_entry_point": f"{_RWM}:{_runner}",
+                "rsl_rl_cfg_entry_point": _runner,
             },
         )
 

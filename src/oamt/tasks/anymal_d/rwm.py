@@ -23,7 +23,11 @@ from oamt.rwm.cfg import (
     RslRlRecurrentWorldModelCfg,
     VelocityTrackingTaskCfg,
 )
-from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg, BenchMixedPPORunnerCfg
+from oamt.tasks.anymal_d.bench import (
+    BenchFlatVariedEnvCfg,
+    BenchMixedEnvCfg,
+    BenchMixedPPORunnerCfg,
+)
 from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
 
 
@@ -201,6 +205,13 @@ class BenchMixedRwmEnvCfg(BenchMixedEnvCfg):
 
 
 @configclass
+class BenchFlatVariedRwmEnvCfg(BenchFlatVariedEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.compute_final_obs = True  # as on Mixed
+
+
+@configclass
 class BenchMixedRwmImaginationEnvCfg(BenchMixedRwmEnvCfg):
     """One real env per terrain column: Isaac Lab puts env i in column floor(i / (num_envs / num_cols))."""
 
@@ -262,6 +273,13 @@ class BenchMixedRwmURunnerCfg(BenchMixedRwmRunnerCfg):
 
 
 @configclass
+class BenchFlatVariedRwmURunnerCfg(BenchMixedRwmURunnerCfg):
+    """On varied flat ground, with Mixed's state scales: the arena grounds reach beyond the flat ones."""
+
+    experiment_name = "anymal_d_bench_flat_varied_rwm_u"
+
+
+@configclass
 class BenchMixedRwmUImaginationRunnerCfg(BenchMixedRwmImaginationRunnerCfg):
     """Phase 2 of RWM-U: imagined rewards penalized with the ensemble's disagreement (README's online weight)."""
 
@@ -275,7 +293,7 @@ class BenchMixedRwmUImaginationRunnerCfg(BenchMixedRwmImaginationRunnerCfg):
 
 @configclass
 class ArenaAdaptRunnerCfg(BenchMixedRwmUImaginationRunnerCfg):
-    """Adaptation to one arena ground, `--checkpoint <Mixed RWM-U phase 1>`: its policy and world model go on learning.
+    """Adaptation to one arena ground, `--checkpoint <Mixed or Flat-Varied RWM-U phase 1>`: its policy and world model go on learning.
 
     The world model is fitted to the arena's real steps; the policy is updated on them and on rollouts imagined from
     them, penalized with the ensemble's disagreement, and held near the policy it starts from: without that pull,

@@ -182,39 +182,40 @@ class ArenaEnvCfg(Arena, BenchFlatEnvCfg):
     """The flat benchmark task in the arena."""
 
 
-@configclass
-class ArenaWorldModelEnvCfg(ArenaEnvCfg):
-    """The arena as a place to learn: what `Walk` drops for evaluation, back as the benchmark trains with it.
+def _learn(cfg: ArenaEnvCfg | G1ArenaEnvCfg, bench: BenchFlatEnvCfg | g1.G1BenchEnvCfg) -> None:
+    """Make the arena a place to learn: what `Walk` drops for evaluation, back as `bench` trains with it.
 
-    Contacts count only the ground (`external_contact`): Newton's contact margin presses the base and the thighs
-    together while the robot walks upright. Every termination but a time-out sets the termination label and costs
+    Contacts count only the ground (`external_contact`): Newton's contact margin presses the ANYmal-D's base and
+    thighs together while it walks upright. Every termination but a time-out sets the termination label and costs
     `termination_penalty`, so that real and imagined rollouts both pay for a fall.
     """
+    cfg.scene.contact_forces = bench.scene.contact_forces
+    cfg.scene.contact_forces.filter_prim_paths_expr = list(oamt_mdp.ROBOT_PARTNERS)
+    cfg.rewards = bench.rewards
+    cfg.terminations.base_contact = bench.terminations.base_contact
+    cfg.terminations.base_contact.func = oamt_mdp.external_illegal_contact
+    observations = cfg.observations
+    observations.state = bench.observations.state
+    observations.goal = bench.observations.goal
+    observations.labels = bench.observations.labels
+    for term in vars(observations.labels).values():
+        if isinstance(term, ObservationTermCfg):
+            term.func = oamt_mdp.external_contact
+    observations.labels.base_contact.func = ended
+    # joint accelerations on ice outweigh the tracking terms and teach the policy to stand still
+    cfg.rewards.dof_acc_l2.weight /= 10.0
+    cfg.rewards.termination_penalty = RewTerm(func=mdp.is_terminated, weight=-2000.0)
+    # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
+    cfg.compute_final_obs = True
 
+
+@configclass
+class ArenaWorldModelEnvCfg(ArenaEnvCfg):
     def __post_init__(self) -> None:
         super().__post_init__()
-        bench = BenchFlatEnvCfg()
-        self.scene.contact_forces = bench.scene.contact_forces
-        self.scene.contact_forces.filter_prim_paths_expr = list(oamt_mdp.ROBOT_PARTNERS)
-        self.rewards = bench.rewards
+        _learn(self, BenchFlatEnvCfg())
         self.rewards.undesired_contacts.func = oamt_mdp.undesired_contacts
-        self.terminations.base_contact = bench.terminations.base_contact
-        self.terminations.base_contact.func = oamt_mdp.external_illegal_contact
-        observations = self.observations
-        observations.state = bench.observations.state
-        observations.goal = bench.observations.goal
-        observations.labels = bench.observations.labels
-        for term in vars(observations.labels).values():
-            if isinstance(term, ObservationTermCfg):
-                term.func = oamt_mdp.external_contact
-        observations.labels.base_contact.func = ended
-        # the bench's rewards as its __post_init__ left them, but for turning, which the arena's steering needs, and
-        # joint accelerations, which on ice outweigh the tracking terms and teach the policy to stand still
-        self.rewards.track_ang_vel_z_exp.weight = 1.0
-        self.rewards.dof_acc_l2.weight = -2.5e-8
-        self.rewards.termination_penalty = RewTerm(func=mdp.is_terminated, weight=-2000.0)  # ty: ignore[missing-attribute]
-        # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
-        self.compute_final_obs = True
+        self.rewards.track_ang_vel_z_exp.weight = 1.0  # the arena's steering needs turning
 
 
 @configclass
@@ -224,17 +225,24 @@ class G1ArenaEnvCfg(Arena, g1.G1BenchEnvCfg):
     arena: ArenaCfg = ArenaCfg(direction=(0.0, 0.0))
 
 
+@configclass
+class G1ArenaWorldModelEnvCfg(G1ArenaEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _learn(self, g1.G1BenchEnvCfg())
+
+
 def arena_env_cfg(ground: str, robot: str = "AnymalD", world_model: bool = False) -> Arena:
-    """The arena of `ground` for `robot`; with `world_model`, the ANYmal-D's learning variant."""
-    if world_model and robot != "AnymalD":
-        raise ValueError("the arena's world-model variant exists for the ANYmal-D only")
+    """The arena of `ground` for `robot`; with `world_model`, the variant it learns in."""
     if world_model and ground == "gravel":
         # PhysX takes one partner per filter expression and `ROBOT_PARTNERS` is one for all of the robot's bodies
         raise ValueError("the arena's world-model variant needs Newton; gravel runs on PhysX")
-    if world_model:
-        cfg = ArenaWorldModelEnvCfg()
-    else:
-        cfg = {"AnymalD": ArenaEnvCfg, "G1": G1ArenaEnvCfg}[robot]()
+    cfg = {
+        ("AnymalD", False): ArenaEnvCfg,
+        ("AnymalD", True): ArenaWorldModelEnvCfg,
+        ("G1", False): G1ArenaEnvCfg,
+        ("G1", True): G1ArenaWorldModelEnvCfg,
+    }[robot, world_model]()
     cfg.arena.ground = ground
     if world_model and not GROUNDS[ground].stands_on_floor:
         # targets on the rigid frame too, so that learning keeps stepping between it and the ground

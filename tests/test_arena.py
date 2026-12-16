@@ -18,6 +18,7 @@ from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
 from oamt.tasks import mdp as oamt_mdp
 from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg
+from oamt.tasks.g1.bench import G1BenchMixedEnvCfg
 
 
 def _steer(target: tuple[float, float], direction: float) -> list[float]:
@@ -140,6 +141,24 @@ def test_the_world_model_arena_records_and_rewards_what_mixed_trains_with_and_fa
     assert arena.compute_final_obs
     with pytest.raises(ValueError, match="needs Newton"):
         arena_env_cfg("gravel", world_model=True)
+
+
+def test_the_g1s_world_model_arena_rewards_what_mixed_trains_with_and_falls() -> None:
+    arena, mixed = arena_env_cfg("ice", "G1", world_model=True), G1BenchMixedEnvCfg()
+    assert _weights(arena.rewards) == {
+        **_weights(mixed.rewards),
+        "dof_acc_l2": -1.25e-8,
+        "termination_penalty": -2000.0,
+    }
+    for group in ("state", "goal", "labels"):
+        assert (
+            _terms(getattr(arena.observations, group)).keys()
+            == _terms(getattr(mixed.observations, group)).keys()
+        )
+    assert arena.observations.labels.base_contact.func is ended  # ty: ignore[missing-attribute]
+    assert arena.terminations.base_contact.func is oamt_mdp.external_illegal_contact
+    assert arena.arena.direction == (0.0, 0.0)
+    assert arena.compute_final_obs
 
 
 def test_only_the_learning_arena_on_a_flush_ground_sends_robots_onto_the_frame() -> None:
