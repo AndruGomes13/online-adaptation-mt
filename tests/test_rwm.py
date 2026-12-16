@@ -187,10 +187,11 @@ def test_checkpoint_loads_through_the_ppo_selection_of_the_train_cli() -> None:
 def test_recorder_takes_a_fall_from_the_observations_before_the_reset() -> None:
     from oamt.cli.rwm import _rollout  # noqa: PLC0415  # the CLI imports Isaac Lab's task registry
 
-    data = _rollout(ResetOnlyFinalObsEnv(), lambda obs: torch.ones(4, 1), 2 * EPISODE_LENGTH)
+    data, ends = _rollout(ResetOnlyFinalObsEnv(), lambda obs: torch.ones(4, 1), 2 * EPISODE_LENGTH)
     state, action, label = data.unbind(-1)
     ended = label.bool()
     assert ended.sum(-1).eq(2).all()
+    assert torch.equal(ends, ended)  # every reset here is a fall
     # 0.1 per step since the reset (0 after it); the first episodes are staggered by one step per env
     first = 0.1 * (EPISODE_LENGTH - torch.arange(4.0))
     expected = torch.stack((first, torch.full((4,), 0.1 * EPISODE_LENGTH)), -1)

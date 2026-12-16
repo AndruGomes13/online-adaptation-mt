@@ -31,6 +31,39 @@ def body_contact(
     )
 
 
+ROBOT_PARTNERS = ["{ENV_REGEX_NS}/Robot/[^/]*"]
+"""Filter partners of a contact sensor for `external_contact`: every body of the robot."""
+
+
+def external_contact(
+    env: ManagerBasedEnv, threshold: float, sensor_cfg: SceneEntityCfg
+) -> torch.Tensor:
+    """Contact status of the sensor's bodies with anything but the robot itself, as `body_contact`.
+
+    The sensor's filter partners must be the robot's own bodies (`ROBOT_PARTNERS`): their forces, in its force
+    matrix, are taken off the net force. With a contact margin, Newton pushes the ANYmal-D's base and thighs apart
+    before they touch, which PhysX, with none on the robot it trains, never does.
+    """
+    data = cast(ContactSensor, env.scene.sensors[sensor_cfg.name]).data
+    net = data.net_normal_forces_w_history.torch[:, :, sensor_cfg.body_ids]
+    own = data.normal_force_matrix_w_history.torch[:, :, sensor_cfg.body_ids].sum(dim=3)
+    return torch.max(torch.norm(net - own, dim=-1), dim=1)[0] > threshold
+
+
+def external_illegal_contact(
+    env: ManagerBasedRLEnv, threshold: float, sensor_cfg: SceneEntityCfg
+) -> torch.Tensor:
+    """Isaac Lab's `illegal_contact` termination, by `external_contact`."""
+    return external_contact(env, threshold, sensor_cfg).any(dim=1)
+
+
+def undesired_contacts(
+    env: ManagerBasedRLEnv, threshold: float, sensor_cfg: SceneEntityCfg
+) -> torch.Tensor:
+    """Isaac Lab's `undesired_contacts` reward, by `external_contact`; its name is the one the imagined task knows."""
+    return external_contact(env, threshold, sensor_cfg).sum(dim=1)
+
+
 def body_planar_speed(env: ManagerBasedEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:
     """Horizontal speed [m/s] of the selected bodies in the world frame, one per body."""
     asset = cast(Articulation, env.scene[asset_cfg.name])
