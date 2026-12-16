@@ -96,7 +96,7 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   exporters drop the encoder and the latent, which made `oamt-play` fail.
 - Deferred with the old `rma` branch: the DR-Asym baseline, the `anymal_d_ground_rma` pipeline and its studies.
 
-## 3D-RFT sand and calibration (`src/oamt/sand/rft3d.py`, `rft_action.py`, `calibration.py`, `oamt-calibrate`)
+## 3D-RFT sand and calibration (`src/oamt/sand/`: `rft3d.py`, `rft_kernels.py`, `rft_action.py`, `contacts.py`, ...)
 
 - Numerically the same model as the old repo. The stored recording was redone on the shared MPM grid (above): its
   fit moved from xi 3.5e6 to 4.4e6 N/m³ (`rho_c` 3310 to 4200; `oamt-calibrate fit` on Linux, where it is
@@ -106,5 +106,23 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   body, so it cannot carry a distributed load's moment. The wrench is applied per physics substep on PhysX and once
   per env step on Newton (Newton handles the decimation itself).
 - `NEWTON_SAND_MU06` takes that fit's xi (its `mu_surf` and `v_eps` stay the old repo's); `reset_root_on_sand` and
-  the preset wait for the first sand task (`Bench-Sand` is deferred). GM-Loco's `rft3d` changes (the `c3^16`
-  coefficient typo, plasticity) are folded in when that branch is picked up.
+  the preset wait for the first sand task (`Bench-Sand` is deferred). `RFT_COEFFICIENTS` and the basis order match the
+  paper's SI Table S3 term for term (rechecked against the PNAS supplement; no `c3^16` typo here).
+- The wrench is a Warp kernel (`rft_kernels.rft_wrench`): one thread per element, a skip for elements above the sand,
+  atomic sums per body. On a 4090 with 4096 envs it costs 0.12-0.13 ms per substep against torch's 4-4.7 ms, for the
+  same forces (3e-7 relative).
+- The sand can lie in tiles of the terrain (`terrain=True`): each element looks up the sand under it in the
+  generator's tile grid (`SandTiles`, one depth per tile, none within the rim of a tile's edge), so a foot starts and
+  stops feeling it as it crosses into and out of a pit. The material (xi, mu) is drawn per env on reset.
+- Elastoplastic 3D-RFT (`ElastoplasticCfg`, on in Mixed-Sand): pure 3D-RFT, applied explicitly per 5 ms substep to
+  a 0.3 kg foot, chatters at ~1.5 m/s. Instead each body in the sand holds to an anchor by a 10^4 N/m spring that
+  yields at 3D-RFT's resistance, plus a 40 N s/m drag capped at that resistance (it also acts while the sand
+  yields). A standing ANYmal's feet in sand move at 0.3 m/s RMS (0.2 on rigid ground). Below yield the spring gives
+  its energy back, so firm sand bounces: after a slow press of a foot to 147 N, 17% of the work returns at rho_c 500,
+  37% at 1150 and 88% at 3310.
+- Mixed-Sand (`Oamt-Bench-Mixed-Sand-AnymalD`, PPO): the Mixed terrain with 5 of its 20 columns as sand pits (5
+  compliant, 10 rough), 5 cm deep in the first curriculum row to 30 cm in the last; a pit is a rigid floor and rim.
+  The contact sensor does not see the sand, so the air-time reward also counts a foot the sand pushes over 1 N as in
+  contact (`contacts.py`); a base below the sand's surface ends the episode.
+  Its sand reaches down to rho_c 500: at 15 kg, a 3.15 cm ANYmal-D foot sphere sinks 2.3 cm in RFT at rho_c 3310,
+  7.9 cm in the strip's MPM sand and 1.5 cm in its firm sand (friction 0.9), both on #57's shared grid.

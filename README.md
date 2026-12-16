@@ -69,6 +69,8 @@ uv run oamt-train --task Oamt-Bench-Compliant-Rma-Adapt-AnymalD --num_envs 4096 
 # RMA on the Mixed terrain: the env factors add a height patch, the critic a height scan
 uv run oamt-train --task Oamt-Bench-Mixed-Rma-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
+# Mixed-Sand: Mixed with 5 of its 20 columns as 3D-RFT sand pits (5-30 cm deep down the curriculum)
+uv run oamt-train --task Oamt-Bench-Mixed-Sand-AnymalD --num_envs 4096 physics=ovphysx
 # G1 on Mixed (Isaac Lab's G1 rough task, blind, on PhysX): PPO and RMA, 5000 iterations as Isaac Lab trains the G1
 uv run oamt-train --task Oamt-Bench-Mixed-G1 --num_envs 4096
 uv run oamt-train --task Oamt-Bench-Mixed-Rma-G1 --num_envs 4096

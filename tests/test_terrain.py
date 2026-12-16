@@ -10,6 +10,7 @@ from isaaclab.utils import replace
 from oamt.terrain import layout
 from oamt.terrain.mixed import (
     COMPLIANT_TILE,
+    SAND_TILE,
     SunkenFlatTerrainCfg,
     column_sub_terrains,
     slippery_levels,
@@ -52,6 +53,9 @@ def test_mixed_columns_follow_the_generator_proportions() -> None:
     columns = column_sub_terrains(gen)
     assert len(columns) == gen.num_cols
     assert columns.count(COMPLIANT_TILE) == 6  # 0.5 of a total proportion of 1.5, over 20 columns
+    sub_terrains[SAND_TILE] = SunkenFlatTerrainCfg(proportion=0.5)
+    columns = column_sub_terrains(replace(gen, sub_terrains=sub_terrains))
+    assert [columns.count(t) for t in (COMPLIANT_TILE, SAND_TILE)] == [5, 5]  # and 10 rough
 
 
 def test_compliant_columns_are_sunken_in_the_generated_mesh() -> None:

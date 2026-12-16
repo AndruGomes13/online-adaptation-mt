@@ -1,4 +1,4 @@
-"""The benchmark grounds every method trains on: flat, compliant tiles, rough, and rough with compliant columns.
+"""The benchmark grounds: flat, compliant tiles, rough, rough with compliant columns, and that plus sand pits.
 
 Upstream: robotic_world_model `config/anymal_d_bench/` (newton-eval, #25).
 """
@@ -14,7 +14,14 @@ from isaaclab_tasks.core.velocity.config.anymal_d.rough_env_cfg import AnymalDRo
 from isaaclab_tasks.core.velocity.mdp.symmetry import anymal
 
 from oamt.grounds.soil import Foot
-from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
+from oamt.sand.rft_action import RFTBodyCfg, SphereColliderCfg
+from oamt.tasks.anymal_d.common import (
+    FOOT,
+    FOOT_NAMES,
+    ObservationsCfgRwm,
+    RewardsCfgTrain,
+    pin_joint_order,
+)
 from oamt.tasks.bench import (
     DR_DAMPING,
     DR_STIFFNESS,
@@ -22,6 +29,7 @@ from oamt.tasks.bench import (
     SOFT_DAMPING,
     SOFT_STIFFNESS,
     EventsCfgTiles,
+    add_sand_pits,
     blind_on_physx,
     use_mixed_ground,
 )
@@ -113,6 +121,18 @@ class BenchMixedPerceptiveEnvCfg(BenchMixedEnvCfg):
         add_perception(self, self.perception_body)
 
 
+SAND_BODIES = [
+    RFTBodyCfg(body_names=list(FOOT_NAMES), collider=SphereColliderCfg(radius=FOOT.radius))
+]
+
+
+@configclass
+class BenchMixedSandEnvCfg(BenchMixedEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_sand_pits(self, SAND_BODIES, "base")
+
+
 @configclass
 class BenchPPORunnerCfg(AnymalDRoughPPORunnerCfg):
     max_iterations = 1500
@@ -166,3 +186,8 @@ class BenchMixedPerceptivePPORunnerCfg(BenchMixedPPORunnerCfg):
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
         use_symmetry(self, anymal_symmetric_states)
+
+
+@configclass
+class BenchMixedSandPPORunnerCfg(BenchMixedPPORunnerCfg):
+    experiment_name = "anymal_d_bench_mixed_sand"
