@@ -44,6 +44,9 @@ class ArenaCfg:
     arrived: float = 0.3  # [m]
     speed: tuple[float, float] = (0.3, 1.0)  # [m/s]
     direction: tuple[float, float] = (-math.pi, math.pi)  # [rad] of walking in the base frame
+    straight: bool = (
+        False  # walk straight at the target while turning `direction` toward it (`steer`)
+    )
     yaw: tuple[float, float] = (-math.pi, math.pi)  # [rad] the robot spawns facing
     max_time: float = 20.0  # [s]
     # of the ice, making it a rigid slab of any friction; None: the ground's own
@@ -80,17 +83,21 @@ def steer(
     speed: torch.Tensor,
     gain: float,
     yaw_rate: tuple[float, float],
+    straight: bool = False,
 ) -> torch.Tensor:
     """(vx, vy, yaw rate) in the base frame: walk along `direction` and turn it toward `target`.
 
-    The speed drops to zero while the walking direction points away from the target.
+    The speed drops to zero while the walking direction points away from the target, so a robot standing still the
+    wrong way tracks it. With `straight` the robot walks at the target at full speed, whichever way it faces.
     """
     to_target = target - pos
     error = wrap_to_pi(torch.atan2(to_target[:, 1], to_target[:, 0]) - heading - direction)
-    v = speed * torch.cos(error).clamp(min=0.0)
+    if straight:
+        v, along = speed, direction + error
+    else:
+        v, along = speed * torch.cos(error).clamp(min=0.0), direction
     return torch.stack(
-        (v * torch.cos(direction), v * torch.sin(direction), (gain * error).clamp(*yaw_rate)),
-        dim=1,
+        (v * torch.cos(along), v * torch.sin(along), (gain * error).clamp(*yaw_rate)), dim=1
     )
 
 
@@ -127,6 +134,7 @@ class ArenaVelocityCommand(UniformVelocityCommand):
             self.speed,
             self.cfg.heading_control_stiffness,
             self.cfg.ranges.ang_vel_z,
+            self.arena.straight,
         )
         self.vel_command_b[:] = command * ~self.is_standing_env[:, None]
 
@@ -224,6 +232,7 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
             if isinstance(term, ObservationTermCfg):
                 term.func = oamt_mdp.external_contact
         observations.labels.base_contact.func = ended
+        self.arena.straight = True
         # the bench's rewards as its __post_init__ left them, but for turning, which the arena's steering needs, and
         # joint accelerations, which on ice outweigh the tracking terms and teach the policy to stand still
         self.rewards.track_ang_vel_z_exp.weight = 1.0
@@ -241,8 +250,7 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
 class ArenaTrainEnvCfg(ArenaWorldModelEnvCfg):
     """Training on the arena's ground with the benchmark's commands and, but for falls and accelerations, its rewards.
 
-    The arena's own steering commands no speed while the robot faces away from its target, so standing still the
-    wrong way tracks it.
+    From scratch, a policy needs every pair of velocity and yaw rate, not only those that steer to a target.
     """
 
     def __post_init__(self) -> None:

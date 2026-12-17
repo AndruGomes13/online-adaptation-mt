@@ -21,10 +21,10 @@ from oamt.tasks import mdp as oamt_mdp
 from oamt.tasks.anymal_d.bench import BenchRoughEnvCfg
 
 
-def _steer(target: tuple[float, float], direction: float) -> list[float]:
+def _steer(target: tuple[float, float], direction: float, straight: bool = False) -> list[float]:
     """From the origin, heading +x, at 1 m/s."""
     args = (torch.zeros(1, 2), torch.zeros(1), torch.tensor([target]), torch.tensor([direction]))
-    return steer(*args, torch.ones(1), gain=0.5, yaw_rate=(-1.0, 1.0))[0].tolist()
+    return steer(*args, torch.ones(1), 0.5, (-1.0, 1.0), straight)[0].tolist()
 
 
 def test_steering_walks_along_the_direction_and_turns_it_toward_the_target() -> None:
@@ -33,6 +33,15 @@ def test_steering_walks_along_the_direction_and_turns_it_toward_the_target() -> 
     assert _steer((-2.0, 0.0), 0.0) == pytest.approx([0.0, 0.0, 1.0], abs=1e-6)
     vx, vy, yaw_rate = _steer((2.0, 2.0), 0.0)
     assert (vx, vy, yaw_rate) == pytest.approx((math.cos(math.pi / 4), 0.0, 0.5 * math.pi / 4))
+
+
+def test_learning_never_commands_a_robot_to_stand_while_it_faces_away() -> None:
+    assert _steer((-2.0, 0.0), 0.0, straight=True) == pytest.approx([-1.0, 0.0, 1.0], abs=1e-6)
+    assert _steer((0.0, 2.0), 0.0, straight=True) == pytest.approx(
+        [0.0, 1.0, 0.25 * math.pi], abs=1e-6
+    )
+    assert arena_env_cfg("ice", world_model=True).arena.straight
+    assert not arena_env_cfg("ice").arena.straight
 
 
 class _Scene(dict[str, object]):
