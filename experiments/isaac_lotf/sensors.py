@@ -5,15 +5,21 @@ from sim import ACTION_SCALE, DT, MOTOR_STEPS, Sim, State, by_leg, product, rota
 
 # at most, of each reading: the noise the start policy was trained with (Isaac Lab's velocity task)
 WHITE = [0.1] * 3 + [0.2] * 3 + [0.05] * 2 + [0.005] + [0.01] * 12 + [1.5] * 12
+LEGS_TIME = 0.5  # [s] over which the standing feet correct the height
 # the state estimate's slow errors: standard deviations of the velocity [m/s], tilt [rad] and height [m]
 SLOW, SLOW_TIME = [0.05] * 3 + [0.01] * 2 + [0.01], 2.0  # [s] they last
 
 
 class Sensors:
-    """The robots' readings of `q` and `v`: noisy, with slow errors too if `slow`, `delay` control steps old."""
+    """The robots' readings of `q` and `v`: noisy, with slow errors too if `slow`, `delay` control steps old.
 
-    def __init__(self, delay: int = 0, slow: bool = False) -> None:
-        self.delay, self.slow = delay, float(slow)
+    With `legs`, the height is what legs and inertial sensors tell: over the feet that stand, not over the ground's
+    surface, so a robot that sinks does not know.
+    """
+
+    def __init__(self, delay: int = 0, slow: bool = False, legs: Sim | None = None) -> None:
+        self.delay, self.slow, self.legs = delay, float(slow), legs
+        self.sunk: torch.Tensor | None = None
         self.drift: torch.Tensor | None = None
         self.past: list[State] = []
 
@@ -27,6 +33,11 @@ class Sensors:
         vel, spin, tilt, height, pos, speed = error.split([3, 3, 2, 1, 12, 12], 1)
         slow = self.slow * self.drift * q.new_tensor(SLOW)
         vel, tilt, height = vel + slow[:, :3], tilt + slow[:, 3:5], height + slow[:, 5:]
+        if self.legs is not None:
+            depth = self.legs.feet(q, v)[0][..., 2:].amin(1).clamp(max=0)
+            before = torch.zeros_like(depth) if self.sunk is None else self.sunk * ~fresh[:, None]
+            self.sunk = before + (depth - before) * DT / LEGS_TIME
+            height = height - self.sunk
         turn = torch.cat([torch.ones_like(height), tilt / 2, torch.zeros_like(height)], 1)
         quat = torch.nn.functional.normalize(product(q[:, 3:7], turn), dim=1)
         world = rotate(quat, rotate_inv(q[:, 3:7], v[:, :3]) + vel)

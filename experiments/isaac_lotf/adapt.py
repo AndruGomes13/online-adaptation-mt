@@ -36,7 +36,7 @@ from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402, PLC2701
 from oamt.cli.eval import load_policy, task_cfgs  # noqa: E402
 
 Model = Literal["contact", "floor", "friction", "nominal"]
-Readings = Literal["exact", "raw", "cleaned"]
+Readings = Literal["exact", "raw", "shifted", "cleaned"]
 
 
 def main(
@@ -56,6 +56,7 @@ def main(
     readings: Readings = "exact",
     delay: int = 1,
     train_delayed: bool = True,
+    height: Literal["surface", "feet"] = "surface",
     seed: int = 1,
 ) -> None:
     """Adapt a checkpoint to an arena's ground.
@@ -76,10 +77,11 @@ def main(
         num_envs: Arena environments that evaluate; the first one is the robot that collects.
         logs_from: Control: take the robot's logs from this folder, another ground's run.
         readings: Of the robot's state. `exact`: the log holds the state itself. Else the log and the policy get noisy
-            readings that arrive late (`sensors.py`), taken as they are (`raw`), or `cleaned`: the log smoothed, the
-            delay found from it, and the policy trained with both the delay and the noise.
+            readings that arrive late (`sensors.py`). `raw` takes them as they are. `shifted` finds the delay from the
+            log, undoes it there, and trains the policy with it and the noise; `cleaned` smooths the log too.
         delay: Of those readings [control steps].
-        train_delayed: With `cleaned`, train the policy with the delay and the slow errors, not only check it with them.
+        train_delayed: With `shifted` and `cleaned`, train the policy with the delay and the slow errors, not only check it.
+        height: What the readings' height counts from: the ground's surface, or the feet that stand, however deep.
         seed: Of everything but the evaluation's episodes.
     """
     device = "cuda:0"
@@ -101,10 +103,11 @@ def main(
         sim = Sim(exported, device)
 
         def sensors() -> Sensors | None:
-            return None if readings == "exact" else Sensors(delay, slow=True)
+            legs = sim if height == "feet" else None
+            return None if readings == "exact" else Sensors(delay, slow=True, legs=legs)
 
         def simulated() -> Sensors:  # what the loop takes them for
-            return Sensors(found, slow=True) if readings == "cleaned" else Sensors()
+            return Sensors(found, slow=True) if readings in {"shifted", "cleaned"} else Sensors()
 
         found, mu = 0, FRICTION
         record(round=0, **evaluate(env, sim, actor, sensors()))
@@ -118,7 +121,7 @@ def main(
             # out of the rollout's inference mode, for autograd
             log = {k: x.clone() for k, x in log.items()}
             row: dict[str, object] = {"robot_falls": int(log["fell"].sum())}
-            if readings == "cleaned":
+            if readings in {"shifted", "cleaned"}:
                 found, row["delay_errors"] = find_delay(sim, log, mu)
                 row["delay"] = found
             if readings != "exact":
