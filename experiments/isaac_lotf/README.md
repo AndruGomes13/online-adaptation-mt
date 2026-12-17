@@ -21,43 +21,44 @@ grounds are the test only: the loop sees them through the robot's log and never 
 ## Results (2026-12-16)
 
 Targets reached per 20 s episode in the arena, start policy → after rounds 1 / 2 / 3; falls after round 3 in
-parentheses. 256 episodes (standard error 0.03-0.08), one seed.
+parentheses. 256 episodes, one seed. The standard error is 0.03-0.08; the same policy evaluated again moved by up to
+0.16. `*`: the check rejected the new policy, so the one before is evaluated again.
 
-**Hard floor only** (24fe087: before the soft start and the check):
-
-| ground | learned ground | fitted friction only | nothing fitted | another ground's logs |
+| ground | learned ground | another ground's logs | fitted friction only† | nothing fitted† |
 |---|---|---|---|---|
-| ice | 1.96 → 2.43 / 2.65 / 2.65 (1%) | 1.91 → 2.42 / 2.46 / 2.61 (0%) | 1.87 → 1.98 / 1.90 / 1.84 (9%) | 2.00 → 1.87 / 1.84 / 1.63 (2%) |
-| mud | 1.02 → 1.18 / 1.05 / 1.45 (1%) | 0.97 → 0.66 / 0.32 / 0.52 (11%) | 0.96 → 0.52 / 0.47 / 0.61 (2%) | 0.96 → 0.44 / 0.26 / 0.34 (0%) |
-| snow | 1.73 → 1.60 / 1.37 / 1.60 (0%) | 1.85 → 0.80 / 0.69 / 0.80 (2%) | 1.80 → 0.84 / 0.61 / 0.81 (3%) | 1.77 → 0.94 / 0.69 / 0.89 (1%) |
-| memory foam | 2.45 → 2.71 / 1.05 / 1.79 (5%) | 2.42 → 1.67 / 1.38 / 0.91 (31%) | 2.42 → 1.65 / 0.94 / 1.12 (19%) | - |
-| foam | 3.09 → 0.23 / 0.24 / 0.25 (7%) | - | - | - |
+| ice | 1.91 → 2.52 / 2.29 / 2.34* (0%) | 1.94 → 1.91 / 1.67 / 1.61* (7%) | 1.91 → 2.42 / 2.46 / 2.61 (0%) | 1.87 → 1.98 / 1.90 / 1.84 (9%) |
+| mud | 0.94 → 1.75 / 2.45 / 2.44* (3%) | 0.94 → 0.41 / 0.38 / 0.35* (1%) | 0.97 → 0.66 / 0.32 / 0.52 (11%) | 0.96 → 0.52 / 0.47 / 0.61 (2%) |
+| snow | 1.70 → 3.38 / 3.50* / 3.54* (1%) | 1.86 → 1.02 / 0.96* / 0.97 (0%) | 1.85 → 0.80 / 0.69 / 0.80 (2%) | 1.80 → 0.84 / 0.61 / 0.81 (3%) |
+| memory foam | 2.41 → 3.55 / 3.75 / 3.70* (0%) | - | 2.42 → 1.67 / 1.38 / 0.91 (31%) | 2.42 → 1.65 / 0.94 / 1.12 (19%) |
+| foam | 3.21 → 3.08 / 3.66 / 3.51* (2%) | - | - | - |
 
-- Ice improves, mud only in round 3, snow does not; memory foam goes up and then down.
-- What the log says about the ground matters: the same training with nothing fitted, or with another ground's logs,
-  never helps beyond noise, and roughly halves the score on mud and snow.
-- On ice, fitting the friction does nearly as well as the network. On mud and snow it is as bad as fitting nothing.
-- Foam failed: it is springy, and a hard floor that only resists is not. The simulator said so beforehand (it
-  predicted 0.1 targets for a policy that reaches 3).
+† from 24fe087, without the check.
 
-**Which 10 s are recorded matters as much as the method.** An earlier run of the same method (128 episodes) gave 1.86 →
-2.67 / 2.41 / 2.56 on snow and 1.07 → 1.43 / 1.55 / 1.36 on mud.
+- The learned ground improves the start policy on all five grounds, foam only slightly. Round 3 adds nothing.
+- It is the ground that is learned: with another ground's logs, the same method makes the policy worse.
+- On ice, fitting the friction alone is at least as good. On mud, snow and memory foam it makes the policy worse.
+- The check rejected two snow policies that were worse in the arena (2.95 and 2.80 against ~3.5); its other rejections
+  made little difference, and it let one worse ice policy through (round 2). It cannot tell that the logs are from the
+  wrong ground: there the simulator is wrong, and so is its judgement.
+- On `rough-base` (5ced240), one round on mud gives 0.95 → 2.19 (1.6% falls).
 
-**With the soft start and the check**, first round only; rounds 2 and 3 and the other grounds are still to be run:
+**Without the soft start and the check** (24fe087), the learned ground did much worse on everything but ice:
 
-| ground | start | after round 1 | falls |
-|---|---|---|---|
-| mud | 0.96 | 1.45 | 0.4% |
-| snow | 1.88 | 3.07 | 3.1% |
-| foam | 3.25 | 3.11 | 2.0% |
+| ground | learned ground, hard start only |
+|---|---|
+| ice | 1.96 → 2.43 / 2.65 / 2.65 (1%) |
+| mud | 1.02 → 1.18 / 1.05 / 1.45 (1%) |
+| snow | 1.73 → 1.60 / 1.37 / 1.60 (0%) |
+| memory foam | 2.45 → 2.71 / 1.05 / 1.79 (5%) |
+| foam | 3.09 → 0.23 / 0.24 / 0.25 (7%) |
 
-The soft start stops the collapse on foam, which leaves nothing to gain there. The check accepted the foam policy
-(predicted 1.65 → 2.09), though it is no better: it guards against large errors, not small ones.
+Two runs that differ in the log recorded can differ a lot: that version gave 1.60 on snow here and 2.56 in an earlier
+run of 128 episodes; round 1 on mud gave 1.45, 1.75 and 2.19 in three runs of the present one.
 
 ## Limits
 
 - Simulation only; the robot's state is read without noise or delay.
-- One seed, and the spread between logs above is as large as some of the effects.
+- One seed, and a large spread between runs (above).
 - The arena's mud pushes on the foot body's centre of mass (`oamt.grounds.base.push`), ~15 cm up the shank, not on the
   foot. The learned ground has a point there for that reason.
 
@@ -71,4 +72,4 @@ python experiments/isaac_lotf/adapt.py mud path/to/model_1499.pt runs/mud_wrong 
 python experiments/isaac_lotf/check.py runs/ice    # does the simulated robot move as the arena's?
 ```
 
-A round takes about 2 minutes on an RTX 4070 Ti (50 s to fit, 55 s to adapt), with the arena's evaluation on top.
+A round takes about 2 minutes on an RTX 4070 Ti (50-77 s to fit, 55 s to adapt), with the arena's evaluation on top.
