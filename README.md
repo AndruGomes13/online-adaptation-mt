@@ -31,6 +31,7 @@ uv run oamt-train --task Oamt-Bench-Rough-RandFriction-AnymalD --num_envs 4096 p
 uv run oamt-train --task Oamt-Bench-Rough-Rwm-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Rough-Rwm-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Rough-RwmU-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Rough-RandFriction-RwmU-AnymalD --num_envs 4096 physics=ovphysx  # phase 1 with one friction per robot
 uv run oamt-train --task Oamt-Bench-Rough-RwmU-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
 # Strip crossing (no pit, an empty pit or a ground: sand, gravel, snow, ...), the benchmark suite and the material suite
 uv run oamt-strip run <run>/model_1499.pt out.json --overrides env.strip.ground=sand --overrides env.strip.pit_depth=0.2

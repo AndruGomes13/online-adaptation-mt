@@ -23,7 +23,11 @@ from oamt.rwm.cfg import (
     RslRlRecurrentWorldModelCfg,
     VelocityTrackingTaskCfg,
 )
-from oamt.tasks.anymal_d.bench import BenchRoughEnvCfg, BenchRoughPPORunnerCfg
+from oamt.tasks.anymal_d.bench import (
+    BenchRoughEnvCfg,
+    BenchRoughPPORunnerCfg,
+    BenchRoughRandFrictionEnvCfg,
+)
 from oamt.tasks.anymal_d.common import (
     FOOT,
     ObservationsCfgRwm,
@@ -208,6 +212,11 @@ class BenchRoughRwmEnvCfg(BenchRoughEnvCfg):
 
 
 @configclass
+class BenchRoughRandFrictionRwmEnvCfg(BenchRoughRwmEnvCfg, BenchRoughRandFrictionEnvCfg):
+    """The same with one friction per robot."""
+
+
+@configclass
 class BenchRoughRwmImaginationEnvCfg(BenchRoughRwmEnvCfg):
     """One real env per terrain column: Isaac Lab puts env i in column floor(i / (num_envs / num_cols))."""
 
@@ -268,6 +277,11 @@ class BenchRoughRwmURunnerCfg(BenchRoughRwmRunnerCfg):
     def __post_init__(self) -> None:
         super().__post_init__()
         _ensemble(self.algorithm)
+
+
+@configclass
+class BenchRoughRandFrictionRwmURunnerCfg(BenchRoughRwmURunnerCfg):
+    experiment_name = "anymal_d_bench_rough_rand_friction_rwm_u"
 
 
 @configclass

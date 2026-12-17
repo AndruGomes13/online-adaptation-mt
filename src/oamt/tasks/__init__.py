@@ -98,6 +98,11 @@ for _task_id, _env, _runner in [
     ),
     ("Oamt-Bench-Rough-RwmU-AnymalD", "BenchRoughRwmEnvCfg", "BenchRoughRwmURunnerCfg"),
     (
+        "Oamt-Bench-Rough-RandFriction-RwmU-AnymalD",
+        "BenchRoughRandFrictionRwmEnvCfg",
+        "BenchRoughRandFrictionRwmURunnerCfg",
+    ),
+    (
         "Oamt-Bench-Rough-RwmU-Imagination-AnymalD",
         "BenchRoughRwmImaginationEnvCfg",
         "BenchRoughRwmUImaginationRunnerCfg",
