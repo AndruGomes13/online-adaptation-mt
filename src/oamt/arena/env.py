@@ -11,6 +11,7 @@ from isaaclab.envs import mdp
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationTermCfg, SceneEntityCfg
+from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass, replace
 from isaaclab.utils.math import wrap_to_pi
@@ -219,6 +220,11 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
             if isinstance(term, ObservationTermCfg):
                 term.func = oamt_mdp.external_contact
         observations.labels.base_contact.func = ended
+        # without a fall penalty, falling at once is the best return on mud and snow
+        self.rewards.termination_penalty = RewTerm(func=mdp.is_terminated, weight=-2000.0)  # ty: ignore[missing-attribute]
+        # the arena's steering needs turning; joint accelerations at full weight teach the policy to stand still
+        self.rewards.track_ang_vel_z_exp.weight = 1.0
+        self.rewards.dof_acc_l2.weight = -2.5e-8
         # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
         self.compute_final_obs = True
 
