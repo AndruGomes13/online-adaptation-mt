@@ -20,6 +20,8 @@ Q0 = (0, 0.4, -0.8, 0, -0.4, 0.8, 0, 0.4, -0.8, 0, -0.4, 0.8)
 ACTION_SCALE = 0.5
 DT, MOTOR_STEPS, SUBSTEPS = 0.02, 4, 2  # control step [s], motor steps in it, solver steps in those
 
+RIGID = (0.005, 1.375)  # time constant [s] and damping ratio of the arena's rigid contacts
+
 State = dict[str, torch.Tensor]
 
 
@@ -106,7 +108,7 @@ class Sim:
     def __init__(self, exported: Path, device: str = "cuda:0") -> None:
         self.device, self.m = device, robot_model(exported)
         m, shanks = self.m, [f"{leg}_SHANK" for leg in LEGS]
-        params = PhysicsParams(("xfrc",), xfrc_bodies=tuple(shanks))
+        params = PhysicsParams(("foot_solref", "xfrc"), xfrc_bodies=tuple(shanks))
         torch_ffi.init(device, model=m, foot_pairs=[0, 1, 2, 3], com_body="base", params=params)
 
         def t(x: object) -> torch.Tensor:
@@ -123,8 +125,9 @@ class Sim:
         self.motor.train()  # cuDNN has no backward in eval mode
         for weight in self.motor.parameters():
             weight.requires_grad_(False)
-        # the ground: a rigid floor at height `floor` and the learned resistance on each leg (`contact.Contact`)
+        # the ground: a floor at height `floor`, rigid or with another MuJoCo `solref`, and the learned resistance on each leg (`contact.Contact`)
         self.floor, self.contact = 0.0, None
+        self.solref = t(RIGID)
 
     def rest(self, n: int) -> State:
         d = self.device
@@ -172,7 +175,9 @@ class Sim:
     def step(self, s: State, target: torch.Tensor, mu: torch.Tensor) -> State:
         """One control step toward the joint targets on a floor of friction `mu`; adds the last `tau` and `acc`."""
         n, q, v, warm, h, c = len(target), *(s[k] for k in ("q", "v", "warm", "h", "c"))
-        drop = q.new_tensor([0.0, 0.0, self.floor] + [0.0] * 16)
+        drop = torch.zeros(19, device=self.device)
+        drop[2] = self.floor
+        solref = self.solref.expand(n, 2)
         tau = acc = torch.zeros_like(target)
         before = self.feet(q, v) if self.contact is not None else None
         for _ in range(MOTOR_STEPS):
@@ -182,7 +187,7 @@ class Sim:
             if self.contact is not None:
                 wrench = self.contact(q, v, tau, before)
             push = torch.cat([wrench, point], -1)
-            com = torch.cat([torch.zeros(n, 3, device=self.device), push.flatten(1)], 1)
+            com = torch.cat([torch.zeros(n, 3, device=self.device), solref, push.flatten(1)], 1)
             q1, v1, warm = torch_ffi.step(
                 q - drop, v, warm, tau, mu, com, iterations=10, substeps=SUBSTEPS
             )

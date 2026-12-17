@@ -1,11 +1,11 @@
-"""What the rigid floor in the simulator misses: a force on each foot, learned from the robot's log through it."""
+"""The simulator's ground, learned from the robot's log through it: a floor and a resistance to the legs."""
 
 import copy
 import time
 
 import torch
 from arena import windows
-from sim import ACTION_SCALE, DT, MOTOR_STEPS, Sim, State, rotate, rotate_inv
+from sim import ACTION_SCALE, DT, MOTOR_STEPS, RIGID, Sim, State, rotate, rotate_inv
 
 FRICTION = 0.6  # of the rigid floor before any data
 DRAG = 400.0  # [N s/m] at most, on each point
@@ -54,6 +54,9 @@ class Contact(torch.nn.Module):
             net[-1].bias.data.zero_()
         # the rigid floor's, learned with the force: the solver holds a foot that sticks better than a network can
         self.log_friction = torch.nn.Parameter(torch.tensor(FRICTION).log())
+        # its height and softness too: a deep hard bottom, or a soft surface that the feet sink into
+        self.floor = torch.nn.Parameter(torch.zeros(()))
+        self.log_solref = torch.nn.Parameter(torch.tensor(RIGID).log())
         # which network each world takes; their mean without
         self.member: torch.Tensor | None = None
         self.to(sim.device)
@@ -61,6 +64,11 @@ class Contact(torch.nn.Module):
     def split(self, n: int) -> None:
         """Give each of `n` worlds one of the networks: they differ where the log says little."""
         self.member = torch.arange(n, device=self.sim.device) % len(self.nets)
+
+    def use(self) -> None:
+        """Make this the simulator's ground."""
+        self.sim.contact, self.sim.floor = self, self.floor
+        self.sim.solref = self.log_solref.exp()
 
     def friction(self, n: int) -> torch.Tensor:
         return self.log_friction.exp().expand(n).contiguous()
@@ -140,10 +148,35 @@ def batch(logs: list[State], k: int) -> tuple[State, State]:
     return start, after
 
 
+SOFT = (0.08, 0.5)  # solref of the soft start
+
+
 def fit_contact(
+    sim: Sim, logs: list[State], steps: int, old: Contact | None
+) -> tuple[Contact, list[float]]:
+    """The ground that replays the logs best, and the errors of all that were fitted.
+
+    They start from a hard bottom at the depth the feet sank to, from a soft surface, and from the last round's.
+    """
+    starts = []
+    for floor, solref in ((min(lowest_foot(sim, log) for log in logs), RIGID), (0.0, SOFT)):
+        contact = Contact(sim)
+        contact.floor.data.fill_(floor)
+        contact.log_solref.data.copy_(torch.tensor(solref).log())
+        starts.append(contact)
+    if old is not None:
+        starts.append(Contact(sim))
+        starts[-1].load_state_dict(old.state_dict())
+    errors = [descend(contact, logs, steps) for contact in starts]
+    best = starts[errors.index(min(errors))]
+    best.use()
+    return best, errors
+
+
+def descend(
     contact: Contact, logs: list[State], steps: int, k: int = 2, rate: float = 1e-3
-) -> list[float]:
-    """Fit to four fifths of the logs, and keep the weights that replay the other fifth best.
+) -> float:
+    """Fit to four fifths of the logs, and keep the weights that replay the other fifth best; their error on it.
 
     Over longer windows than two control steps the gradient through the contacts is too rough to descend.
     """
@@ -155,12 +188,14 @@ def fit_contact(
     start, after = ({name: x[~last] for name, x in d.items()} for d in (start, after))
     groups = [
         {"params": contact.nets.parameters(), "lr": rate},
-        {"params": [contact.log_friction], "lr": 20 * rate},
+        {"params": [contact.log_friction, contact.log_solref], "lr": 20 * rate},
+        {"params": [contact.floor], "lr": 0.2 * rate},  # [m]
     ]
     optimizer = torch.optim.Adam(groups)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps, rate / 20)
-    sim.contact, errors, best = contact, [], copy.deepcopy(contact.state_dict())
+    errors, best = [], copy.deepcopy(contact.state_dict())
     for step in range(steps + 1):
+        contact.use()
         if step % 10 == 0:
             contact.member = None
             with torch.no_grad():
@@ -170,7 +205,7 @@ def fit_contact(
                 best = copy.deepcopy(contact.state_dict())
         contact.split(size)
         i = torch.randint(len(after["act"]), (size,), device=sim.device)
-        pick = [{n: x[i] for n, x in d.items()} for d in (start, after)]
+        pick = [{name: x[i] for name, x in d.items()} for d in (start, after)]
         loss = replay(sim, *pick, contact.friction(size), clip=True).mean()
         optimizer.zero_grad()
         loss.backward()
@@ -178,10 +213,12 @@ def fit_contact(
         if torch.isfinite(norm):
             optimizer.step()
             contact.log_friction.data.clamp_(-4.0, 0.3)
+            low, high = torch.tensor(((0.005, 0.1), (0.3, 3.0)), device=sim.device).log()
+            contact.log_solref.data.clamp_(low, high)
         schedule.step()
     contact.load_state_dict(best)
     contact.member = None
-    return errors
+    return min(errors)
 
 
 @torch.no_grad()

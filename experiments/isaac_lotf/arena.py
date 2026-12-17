@@ -34,7 +34,11 @@ def robot_state(env: RslRlVecEnvWrapper) -> State:
     data, motors = robot.data, robot.newton_actuator_adapter
     joints, _ = robot.find_joints(JOINTS, preserve_order=True)
     quat = data.root_link_quat_w.torch[:, [3, 0, 1, 2]]  # Isaac Lab's are x y z w
-    q = [base_pos(base) - quat.new_tensor([0.0, 0.0, MARGIN]), quat, data.joint_pos.torch[:, joints]]
+    q = [
+        base_pos(base) - quat.new_tensor([0.0, 0.0, MARGIN]),
+        quat,
+        data.joint_pos.torch[:, joints],
+    ]
     v = [data.root_link_lin_vel_w.torch, data.root_link_ang_vel_b.torch]
     v = torch.cat([*v, data.joint_vel.torch[:, joints]], 1)
     # Newton runs the motor network; its joints are in the model's order within each environment

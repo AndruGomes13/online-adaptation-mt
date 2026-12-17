@@ -18,7 +18,10 @@ NOISE = [0.1] * 3 + [0.2] * 3 + [0.05] * 3 + [0.0] * 3 + [0.01] * 12 + [1.5] * 1
 
 
 FALL = -40.0
-PUSH, PUSH_EVERY = 0.5, 12.5  # [m/s] a push's change of the base's velocity, [s] between them on average
+PUSH, PUSH_EVERY = (
+    0.5,
+    12.5,
+)  # [m/s] a push's change of the base's velocity, [s] between them on average
 
 
 class Anchor:
@@ -109,16 +112,16 @@ class NablaEnv(VecEnv):
         heading = torch.atan2(
             2 * (q[:, 3] * q[:, 6] + q[:, 4] * q[:, 5]), 1 - 2 * (q[:, 5] ** 2 + q[:, 6] ** 2)
         )
-        goal = steer(
-            q[:, :2], heading, self.target, self.direction, self.speed, 0.5, (-1.0, 1.0)
-        )
+        goal = steer(q[:, :2], heading, self.target, self.direction, self.speed, 0.5, (-1.0, 1.0))
         return goal * ~self.standing[:, None]
 
     def body(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """The base's velocity (of its centre of mass, as Isaac Lab's), turn rate and gravity, in its own frame."""
         q, v = self.s["q"], self.s["v"]
         w, down = v[:, 3:6], q.new_tensor([0.0, 0.0, -1.0]).expand(len(q), 3)
-        vel = rotate_inv(q[:, 3:7], v[:, :3]) + torch.linalg.cross(w, self.sim.base_com.expand_as(w))
+        vel = rotate_inv(q[:, 3:7], v[:, :3]) + torch.linalg.cross(
+            w, self.sim.base_com.expand_as(w)
+        )
         return vel, w, rotate_inv(q[:, 3:7], down)
 
     def get_observations(self) -> TensorDict:
@@ -167,7 +170,9 @@ class NablaEnv(VecEnv):
         self.resample(arrived | (self.since >= 10.0))
         self.reset(fell | out)
         pushed = torch.rand(self.num_envs, device=self.device) < self.pushes
-        self.s["v"][:, :2] += pushed[:, None] * self.uniform((self.num_envs, 2), -self.push, self.push)
+        self.s["v"][:, :2] += pushed[:, None] * self.uniform(
+            (self.num_envs, 2), -self.push, self.push
+        )
         extras = {
             "time_outs": out & ~fell,
             "arrived": arrived,
@@ -178,7 +183,9 @@ class NablaEnv(VecEnv):
 
 
 @torch.no_grad()
-def evaluate(sim: Sim, friction: Friction, policy: Callable, num_envs: int = 512) -> dict[str, float]:
+def evaluate(
+    sim: Sim, friction: Friction, policy: Callable, num_envs: int = 512
+) -> dict[str, float]:
     """The arena's evaluation (`arena.evaluate`) in the simulator: whether it is a fair copy of the arena."""
     env = NablaEnv(sim, num_envs, friction, None, push=0.0)
     env.episode_length_buf[:] = 0

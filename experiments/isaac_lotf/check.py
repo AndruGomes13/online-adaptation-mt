@@ -15,7 +15,10 @@ def main(run: Path, friction: float = 0.1, steps: int = 10) -> None:
     s = start
     mu = torch.full((len(after["act"]),), friction, device=sim.device)
     foot = sim.feet(start["q"], start["v"])[0][..., 2]
-    print("lowest foot point [mm], quantiles", foot.flatten().quantile(foot.new_tensor([0, 0.01, 0.5])) * 1e3)
+    print(  # noqa: T201
+        "lowest foot point [mm], quantiles",
+        foot.flatten().quantile(foot.new_tensor([0, 0.01, 0.5])) * 1e3,
+    )
     moved = start
     for t in range(steps):
         s = sim.step(s, sim.q0 + ACTION_SCALE * after["act"][:, t], mu)
@@ -26,7 +29,7 @@ def main(run: Path, friction: float = 0.1, steps: int = 10) -> None:
             change = (moved["v"][:, part] - truth["v"][:, part]).norm(dim=1).median()
             line.append(f"{name} {error:.4f} (no motion {change:.4f})")
         line.append(f"z {(s['q'][:, 2] - truth['q'][:, 2]).abs().median() * 1e3:.2f} mm")
-        print("  ".join(line))
+        print("  ".join(line))  # noqa: T201
 
 
 if __name__ == "__main__":

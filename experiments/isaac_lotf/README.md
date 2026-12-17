@@ -1,0 +1,74 @@
+# Learning on the fly in the arena
+
+[Learning on the Fly](https://arxiv.org/abs/2508.21065) for the ANYmal-D of this repo. One robot walks for 10 s in an
+arena (`oamt.arena`, Isaac Lab on Newton), NablaEngine learns the ground from its log, PPO adapts the policy in Nabla,
+and the robot goes on with the new policy. Three rounds.
+
+The start policy is trained on Isaac Lab's rough terrain with random friction on the feet, nothing softer. The arena's
+grounds are the test only: the loop sees them through the robot's log and never reads their parameters.
+
+## Method
+
+- `sim.py`: the arena's robot in Nabla, from the model Newton exports, with the same motor network. In the air it
+  follows Isaac Lab's robot to ~4% of the change in joint speed per step.
+- `contact.py`: the learned ground. A floor (height, friction, softness) and a network that only resists the motion of
+  two points of each leg, so it cannot drive the robot. Fitted through the engine's gradients over two control steps,
+  from a hard and from a soft start; the one that replays held-out parts of the log best is kept.
+- `train.py`: PPO on 2048 simulated robots, pulled toward the start policy, with random pushes.
+- `adapt.py`: the loop. The robot gets an adapted policy only if the learned simulator predicts more targets and no
+  more than 2 points more falls; it needs no extra robot data.
+
+## Results (2026-12-16)
+
+Targets reached per 20 s episode in the arena, start policy → after rounds 1 / 2 / 3; falls after round 3 in
+parentheses. 256 episodes (standard error 0.03-0.08), one seed.
+
+**Hard floor only** (24fe087: before the soft start and the check):
+
+| ground | learned ground | fitted friction only | nothing fitted | another ground's logs |
+|---|---|---|---|---|
+| ice | 1.96 → 2.43 / 2.65 / 2.65 (1%) | 1.91 → 2.42 / 2.46 / 2.61 (0%) | 1.87 → 1.98 / 1.90 / 1.84 (9%) | 2.00 → 1.87 / 1.84 / 1.63 (2%) |
+| mud | 1.02 → 1.18 / 1.05 / 1.45 (1%) | 0.97 → 0.66 / 0.32 / 0.52 (11%) | 0.96 → 0.52 / 0.47 / 0.61 (2%) | 0.96 → 0.44 / 0.26 / 0.34 (0%) |
+| snow | 1.73 → 1.60 / 1.37 / 1.60 (0%) | 1.85 → 0.80 / 0.69 / 0.80 (2%) | 1.80 → 0.84 / 0.61 / 0.81 (3%) | 1.77 → 0.94 / 0.69 / 0.89 (1%) |
+| memory foam | 2.45 → 2.71 / 1.05 / 1.79 (5%) | 2.42 → 1.67 / 1.38 / 0.91 (31%) | 2.42 → 1.65 / 0.94 / 1.12 (19%) | - |
+| foam | 3.09 → 0.23 / 0.24 / 0.25 (7%) | - | - | - |
+
+- Ice improves, mud only in round 3, snow does not; memory foam goes up and then down.
+- What the log says about the ground matters: the same training with nothing fitted, or with another ground's logs,
+  never helps beyond noise, and roughly halves the score on mud and snow.
+- On ice, fitting the friction does nearly as well as the network. On mud and snow it is as bad as fitting nothing.
+- Foam failed: it is springy, and a hard floor that only resists is not. The simulator said so beforehand (it
+  predicted 0.1 targets for a policy that reaches 3).
+
+**Which 10 s are recorded matters as much as the method.** An earlier run of the same method (128 episodes) gave 1.86 →
+2.67 / 2.41 / 2.56 on snow and 1.07 → 1.43 / 1.55 / 1.36 on mud.
+
+**With the soft start and the check**, first round only; rounds 2 and 3 and the other grounds are still to be run:
+
+| ground | start | after round 1 | falls |
+|---|---|---|---|
+| mud | 0.96 | 1.45 | 0.4% |
+| snow | 1.88 | 3.07 | 3.1% |
+| foam | 3.25 | 3.11 | 2.0% |
+
+The soft start stops the collapse on foam, which leaves nothing to gain there. The check accepted the foam policy
+(predicted 1.65 → 2.09), though it is no better: it guards against large errors, not small ones.
+
+## Limits
+
+- Simulation only; the robot's state is read without noise or delay.
+- One seed, and the spread between logs above is as large as some of the effects.
+- The arena's mud pushes on the foot body's centre of mass (`oamt.grounds.base.push`), ~15 cm up the shank, not on the
+  foot. The learned ground has a point there for that reason.
+
+## Running
+
+```bash
+# Linux, NVIDIA GPU, CUDA 12.9 nvcc; after `uv sync`, NablaEngine from its checkout, without its MuJoCo pin:
+uv pip install --no-deps -e path/to/NablaEngine
+python experiments/isaac_lotf/adapt.py mud path/to/model_1499.pt runs/mud --num-envs 256
+python experiments/isaac_lotf/adapt.py mud path/to/model_1499.pt runs/mud_wrong --logs-from runs/ice   # control
+python experiments/isaac_lotf/check.py runs/ice    # does the simulated robot move as the arena's?
+```
+
+A round takes about 2 minutes on an RTX 4070 Ti (50 s to fit, 55 s to adapt), with the arena's evaluation on top.
