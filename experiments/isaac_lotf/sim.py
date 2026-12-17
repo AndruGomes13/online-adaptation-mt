@@ -137,6 +137,18 @@ class Sim:
         v = torch.zeros(n, 18, device=d)
         return dict(q=q, v=v, warm=v.clone(), h=memory, c=memory.clone())
 
+    def observe(self, s: State, command: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
+        """The policy's observation of a state, or of a reading of it, without noise."""
+        joints = [by_joint(s["q"][:, 7:] - self.q0), by_joint(s["v"][:, 6:])]
+        return torch.cat([*self.body(s), command, *joints, last], 1)
+
+    def body(self, s: State) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """The base's velocity (of its centre of mass, as Isaac Lab's), turn rate and gravity, in its own frame."""
+        q, v = s["q"], s["v"]
+        w, down = v[:, 3:6], q.new_tensor([0.0, 0.0, -1.0]).expand(len(q), 3)
+        vel = rotate_inv(q[:, 3:7], v[:, :3]) + torch.linalg.cross(w, self.base_com.expand_as(w))
+        return vel, w, rotate_inv(q[:, 3:7], down)
+
     def feet(self, q: torch.Tensor, v: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """The lowest point of each foot and its velocity (world), the knees' heights and the shanks' turn rates."""
         n = len(q)

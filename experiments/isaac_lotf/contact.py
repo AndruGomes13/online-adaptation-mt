@@ -5,12 +5,15 @@ import time
 
 import torch
 from arena import windows
+from sensors import restore
 from sim import ACTION_SCALE, DT, MOTOR_STEPS, RIGID, Sim, State, rotate, rotate_inv
 
 FRICTION = 0.6  # of the rigid floor before any data
 DRAG = 400.0  # [N s/m] at most, on each point
 # [m] up the leg from the foot's lowest point, and the mass [kg] a force there moves at least
 POINTS = ((0.0, 0.3), (0.15, 1.0))
+
+DELAYS = range(4)  # [control steps] tried
 
 
 class Clip(torch.autograd.Function):
@@ -230,6 +233,17 @@ def fit_friction(sim: Sim, logs: list[State], k: int = 5) -> tuple[float, dict[f
         row = torch.full((len(after["act"]),), mu, device=sim.device)
         errors[round(mu, 4)] = replay(sim, start, after, row, clip=False).mean().item()
     return min(errors, key=errors.__getitem__), errors
+
+
+@torch.no_grad()
+def find_delay(sim: Sim, log: State, mu: float) -> tuple[int, list[float]]:
+    """How old the readings are: the delay under which the simulator follows the log best; and all their errors."""
+    errors = []
+    for delay in DELAYS:
+        start, after = windows(restore(sim, log, delay, True), 2)
+        row = torch.full((len(after["act"]),), mu, device=sim.device)
+        errors.append(replay(sim, start, after, row, clip=False).mean().item())
+    return errors.index(min(errors)), errors
 
 
 def timed(f, *args):  # noqa: ANN001, ANN002, ANN201

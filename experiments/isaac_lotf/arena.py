@@ -8,7 +8,9 @@ import gymnasium as gym
 import torch
 from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
-from sim import LEGS, MARGIN, State, by_leg
+from sensors import Sensors
+from sim import LEGS, MARGIN, Sim, State, by_leg
+from tensordict import TensorDict
 
 from oamt.arena.env import ArenaVelocityCommand, base_pos
 
@@ -51,16 +53,42 @@ def robot_state(env: RslRlVecEnvWrapper) -> State:
     return dict(q=torch.cat(q, 1), v=v, warm=torch.zeros_like(v), h=h, c=c)
 
 
+class Observer:
+    """The policy's observations, of the readings of `sensors`; without, the task's own: all but exact."""
+
+    def __init__(self, env: RslRlVecEnvWrapper, sim: Sim, sensors: Sensors | None) -> None:
+        self.env, self.sim, self.sensors = env, sim, sensors
+        self.last = torch.zeros(env.num_envs, 12, device=env.device)
+        self.reading: State = {}
+
+    def __call__(self, obs: TensorDict, fresh: torch.Tensor) -> TensorDict:
+        if self.sensors is not None:
+            self.reading = self.sensors.read(robot_state(self.env), fresh)
+            self.last = self.last * ~fresh[:, None]
+            obs["policy"] = self.sim.observe(self.reading, obs["policy"][:, 9:12], self.last)
+        return obs
+
+
 @torch.inference_mode()
-def collect(env: RslRlVecEnvWrapper, policy: Policy, seconds: float, seed: int) -> State:
+def collect(
+    env: RslRlVecEnvWrapper,
+    sim: Sim,
+    policy: Policy,
+    seconds: float,
+    seed: int,
+    sensors: Sensors | None = None,
+) -> State:
     """The log of the first environment's robot walking for `seconds`: one robot's data, though all of them step.
 
     It is driven around at random, a new command every `HOLD`: the arena's own commands stop a robot that has to turn
-    toward its target first, and one that cannot turn stands there. Each row holds the state, the action taken in it, and whether the robot was reset into it.
+    toward its target first, and one that cannot turn stands there. Each row holds the state, the action taken in it,
+    and whether the robot was reset into it; with `sensors`, their reading for the state, and the state as `true_*`.
     """
     torch.manual_seed(seed)
     env.reset()
-    obs, rows, fresh = env.get_observations(), [], torch.ones(1, dtype=torch.bool)
+    observe, rows = Observer(env, sim, sensors), []
+    fresh = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
+    obs = observe(env.get_observations(), fresh)
     last = torch.zeros(1, 12, device=env.device)
     limits, command = torch.tensor(DRIVE, device=env.device), None
     for t in range(round(seconds / env.unwrapped.step_dt)):
@@ -69,20 +97,32 @@ def collect(env: RslRlVecEnvWrapper, policy: Policy, seconds: float, seed: int) 
         obs["policy"][:, 9:12] = command
         action = policy(obs)
         row = {k: x[:1].clone() for k, x in robot_state(env).items()}
-        rows.append(row | dict(act=action[:1].clone(), last=last, fresh=fresh))
+        row |= {f"true_{k}": row[k] for k in ("q", "v", "h", "c")}
+        row |= {k: x[:1].clone() for k, x in observe.reading.items()}
+        rows.append(row | dict(act=action[:1].clone(), last=last, fresh=fresh[:1].cpu()))
+        observe.last = action.clone()
         obs, _, dones, _ = env.step(action)
-        fresh = dones[:1].bool().cpu()
-        last = action[:1].clone() * ~fresh.to(env.device)
+        fresh = dones.bool()
+        obs = observe(obs, fresh)
+        last = action[:1].clone() * ~fresh[:1, None]
     return {k: torch.cat([row[k] for row in rows]) for k in rows[0]}
 
 
 @torch.inference_mode()
-def evaluate(env: RslRlVecEnvWrapper, policy: Policy, seed: int = 42) -> dict[str, float]:
+def evaluate(
+    env: RslRlVecEnvWrapper,
+    sim: Sim,
+    policy: Policy,
+    sensors: Sensors | None = None,
+    seed: int = 42,
+) -> dict[str, float]:
     """One episode per environment: falls, targets reached per episode, and the tracking errors while it lasts."""
     torch.manual_seed(seed)
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     env.reset()
-    obs = env.get_observations()
+    observe = Observer(env, sim, sensors)
+    everyone = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
+    obs = observe(env.get_observations(), everyone)
     robot, command = base.scene["robot"], base.command_manager.get_term("base_velocity")
     command = cast(ArenaVelocityCommand, command)
     live = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
@@ -97,7 +137,10 @@ def evaluate(env: RslRlVecEnvWrapper, policy: Policy, seed: int = 42) -> dict[st
         v_err += live * (goal[:, :2] - v).norm(dim=1)
         w_err += live * (goal[:, 2] - w).abs()
         steps += live
-        obs, _, dones, extras = env.step(policy(obs))
+        action = policy(obs)
+        observe.last = action.clone()
+        obs, _, dones, extras = env.step(action)
+        obs = observe(obs, dones.bool())
         fell |= live & dones.bool() & ~extras["time_outs"].bool()
         live &= ~dones.bool()
     n = env.num_envs

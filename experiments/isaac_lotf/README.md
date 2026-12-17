@@ -55,9 +55,35 @@ parentheses. 256 episodes, one seed. The standard error is 0.03-0.08; the same p
 Two runs that differ in the log recorded can differ a lot: that version gave 1.60 on snow here and 2.56 in an earlier
 run of 128 episodes; round 1 on mud gave 1.45, 1.75 and 2.19 in three runs of the present one.
 
+## Noisy, late readings
+
+`--readings raw` and `cleaned` (`sensors.py`): the policy and the log get the noise of Isaac Lab's training, slow
+errors of the velocity (0.05 m/s), tilt (0.01 rad) and height (1 cm), all 20 ms late. The motor network's memory, which
+no sensor reads, is run again on the joints' readings. `raw` takes the readings as they are. `cleaned` smooths the log,
+finds the delay as the one the simulator follows best, and trains the policy with that delay and those errors.
+
+Targets per episode, start → rounds 1 / 2 / 3, and falls, start → round 3; as above, one seed:
+
+| ground | exact log, no delay | raw | cleaned |
+|---|---|---|---|
+| ice | 1.91 → 2.52 / 2.29 / 2.34* (0% → 0%) | 1.39 → 1.80 / 1.86 / 1.95 (1% → 8%) | 1.40 → 1.86 / 1.88 / 1.64 (2% → 0%) |
+| mud | 0.94 → 1.75 / 2.45 / 2.44* (0% → 3%) | 1.07 → 1.84 / 2.22 / 2.38 (1% → 5%) | 1.21 → 1.14 / 1.05* / 1.39 (0% → 2%) |
+| snow | 1.70 → 3.38 / 3.50* / 3.54* (0% → 1%) | 1.99 → 3.22 / 3.15 / 3.09 (0% → 11%) | 2.00 → 2.33 / 2.36* / 2.51 (2% → 1%) |
+| memory foam | 2.41 → 3.55 / 3.75 / 3.70* (2% → 0%) | 2.32 → 2.75 / 3.16 / 3.44 (9% → 12%) | 2.42 → 2.64 / 2.77 / 2.65* (9% → 7%) |
+| foam | 3.21 → 3.08 / 3.66 / 3.51* (0% → 2%) | 3.12 → 3.79 / 3.71 / 3.58* (7% → 27%) | 3.04 → 3.29 / 3.58 / 3.55* (7% → 3%) |
+
+- Adaptation still helps: more targets than the start policy on every ground, both ways. Cleaned gains little on mud.
+- `raw` gains more targets but falls more, up to 27% on foam. `cleaned` keeps falls at or below the start policy's,
+  within noise, and gains less. Neither is as good as an exact log without delay, except for targets on foam.
+- `raw`'s simulator does not see those falls coming (it predicts 0-1%), so the check lets them through.
+- Cleaning does what it should to the log: the delay was found in all 15 rounds, and the replay error on ice falls from
+  1.70 to 1.08 (exact: 1.00). `cleaned` changes the log and the training at once, so which of them costs targets is open.
+- The delay costs the start policy more than the noise: on ice 1.90 targets with the noise alone, 1.50 at 20 ms, 1.17 at
+  40 ms (11% falls).
+
 ## Limits
 
-- Simulation only; the robot's state is read without noise or delay.
+- Simulation only. Height is read from the undisturbed ground to ~1 cm; a real robot may not know how deep it stands.
 - One seed, and a large spread between runs (above).
 - The arena's mud pushes on the foot body's centre of mass (`oamt.grounds.base.push`), ~15 cm up the shank, not on the
   foot. The learned ground has a point there for that reason.

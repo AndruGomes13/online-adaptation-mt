@@ -6,15 +6,14 @@ from collections.abc import Callable
 
 import torch
 from rsl_rl.env import VecEnv
-from sim import ACTION_SCALE, DT, Sim, State, by_joint, by_leg, rotate_inv
+from sensors import Sensors
+from sim import ACTION_SCALE, DT, Sim, State, by_leg
 from tensordict import TensorDict
 
 from oamt.arena.env import ARENA_FALL_HEIGHT, ArenaCfg, steer
 
 Friction = Callable[[int], torch.Tensor]
 KNEE = 0.07  # [m] radius of the collider there
-# of the policy observation, per entry (Isaac Lab's velocity task)
-NOISE = [0.1] * 3 + [0.2] * 3 + [0.05] * 3 + [0.0] * 3 + [0.01] * 12 + [1.5] * 12 + [0.0] * 12
 
 
 FALL = -40.0
@@ -54,13 +53,14 @@ class NablaEnv(VecEnv):
         friction: Friction,
         starts: State | None,
         push: float = PUSH,
+        sensors: Sensors | None = None,
     ) -> None:
         self.sim, self.num_envs, self.num_actions, self.device = sim, num_envs, 12, sim.device
         self.friction, self.starts, self.arena, self.cfg = friction, starts, ArenaCfg(), {}
         self.push, self.pushes = push, DT / PUSH_EVERY
         self.max_episode_length = round(self.arena.max_time / DT)
         d, n = self.device, num_envs
-        self.noise = torch.tensor(NOISE, device=d)
+        self.sensors = sensors or Sensors()
         self.falls = self.reward = torch.zeros((), device=d)  # per second, of the last step
         self.s = sim.rest(n)
         self.mu, self.direction, self.speed, self.since = torch.zeros(4, n, device=d)
@@ -68,7 +68,9 @@ class NablaEnv(VecEnv):
         self.air = torch.zeros(n, 4, device=d)
         self.standing = torch.zeros(n, dtype=torch.bool, device=d)
         self.episode_length_buf = torch.zeros(n, dtype=torch.long, device=d)
-        self.reset(torch.ones(n, dtype=torch.bool, device=d))
+        everyone = torch.ones(n, dtype=torch.bool, device=d)
+        self.reset(everyone)
+        self.observe(everyone)
         self.episode_length_buf = torch.randint(self.max_episode_length, (n,), device=d)
 
     def uniform(self, shape: tuple[int, ...], low: float, high: float) -> torch.Tensor:
@@ -115,21 +117,12 @@ class NablaEnv(VecEnv):
         goal = steer(q[:, :2], heading, self.target, self.direction, self.speed, 0.5, (-1.0, 1.0))
         return goal * ~self.standing[:, None]
 
-    def body(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """The base's velocity (of its centre of mass, as Isaac Lab's), turn rate and gravity, in its own frame."""
-        q, v = self.s["q"], self.s["v"]
-        w, down = v[:, 3:6], q.new_tensor([0.0, 0.0, -1.0]).expand(len(q), 3)
-        vel = rotate_inv(q[:, 3:7], v[:, :3]) + torch.linalg.cross(
-            w, self.sim.base_com.expand_as(w)
-        )
-        return vel, w, rotate_inv(q[:, 3:7], down)
+    def observe(self, fresh: torch.Tensor) -> None:
+        obs = self.sim.observe(self.sensors.read(self.s, fresh), self.command(), self.last)
+        self.obs = TensorDict({"policy": obs}, batch_size=[self.num_envs], device=self.device)
 
     def get_observations(self) -> TensorDict:
-        q, v = self.s["q"], self.s["v"]
-        joints = [by_joint(q[:, 7:] - self.sim.q0), by_joint(v[:, 6:])]
-        obs = torch.cat([*self.body(), self.command(), *joints, self.last], 1)
-        obs = obs + self.noise * (2 * torch.rand_like(obs) - 1)
-        return TensorDict({"policy": obs}, batch_size=[self.num_envs], device=self.device)
+        return self.obs
 
     @torch.no_grad()
     def step(self, actions: torch.Tensor) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict]:
@@ -141,7 +134,7 @@ class NablaEnv(VecEnv):
              for k, x in s.items()}  # fmt: skip
         tau, acc = s.pop("tau").nan_to_num(), s.pop("acc").nan_to_num()
         self.s = s
-        vel, w, gravity = self.body()
+        vel, w, gravity = sim.body(self.s)
         foot, _, knee, _ = sim.feet(s["q"], s["v"])
         down = foot[..., 2] < 0.002
         stepping = goal[:, :2].norm(dim=1) > 0.1
@@ -179,21 +172,26 @@ class NablaEnv(VecEnv):
             "log": {"/falls": fell.float().mean() / DT, "/targets": arrived.float().mean() / DT},
         }
         self.falls, self.reward = fell.float().mean() / DT, reward.mean() / DT
-        return self.get_observations(), reward * ~bad + FALL * fell, (fell | out).long(), extras
+        self.observe(fell | out)
+        return self.obs, reward * ~bad + FALL * fell, (fell | out).long(), extras
 
 
 @torch.no_grad()
 def evaluate(
-    sim: Sim, friction: Friction, policy: Callable, num_envs: int = 512
+    sim: Sim,
+    friction: Friction,
+    policy: Callable,
+    sensors: Sensors | None = None,
+    num_envs: int = 512,
 ) -> dict[str, float]:
     """The arena's evaluation (`arena.evaluate`) in the simulator: whether it is a fair copy of the arena."""
-    env = NablaEnv(sim, num_envs, friction, None, push=0.0)
+    env = NablaEnv(sim, num_envs, friction, None, push=0.0, sensors=sensors)
     env.episode_length_buf[:] = 0
     live = torch.ones(num_envs, dtype=torch.bool, device=sim.device)
     reached, fell, v_err, w_err, steps = torch.zeros(5, num_envs, device=sim.device)
     for _ in range(env.max_episode_length):
         obs, goal = env.get_observations(), env.command()
-        vel, w, _ = env.body()
+        vel, w, _ = sim.body(env.s)
         v_err += live * (goal[:, :2] - vel[:, :2]).norm(dim=1)
         w_err += live * (goal[:, 2] - w[:, 2]).abs()
         steps += live
