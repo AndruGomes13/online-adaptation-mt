@@ -222,11 +222,15 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
         observations.labels.base_contact.func = ended
         # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
         self.compute_final_obs = True
+        # 4096 robots on mud or snow need up to 13 million; Newton drops the contacts beyond the limit
+        physics = self.sim.physics
+        assert isinstance(physics, RoughPhysicsCfg)
+        physics.newton_mjwarp.collision_cfg.max_triangle_pairs = 20_000_000
 
 
 @configclass
 class ArenaTrainEnvCfg(ArenaWorldModelEnvCfg):
-    """Training from scratch on the arena's ground, with Isaac Lab's velocity commands.
+    """Training on the arena's ground with the benchmark's commands and, but for falls and accelerations, its rewards.
 
     The arena's own steering commands no speed while the robot faces away from its target, so standing still the
     wrong way tracks it.
@@ -234,15 +238,10 @@ class ArenaTrainEnvCfg(ArenaWorldModelEnvCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        self.commands.base_velocity.class_type = UniformVelocityCommand
+        self.commands.base_velocity = BenchFlatEnvCfg().commands.base_velocity
         self.rewards.termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)  # ty: ignore[missing-attribute]
-        self.rewards.track_ang_vel_z_exp.weight = 1.0
         # on soft ground the joint accelerations at full weight outweigh tracking
         self.rewards.dof_acc_l2.weight = -2.5e-8
-        # 4096 robots on mud or snow need up to 13 million; Newton drops the contacts beyond the limit
-        physics = self.sim.physics
-        assert isinstance(physics, RoughPhysicsCfg)
-        physics.newton_mjwarp.collision_cfg.max_triangle_pairs = 20_000_000
 
 
 @configclass

@@ -2,8 +2,8 @@
 
 `run` walks a policy across a runway -> pit -> runway strip (no pit, an empty one, or one holding a ground) and
 reports crossing outcomes; the experiments (`experiments/`) run their conditions through it. The strip is the
-registered task `Oamt-Strip-AnymalD`, so it also runs under `oamt-eval` and `oamt-play`; this CLI only sets its
-conditions and tabulates the crossings. `--task` also takes the policy's training task, whose policy then walks
+registered task `Oamt-Strip-AnymalD`, so it also runs under `oamt-eval` (`oamt-play` loads the critic too, and takes
+no privileged one); this CLI only sets its conditions and tabulates the crossings. `--task` also takes the policy's training task, whose policy then walks
 the strip.
 """
 

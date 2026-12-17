@@ -27,7 +27,8 @@ uv run oamt-train --task Oamt-Velocity-Flat-G1-Imagination --checkpoint <phase1>
 # one friction per robot instead (static 0.3-1.2). Both also with -Sym (symmetry augmentation, the critic blind) and for -G1 (5000 iterations)
 uv run oamt-train --task Oamt-Bench-Rough-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Rough-RandFriction-AnymalD --num_envs 4096 physics=ovphysx
-# RWM and RWM-U on the rough terrain, on the benchmark PPO runner (networks, iterations); phase 2 has one real env per terrain column
+# RWM and RWM-U on the rough terrain, on the benchmark PPO runner (networks, iterations) but with a blind critic, which PPO's and RMA's is not;
+# phase 2 has one real env per terrain column
 uv run oamt-train --task Oamt-Bench-Rough-Rwm-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Rough-Rwm-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Rough-RwmU-AnymalD --num_envs 4096 physics=ovphysx
@@ -57,7 +58,7 @@ uv run oamt-eval Oamt-Arena-Snow-AnymalD ppo=<run>/model_1499.pt --num-envs 32 -
 # The arena as a place to learn (ANYmal-D, Newton grounds): -WorldModel adds the contact sensor, rewards and world-model groups back;
 # record a policy there, one CSV per episode
 uv run oamt-rwm record Oamt-Arena-Snow-AnymalD-WorldModel <run>/model_1499.pt logs/rwm_data/arena_snow --num-envs 64 --num-steps 3000
-# or train plain PPO on that ground, from scratch
+# or train plain PPO on that ground, with a blind critic (a --checkpoint to start from needs one too)
 uv run oamt-train --task Oamt-Arena-Snow-AnymalD-Train
 # Arena paths: from the centre, squares and circles turning left and right, and the square walked facing +x (sideways and
 # backward); pure pursuit that stops and turns at the corners. Per run: done/fell/left/stuck, time over nominal,

@@ -8,8 +8,9 @@ import pytest
 import torch
 from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab.managers import ObservationTermCfg, RewardTermCfg, SceneEntityCfg
+from isaaclab.utils import class_to_dict
 
-from oamt.arena.env import ArenaCfg, arena_env_cfg, ended, fell, left, steer
+from oamt.arena.env import ArenaCfg, arena_env_cfg, arena_train_env_cfg, ended, fell, left, steer
 from oamt.arena.path_task import ArenaPathCommandCfg, paths_env_cfg
 from oamt.arena.paths import PATHS
 from oamt.arena.profile_task import ArenaProfileCommandCfg, profiles_env_cfg
@@ -135,6 +136,16 @@ def test_the_world_model_arena_records_and_rewards_what_rough_trains_with() -> N
     assert arena.compute_final_obs
     with pytest.raises(ValueError, match="needs Newton"):
         arena_env_cfg("gravel", world_model=True)
+
+
+def test_training_in_the_arena_commands_and_rewards_what_the_benchmark_does() -> None:
+    train, rough = arena_train_env_cfg("mud"), BenchRoughEnvCfg()
+    assert class_to_dict(train.commands) == class_to_dict(rough.commands)
+    assert _weights(train.rewards) == {
+        **_weights(rough.rewards),
+        "dof_acc_l2": -2.5e-8,
+        "termination_penalty": -200.0,
+    }
 
 
 def test_the_g1_walks_the_paths_and_profiles_that_go_forward_only() -> None:
