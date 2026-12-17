@@ -101,8 +101,9 @@ def collect(
         row |= {k: x[:1].clone() for k, x in observe.reading.items()}
         rows.append(row | dict(act=action[:1].clone(), last=last, fresh=fresh[:1].cpu()))
         observe.last = action.clone()
-        obs, _, dones, _ = env.step(action)
+        obs, _, dones, extras = env.step(action)
         fresh = dones.bool()
+        rows[-1]["fell"] = (fresh & ~extras["time_outs"].bool())[:1].cpu()
         obs = observe(obs, fresh)
         last = action[:1].clone() * ~fresh[:1, None]
     return {k: torch.cat([row[k] for row in rows]) for k in rows[0]}
@@ -126,7 +127,7 @@ def evaluate(
     robot, command = base.scene["robot"], base.command_manager.get_term("base_velocity")
     command = cast(ArenaVelocityCommand, command)
     live = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
-    was_near, fell = torch.zeros_like(live), torch.zeros_like(live)
+    was_near, fell, left = (torch.zeros_like(live) for _ in range(3))
     reached, v_err, w_err, steps = torch.zeros(4, env.num_envs, device=env.device)
     while live.any():
         near = (base_pos(base)[:, :2] - command.target).norm(dim=1) < command.arena.arrived
@@ -142,10 +143,12 @@ def evaluate(
         obs, _, dones, extras = env.step(action)
         obs = observe(obs, dones.bool())
         fell |= live & dones.bool() & ~extras["time_outs"].bool()
+        left |= live & base.termination_manager.get_term("left") & ~fell
         live &= ~dones.bool()
     n = env.num_envs
     return dict(
         falls=fell.float().mean().item(),
+        left=left.float().mean().item(),  # the arena, which ends the episode too
         targets=reached.mean().item(),
         targets_se=(reached.std() / n**0.5).item(),
         v_err=(v_err.sum() / steps.sum()).item(),

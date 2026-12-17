@@ -136,7 +136,9 @@ class NablaEnv(VecEnv):
         self.s = s
         vel, w, gravity = sim.body(self.s)
         foot, _, knee, _ = sim.feet(s["q"], s["v"])
-        down = foot[..., 2] < 0.002
+        down = (
+            foot[..., 2] < max(float(sim.floor), 0.0) + 0.002
+        )  # on the floor, or in what covers it
         stepping = goal[:, :2].norm(dim=1) > 0.1
         landed = down & (self.air > 0)
         air_time = ((self.air - 0.5) * landed).sum(1) * stepping
@@ -158,7 +160,8 @@ class NablaEnv(VecEnv):
         self.episode_length_buf = self.episode_length_buf + 1
         self.since = self.since + DT
         fell = bad | (gravity[:, 2] > -0.5) | (s["q"][:, 2] < ARENA_FALL_HEIGHT)
-        out = self.episode_length_buf >= self.max_episode_length
+        left = (s["q"][:, :2].abs() > self.arena.size / 2).any(1)
+        out = left | (self.episode_length_buf >= self.max_episode_length)
         arrived = (s["q"][:, :2] - self.target).norm(dim=1) < self.arena.arrived
         self.resample(arrived | (self.since >= 10.0))
         self.reset(fell | out)
@@ -169,6 +172,7 @@ class NablaEnv(VecEnv):
         extras = {
             "time_outs": out & ~fell,
             "arrived": arrived,
+            "left": left & ~fell,
             "log": {"/falls": fell.float().mean() / DT, "/targets": arrived.float().mean() / DT},
         }
         self.falls, self.reward = fell.float().mean() / DT, reward.mean() / DT
@@ -182,13 +186,13 @@ def evaluate(
     friction: Friction,
     policy: Callable,
     sensors: Sensors | None = None,
-    num_envs: int = 512,
+    num_envs: int = 2048,
 ) -> dict[str, float]:
     """The arena's evaluation (`arena.evaluate`) in the simulator: whether it is a fair copy of the arena."""
     env = NablaEnv(sim, num_envs, friction, None, push=0.0, sensors=sensors)
     env.episode_length_buf[:] = 0
     live = torch.ones(num_envs, dtype=torch.bool, device=sim.device)
-    reached, fell, v_err, w_err, steps = torch.zeros(5, num_envs, device=sim.device)
+    reached, fell, left, v_err, w_err, steps = torch.zeros(6, num_envs, device=sim.device)
     for _ in range(env.max_episode_length):
         obs, goal = env.get_observations(), env.command()
         vel, w, _ = sim.body(env.s)
@@ -198,11 +202,14 @@ def evaluate(
         _, _, dones, extras = env.step(policy(obs))
         reached += live & extras["arrived"]
         fell += live & dones.bool() & ~extras["time_outs"]
+        left += live & extras["left"]
         live &= ~dones.bool()
     total = steps.sum()
     return dict(
         falls=fell.mean().item(),
+        left=left.mean().item(),
         targets=reached.mean().item(),
+        targets_se=(reached.std() / num_envs**0.5).item(),
         v_err=(v_err.sum() / total).item(),
         w_err=(w_err.sum() / total).item(),
     )

@@ -20,6 +20,8 @@ grounds are the test only: the loop sees them through the robot's log and never 
 
 ## Results (2026-12-16)
 
+Before the fixes of a code review (see Limits); to be rerun.
+
 Targets reached per 20 s episode in the arena, start policy → after rounds 1 / 2 / 3; falls after round 3 in
 parentheses. 256 episodes, one seed. The standard error is 0.03-0.08; the same policy evaluated again moved by up to
 0.16. `*`: the check rejected the new policy, so the one before is evaluated again.
@@ -76,12 +78,21 @@ Targets per episode, start → rounds 1 / 2 / 3, and falls, start → round 3; a
 - `raw` gains more targets but falls more, up to 27% on foam. `cleaned` keeps falls at or below the start policy's,
   within noise, and gains less. Neither is as good as an exact log without delay, except for targets on foam.
 - `raw`'s simulator does not see those falls coming (it predicts 0-1%), so the check lets them through.
-- Cleaning does what it should to the log: the delay was found in all 15 rounds, and the replay error on ice falls from
-  1.70 to 1.08 (exact: 1.00). `cleaned` changes the log and the training at once, so which of them costs targets is open.
+- The delay was found in all 15 rounds. Against the true state on ice, the smoothed log has a third of the tilt error
+  (0.014 rad, readings 0.039), but twice the joint speed error (1.8 rad/s, readings 0.9): it blurs the foot impacts. `cleaned` changes the log and the training at once, so which of them costs targets is open.
 - The delay costs the start policy more than the noise: on ice 1.90 targets with the noise alone, 1.50 at 20 ms, 1.17 at
   40 ms (11% falls).
 
 ## Limits
+
+- The tables are from before a code review. Since then: the check compares the same 2048 simulated episodes and wants a
+  gain of 2 standard errors (it was 512, others, any gain); a rejected policy's optimizer state is dropped too; the
+  stepping reward works on a fitted floor above 2 mm (six of the noisy rounds were trained without it); robots that
+  leave the arena are counted, and end the episode in Nabla too.
+- The floor has MuJoCo's pyramidal friction cone, the arena's contacts the elliptic one with `impratio` 100: Nabla's
+  robots have less grip diagonally.
+- The grounds' parameters are never read, but the model was designed on these grounds (the point up the shank, the soft
+  start). A ground it was not designed on is still to be tried.
 
 - Simulation only. Height is read from the undisturbed ground to ~1 cm; a real robot may not know how deep it stands.
 - One seed, and a large spread between runs (above).

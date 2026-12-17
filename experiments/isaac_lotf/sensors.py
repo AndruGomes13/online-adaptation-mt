@@ -132,4 +132,6 @@ def restore(sim: Sim, log: State, delay: int, smoothed: bool) -> State:
             q, v = smooth_walk(q, v)
         walk = {k: log[k][a : b - delay] for k in ("act", "last", "fresh", "warm")}
         walks.append(walk | dict(q=q, v=v) | motor_memory(sim, q, v, walk["act"]))
+    if not walks:
+        raise ValueError("the robot was reset too often to learn from this log")
     return {k: torch.cat([w[k] for w in walks]) for k in walks[0]}

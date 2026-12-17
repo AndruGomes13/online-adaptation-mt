@@ -35,7 +35,7 @@ from train import evaluate as evaluate_in_nabla  # noqa: E402
 from oamt.cli._rsl_rl import create_rsl_rl_runner  # noqa: E402, PLC2701
 from oamt.cli.eval import load_policy, task_cfgs  # noqa: E402
 
-Model = Literal["contact", "friction", "nominal"]
+Model = Literal["contact", "floor", "friction", "nominal"]
 Readings = Literal["exact", "raw", "cleaned"]
 
 
@@ -55,6 +55,7 @@ def main(
     logs_from: Path | None = None,
     readings: Readings = "exact",
     delay: int = 1,
+    train_delayed: bool = True,
     seed: int = 1,
 ) -> None:
     """Adapt a checkpoint to an arena's ground.
@@ -63,7 +64,7 @@ def main(
         ground: The arena's ground, e.g. `ice` or `mud`.
         policy: The start policy's training checkpoint, with its run's `params/agent.yaml` beside it.
         out: Folder of the results, the logs and the adapted checkpoints.
-        model: The simulator's ground: the learned one (`contact`); a rigid floor alone, at the depth the feet sank to and
+        model: The simulator's ground: the learned one (`contact`); its floor without the network (`floor`); a rigid floor alone, at the depth the feet sank to and
             of the friction that replays the logs best; or one of the start policy's training frictions, which takes
             nothing from the logs but start states.
         rounds: Of collecting, fitting and adapting.
@@ -78,6 +79,7 @@ def main(
             readings that arrive late (`sensors.py`), taken as they are (`raw`), or `cleaned`: the log smoothed, the
             delay found from it, and the policy trained with both the delay and the noise.
         delay: Of those readings [control steps].
+        train_delayed: With `cleaned`, train the policy with the delay and the slow errors, not only check it with them.
         seed: Of everything but the evaluation's episodes.
     """
     device = "cuda:0"
@@ -115,7 +117,7 @@ def main(
             torch.save(log, out / f"log{r}.pt")
             # out of the rollout's inference mode, for autograd
             log = {k: x.clone() for k, x in log.items()}
-            row: dict[str, object] = {"robot_falls": int(log["fresh"][1:].sum())}
+            row: dict[str, object] = {"robot_falls": int(log["fell"].sum())}
             if readings == "cleaned":
                 found, row["delay_errors"] = find_delay(sim, log, mu)
                 row["delay"] = found
@@ -123,9 +125,9 @@ def main(
                 log = restore(sim, log, found, readings == "cleaned")
             logs.append(log)
             low, high = 0.3, 1.2
-            if model == "contact":
+            if model in {"contact", "floor"}:
                 (contact, row["fit_errors"]), row["fit_s"] = timed(
-                    fit_contact, sim, logs, fit_steps, contact
+                    fit_contact, sim, logs, fit_steps, contact, 3 if model == "contact" else 0
                 )
                 mu, row["solref"] = contact.log_friction.exp().item(), sim.solref.tolist()
             elif model == "friction":
@@ -150,7 +152,8 @@ def main(
             before = evaluate_in_nabla(sim, friction, actor, simulated())
             if contact is not None:
                 contact.split(worlds)
-            nabla = NablaEnv(sim, worlds, friction, starts, sensors=simulated())
+            sensed = simulated() if train_delayed else Sensors()
+            nabla = NablaEnv(sim, worlds, friction, starts, sensors=sensed)
             if runner is None:
                 agent_cfg.algorithm.learning_rate = 2.0e-4  # where its adaptive schedule starts
                 runner = create_rsl_rl_runner(nabla, agent_cfg)
@@ -160,24 +163,28 @@ def main(
                 if anchor:
                     runner.alg.symmetry = Anchor(runner.alg.actor, anchor)
             runner.env = nabla
-            deployed = copy.deepcopy(
-                (runner.alg.actor.state_dict(), runner.alg.critic.state_dict())
-            )
+            alg = runner.alg
+            parts = (alg.actor, alg.critic, alg.optimizer)
+            deployed = copy.deepcopy([part.state_dict() for part in parts]), alg.learning_rate
             runner.learn(updates)
             if contact is not None:
                 contact.member = None
             actor = runner.get_inference_policy(device)
+            torch.manual_seed(seed)  # the same episodes as before the training
             after = evaluate_in_nabla(sim, friction, actor, simulated())
             torch.cuda.synchronize()
             row["adapt_s"] = time.time() - begin  # with both evaluations in the simulator
             # the robot gets the new policy only if the simulator, the judge it has, finds it better
+            margin = 2 * (before["targets_se"] ** 2 + after["targets_se"] ** 2) ** 0.5
             better = (
-                after["targets"] > before["targets"] and after["falls"] < before["falls"] + 0.02
+                after["targets"] > before["targets"] + margin
+                and after["falls"] < before["falls"] + 0.02
             )
             if not better:
                 row["rejected"] = evaluate(env, sim, actor, sensors())  # for the record
-                runner.alg.actor.load_state_dict(deployed[0])
-                runner.alg.critic.load_state_dict(deployed[1])
+                for part, state in zip(parts, deployed[0], strict=True):
+                    part.load_state_dict(state)
+                alg.learning_rate = deployed[1]
             torch.save({"actor_state_dict": runner.alg.actor.state_dict()}, out / f"model_{r}.pt")
             record(
                 round=r,

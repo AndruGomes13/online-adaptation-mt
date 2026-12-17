@@ -66,11 +66,12 @@ class Contact(torch.nn.Module):
 
     def split(self, n: int) -> None:
         """Give each of `n` worlds one of the networks: they differ where the log says little."""
-        self.member = torch.arange(n, device=self.sim.device) % len(self.nets)
+        self.member = torch.arange(n, device=self.sim.device) % max(1, len(self.nets))
 
     def use(self) -> None:
         """Make this the simulator's ground."""
-        self.sim.contact, self.sim.floor = self, self.floor
+        self.sim.contact = self if len(self.nets) else None
+        self.sim.floor = self.floor
         self.sim.solref = self.log_solref.exp()
 
     def friction(self, n: int) -> torch.Tensor:
@@ -155,7 +156,7 @@ SOFT = (0.08, 0.5)  # solref of the soft start
 
 
 def fit_contact(
-    sim: Sim, logs: list[State], steps: int, old: Contact | None
+    sim: Sim, logs: list[State], steps: int, old: Contact | None, members: int = 3
 ) -> tuple[Contact, list[float]]:
     """The ground that replays the logs best, and the errors of all that were fitted.
 
@@ -163,12 +164,12 @@ def fit_contact(
     """
     starts = []
     for floor, solref in ((min(lowest_foot(sim, log) for log in logs), RIGID), (0.0, SOFT)):
-        contact = Contact(sim)
+        contact = Contact(sim, members)
         contact.floor.data.fill_(floor)
         contact.log_solref.data.copy_(torch.tensor(solref).log())
         starts.append(contact)
     if old is not None:
-        starts.append(Contact(sim))
+        starts.append(Contact(sim, members))
         starts[-1].load_state_dict(old.state_dict())
     errors = [descend(contact, logs, steps) for contact in starts]
     best = starts[errors.index(min(errors))]
