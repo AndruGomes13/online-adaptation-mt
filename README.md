@@ -27,8 +27,8 @@ uv run oamt-train --task Oamt-Velocity-Flat-G1-Imagination --checkpoint <phase1>
 # one friction per robot instead (static 0.3-1.2). Both also with -Sym (symmetry augmentation, the critic blind) and for -G1 (5000 iterations)
 uv run oamt-train --task Oamt-Bench-Rough-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Rough-RandFriction-AnymalD --num_envs 4096 physics=ovphysx
-# RWM and RWM-U on the rough terrain, on the benchmark PPO runner (networks, iterations) but with a blind critic, which PPO's and RMA's is not;
-# phase 2 has one real env per terrain column
+# RWM and RWM-U on the rough terrain, on the benchmark PPO runner (networks, iterations, in phase 1 the privileged critic);
+# phase 2 has one real env per terrain column and a blind critic
 uv run oamt-train --task Oamt-Bench-Rough-Rwm-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Rough-Rwm-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Rough-RwmU-AnymalD --num_envs 4096 physics=ovphysx

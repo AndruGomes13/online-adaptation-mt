@@ -281,14 +281,14 @@ class MBPOPPO(PPO):
             task, obs_groups, state, env.num_actions, device=device, **world_model_cfg
         )
 
-        # Check that the task synthesizes the observations of the actor and critic
+        # Check that the task synthesizes the observations that the actor and critic read in imagination
         imagined = task.actor_obs(
             task.representation.unflatten(state),
             concatenate_observation_set(example, obs_groups, "goal"),
             concatenate_observation_set(example, obs_groups, "context"),
             state.new_zeros(env.num_envs, task.action_history_length, env.num_actions),
         )
-        for key in policy_obs_keys:
+        for key in policy_obs_keys if num_imagined_envs else []:
             if key not in imagined or imagined[key].shape != example[key].shape:
                 raise ValueError(
                     f"Imagined observation '{key}' must match its environment observation shape."

@@ -26,7 +26,8 @@ from oamt.rwm.cfg import (
 from oamt.tasks.anymal_d.bench import (
     BenchRoughEnvCfg,
     BenchRoughPPORunnerCfg,
-    BenchRoughRandFrictionEnvCfg,
+    BenchRoughPrivilegedEnvCfg,
+    BenchRoughRandFrictionPrivilegedEnvCfg,
 )
 from oamt.tasks.anymal_d.common import (
     FOOT,
@@ -35,6 +36,7 @@ from oamt.tasks.anymal_d.common import (
     full_colliders,
     pin_joint_order,
 )
+from oamt.tasks.rma import PRIVILEGED_OBS_GROUPS
 
 
 @configclass
@@ -212,7 +214,14 @@ class BenchRoughRwmEnvCfg(BenchRoughEnvCfg):
 
 
 @configclass
-class BenchRoughRandFrictionRwmEnvCfg(BenchRoughRwmEnvCfg, BenchRoughRandFrictionEnvCfg):
+class BenchRoughPrivilegedRwmEnvCfg(BenchRoughRwmEnvCfg, BenchRoughPrivilegedEnvCfg):
+    """Phase 1, with what its critic reads."""
+
+
+@configclass
+class BenchRoughRandFrictionPrivilegedRwmEnvCfg(
+    BenchRoughRwmEnvCfg, BenchRoughRandFrictionPrivilegedEnvCfg
+):
     """The same with one friction per robot."""
 
 
@@ -249,9 +258,7 @@ class BenchRoughRwmRunnerCfg(BenchRoughPPORunnerCfg):
 
     experiment_name = "anymal_d_bench_rough_rwm"
     run_name = "world_model"
-    # TODO: privileged critic groups (`PRIVILEGED_OBS_GROUPS`), in phase 1 only: imagination
-    # feeds the critic the world model's predictions, which hold no terrain.
-    obs_groups = RWM_OBS_GROUPS
+    obs_groups = {**RWM_OBS_GROUPS, **PRIVILEGED_OBS_GROUPS}
     algorithm: RslRlMbpoPpoAlgorithmCfg = WORLD_MODEL_ALGORITHM
 
     def __post_init__(self) -> None:
@@ -261,9 +268,13 @@ class BenchRoughRwmRunnerCfg(BenchRoughPPORunnerCfg):
 
 @configclass
 class BenchRoughRwmImaginationRunnerCfg(BenchRoughRwmRunnerCfg):
-    """Phase 2 on rough ground, `--checkpoint <phase-1 model.pt>`; the policy starts from scratch."""
+    """Phase 2 on rough ground, `--checkpoint <phase-1 model.pt>`; the policy starts from scratch.
+
+    The critic is blind: the world model predicts no terrain.
+    """
 
     run_name = "imagination"
+    obs_groups = RWM_OBS_GROUPS
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -282,6 +293,13 @@ class BenchRoughRwmURunnerCfg(BenchRoughRwmRunnerCfg):
 @configclass
 class BenchRoughRandFrictionRwmURunnerCfg(BenchRoughRwmURunnerCfg):
     experiment_name = "anymal_d_bench_rough_rand_friction_rwm_u"
+
+
+@configclass
+class ArenaRwmURunnerCfg(BenchRoughRwmURunnerCfg):
+    """In the arena, which has no privileged observations."""
+
+    obs_groups = RWM_OBS_GROUPS
 
 
 @configclass

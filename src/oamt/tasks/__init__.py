@@ -90,16 +90,16 @@ for _robot, _variant, (_env, _runner) in [
 
 # RWM and RWM-U on the rough terrain: phase 1 and phase 2 (imagination)
 for _task_id, _env, _runner in [
-    ("Oamt-Bench-Rough-Rwm-AnymalD", "BenchRoughRwmEnvCfg", "BenchRoughRwmRunnerCfg"),
+    ("Oamt-Bench-Rough-Rwm-AnymalD", "BenchRoughPrivilegedRwmEnvCfg", "BenchRoughRwmRunnerCfg"),
     (
         "Oamt-Bench-Rough-Rwm-Imagination-AnymalD",
         "BenchRoughRwmImaginationEnvCfg",
         "BenchRoughRwmImaginationRunnerCfg",
     ),
-    ("Oamt-Bench-Rough-RwmU-AnymalD", "BenchRoughRwmEnvCfg", "BenchRoughRwmURunnerCfg"),
+    ("Oamt-Bench-Rough-RwmU-AnymalD", "BenchRoughPrivilegedRwmEnvCfg", "BenchRoughRwmURunnerCfg"),
     (
         "Oamt-Bench-Rough-RandFriction-RwmU-AnymalD",
-        "BenchRoughRandFrictionRwmEnvCfg",
+        "BenchRoughRandFrictionPrivilegedRwmEnvCfg",
         "BenchRoughRandFrictionRwmURunnerCfg",
     ),
     (
@@ -183,7 +183,7 @@ for _ground in (g for g in PITS if g != "gravel"):  # gravel runs on PhysX: `are
             "env_cfg_entry_point": _lazy_cfg(
                 "oamt.arena.env:arena_env_cfg", _ground, "AnymalD", True
             ),
-            "rsl_rl_cfg_entry_point": f"{_RWM}:BenchRoughRwmURunnerCfg",
+            "rsl_rl_cfg_entry_point": f"{_RWM}:ArenaRwmURunnerCfg",
         },
     )
     gym.register(

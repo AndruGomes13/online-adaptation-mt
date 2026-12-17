@@ -15,6 +15,12 @@ from oamt.tasks.anymal_d.rwm import (
     BenchRoughRwmUImaginationRunnerCfg,
     BenchRoughRwmURunnerCfg,
 )
+from oamt.tasks.rma import PRIVILEGED_OBS_GROUPS
+
+
+def test_the_critic_is_privileged_in_phase_1_and_blind_in_imagination() -> None:
+    assert BenchRoughRwmURunnerCfg().obs_groups["critic"] == PRIVILEGED_OBS_GROUPS["critic"]
+    assert BenchRoughRwmUImaginationRunnerCfg().obs_groups["critic"] == ["policy"]
 
 
 def test_rough_rwm_trains_like_the_ppo_benchmark() -> None:
