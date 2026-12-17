@@ -1,16 +1,41 @@
 """Newton's MuJoCo solver set up to treat grounds like PhysX: compliant contact, and a floor that decides the friction.
 
-Soft grounds get MuJoCo's force-space contact; grounds that decide the friction (the ice, the tiles) get geom priority.
+Soft grounds get MuJoCo's force-space contact; grounds that decide the friction (the ice, the tiles) get geom priority,
+and the slippery ones a small friction gain.
 """
 
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from newton import Model
+
 # newton#5766 (MuJoCo force-space damping ratio); flip by hand when the pin carries the fix
 NEWTON_5766_FIXED = False
+# [N s/m] Newton's default is 1000; with 30 a foot sliding on the ice stays down at 1 m/s and is off it for a tenth
+# of the steps at 3 m/s; a smaller gain lets a loaded foot creep
+SLIPPERY_FRICTION_GAIN = 30.0
+
+
+def slippery_shapes_like_physx(pattern: str) -> None:
+    """Call once the env exists; the shapes whose label matches `pattern` are a low-friction ground.
+
+    They get geom priority, so their friction decides the contact as PhysX's "min" does while the robot's is higher,
+    and a small friction gain. MuJoCo's convex contact pushes a sliding contact apart at about mu times its slip speed,
+    scaled by the damping of the friction rows, which the elliptic cone sets from the gain: with Newton's default a
+    foot sliding on ice is lifted off it, where PhysX keeps it down.
+    """
+    prioritize_shapes(pattern)
+    from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
+
+    model = NewtonManager.get_model()
+    gains = model.shape_material_kf.numpy()
+    gains[_matching(model, pattern)] = SLIPPERY_FRICTION_GAIN
+    model.shape_material_kf.assign(gains)
 
 
 def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
@@ -30,9 +55,7 @@ def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
     from newton._src.solvers.mujoco.constants import SOLREF_MODE_FORCE_SPACE  # noqa: PLC0415, PLC2701
 
     model = NewtonManager.get_model()
-    labels = list(model.shape_label)
-    soft = [i for i, label in enumerate(labels) if re.search(pattern, label)]
-    robots = [i for i, label in enumerate(labels) if "/Robot/" in label]
+    soft, robots = _matching(model, pattern), _matching(model, "/Robot/")
     if not robots:
         raise RuntimeError("Found no robot shapes.")
     if not soft:
@@ -66,7 +89,7 @@ def prioritize_shapes(pattern: str) -> None:
     model, solver = NewtonManager.get_model(), NewtonManager._solver  # noqa: SLF001
     if solver is None:
         raise RuntimeError("The Newton solver does not exist yet.")
-    shapes = [i for i, label in enumerate(model.shape_label) if re.search(pattern, label)]
+    shapes = _matching(model, pattern)
     if not shapes:
         raise RuntimeError(f"Found no shapes matching {pattern!r}.")
     priority = solver.mjw_model.geom_priority.numpy()
@@ -74,3 +97,7 @@ def prioritize_shapes(pattern: str) -> None:
     priority[np.isin(geom_to_shape, shapes).any(axis=0)] = 1
     solver.mjw_model.geom_priority.assign(priority)
     solver.notify_model_changed(ModelFlags.SHAPE_PROPERTIES)
+
+
+def _matching(model: Model, pattern: str) -> list[int]:
+    return [i for i, label in enumerate(model.shape_label) if re.search(pattern, label)]
