@@ -241,7 +241,7 @@ def find_delay(sim: Sim, log: State, mu: float) -> tuple[int, list[float]]:
     """How old the readings are: the delay under which the simulator follows the log best; and all their errors."""
     errors = []
     for delay in DELAYS:
-        start, after = windows(restore(sim, log, delay, True), 2)
+        start, after = windows(restore(sim, log, delay), 2)
         row = torch.full((len(after["act"]),), mu, device=sim.device)
         errors.append(replay(sim, start, after, row, clip=False).mean().item())
     return errors.index(min(errors)), errors

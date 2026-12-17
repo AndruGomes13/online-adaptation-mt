@@ -15,87 +15,98 @@ grounds are the test only: the loop sees them through the robot's log and never 
   two points of each leg, so it cannot drive the robot. Fitted through the engine's gradients over two control steps,
   from a hard and from a soft start; the one that replays held-out parts of the log best is kept.
 - `train.py`: PPO on 2048 simulated robots, pulled toward the start policy, with random pushes.
-- `adapt.py`: the loop. The robot gets an adapted policy only if the learned simulator predicts more targets and no
-  more than 2 points more falls; it needs no extra robot data.
+- `sensors.py`: noisy, late readings of the robot's state, and the log with their delay undone.
+- `adapt.py`: the loop. The robot gets an adapted policy only if the learned simulator predicts more targets (by 2
+  standard errors) and no more than 2 points more falls; it needs no extra robot data.
 
-## Results (2026-12-16)
+## Results (2026-12-17)
 
-Before the fixes of a code review (see Limits); to be rerun.
+Targets reached per 20 s episode in the arena, start policy → after rounds 1 / 2 / 3; falls, start → round 3, in
+parentheses. 256 episodes, and one run unless it says otherwise. The standard error is 0.03-0.08; the same policy
+evaluated again moved by up to 0.16. `*`: the check rejected the new policy, so the one before is evaluated again.
+No robot left the arena.
 
-Targets reached per 20 s episode in the arena, start policy → after rounds 1 / 2 / 3; falls after round 3 in
-parentheses. 256 episodes, one seed. The standard error is 0.03-0.08; the same policy evaluated again moved by up to
-0.16. `*`: the check rejected the new policy, so the one before is evaluated again.
+### Noisy, late readings
 
-| ground | learned ground | another ground's logs | fitted friction only† | nothing fitted† |
-|---|---|---|---|---|
-| ice | 1.91 → 2.52 / 2.29 / 2.34* (0%) | 1.94 → 1.91 / 1.67 / 1.61* (7%) | 1.91 → 2.42 / 2.46 / 2.61 (0%) | 1.87 → 1.98 / 1.90 / 1.84 (9%) |
-| mud | 0.94 → 1.75 / 2.45 / 2.44* (3%) | 0.94 → 0.41 / 0.38 / 0.35* (1%) | 0.97 → 0.66 / 0.32 / 0.52 (11%) | 0.96 → 0.52 / 0.47 / 0.61 (2%) |
-| snow | 1.70 → 3.38 / 3.50* / 3.54* (1%) | 1.86 → 1.02 / 0.96* / 0.97 (0%) | 1.85 → 0.80 / 0.69 / 0.80 (2%) | 1.80 → 0.84 / 0.61 / 0.81 (3%) |
-| memory foam | 2.41 → 3.55 / 3.75 / 3.70* (0%) | - | 2.42 → 1.67 / 1.38 / 0.91 (31%) | 2.42 → 1.65 / 0.94 / 1.12 (19%) |
-| foam | 3.21 → 3.08 / 3.66 / 3.51* (2%) | - | - | - |
+The case nearest to a real robot (`--readings shifted --height feet`). The policy and the log get the noise of Isaac
+Lab's training and slow errors of the velocity (0.05 m/s), tilt (0.01 rad) and height (1 cm), all 20 ms late. The
+height is over the feet that stand, so the robot cannot tell that it sinks. The loop finds the delay as the one the
+simulator follows best, undoes it in the log, and trains the policy with it and with those errors. The motor network's
+memory, which no sensor reads, is run again on the joints' readings.
 
-† from 24fe087, without the check.
+| ground | height over the standing feet | height over the surface |
+|---|---|---|
+| mud, 3 runs | 1.16 → 1.46 / 1.80 / 1.91 (0% → 1%) | 1.13 → 1.53 / 1.98 / 2.08 (1% → 1%) |
+| snow, 3 runs | 1.99 → 2.53 / 2.71 / 2.82 (1% → 1%) | 1.95 → 2.53 / 2.87 / 3.04 (1% → 2%) |
+| ice | 1.37 → 1.94 / 2.00 / 1.98* (2% → 3%) | 1.49 → 1.98 / 2.13 / 2.08* (2% → 2%) |
+| memory foam | 2.37 → 2.83 / 3.45 / 3.39* (9% → 0%) | 2.37 → 2.63 / 2.95 / 2.86* (9% → 6%) |
+| foam | 3.07 → 3.75 / 3.88 / 3.85* (7% → 4%) | 3.14 → 2.89 / 3.49 / 3.56 (7% → 2%) |
 
-- The learned ground improves the start policy on all five grounds, foam only slightly. Round 3 adds nothing.
-- It is the ground that is learned: with another ground's logs, the same method makes the policy worse.
-- On ice, fitting the friction alone is at least as good. On mud, snow and memory foam it makes the policy worse.
-- The check rejected two snow policies that were worse in the arena (2.95 and 2.80 against ~3.5); its other rejections
-  made little difference, and it let one worse ice policy through (round 2). It cannot tell that the logs are from the
-  wrong ground: there the simulator is wrong, and so is its judgement.
-- On `rough-base` (5ced240), one round on mud gives 0.95 → 2.19 (1.6% falls).
+Each run on mud and snow has its own recordings and training seed. After round 3:
 
-**Without the soft start and the check** (24fe087), the learned ground did much worse on everything but ice:
-
-| ground | learned ground, hard start only |
-|---|---|
-| ice | 1.96 → 2.43 / 2.65 / 2.65 (1%) |
-| mud | 1.02 → 1.18 / 1.05 / 1.45 (1%) |
-| snow | 1.73 → 1.60 / 1.37 / 1.60 (0%) |
-| memory foam | 2.45 → 2.71 / 1.05 / 1.79 (5%) |
-| foam | 3.09 → 0.23 / 0.24 / 0.25 (7%) |
-
-Two runs that differ in the log recorded can differ a lot: that version gave 1.60 on snow here and 2.56 in an earlier
-run of 128 episodes; round 1 on mud gave 1.45, 1.75 and 2.19 in three runs of the present one.
-
-## Noisy, late readings
-
-`--readings raw` and `cleaned` (`sensors.py`): the policy and the log get the noise of Isaac Lab's training, slow
-errors of the velocity (0.05 m/s), tilt (0.01 rad) and height (1 cm), all 20 ms late. The motor network's memory, which
-no sensor reads, is run again on the joints' readings. `raw` takes the readings as they are. `cleaned` smooths the log,
-finds the delay as the one the simulator follows best, and trains the policy with that delay and those errors.
-
-Targets per episode, start → rounds 1 / 2 / 3, and falls, start → round 3; as above, one seed:
-
-| ground | exact log, no delay | raw | cleaned |
+| ground | height | run 1 / 2 / 3 | standard deviation |
 |---|---|---|---|
-| ice | 1.91 → 2.52 / 2.29 / 2.34* (0% → 0%) | 1.39 → 1.80 / 1.86 / 1.95 (1% → 8%) | 1.40 → 1.86 / 1.88 / 1.64 (2% → 0%) |
-| mud | 0.94 → 1.75 / 2.45 / 2.44* (0% → 3%) | 1.07 → 1.84 / 2.22 / 2.38 (1% → 5%) | 1.21 → 1.14 / 1.05* / 1.39 (0% → 2%) |
-| snow | 1.70 → 3.38 / 3.50* / 3.54* (0% → 1%) | 1.99 → 3.22 / 3.15 / 3.09 (0% → 11%) | 2.00 → 2.33 / 2.36* / 2.51 (2% → 1%) |
-| memory foam | 2.41 → 3.55 / 3.75 / 3.70* (2% → 0%) | 2.32 → 2.75 / 3.16 / 3.44 (9% → 12%) | 2.42 → 2.64 / 2.77 / 2.65* (9% → 7%) |
-| foam | 3.21 → 3.08 / 3.66 / 3.51* (0% → 2%) | 3.12 → 3.79 / 3.71 / 3.58* (7% → 27%) | 3.04 → 3.29 / 3.58 / 3.55* (7% → 3%) |
+| mud | feet | 1.80 / 2.17 / 1.77 | 0.22 |
+| mud | surface | 2.03 / 2.44 / 1.78 | 0.34 |
+| snow | feet | 2.84 / 2.82 / 2.80 | 0.02 |
+| snow | surface | 3.05 / 3.05 / 3.02 | 0.02 |
 
-- Adaptation still helps: more targets than the start policy on every ground, both ways. Cleaned gains little on mud.
-- `raw` gains more targets but falls more, up to 27% on foam. `cleaned` keeps falls at or below the start policy's,
-  within noise, and gains less. Neither is as good as an exact log without delay, except for targets on foam.
-- `raw`'s simulator does not see those falls coming (it predicts 0-1%), so the check lets them through.
-- The delay was found in all 15 rounds. Against the true state on ice, the smoothed log has a third of the tilt error
-  (0.014 rad, readings 0.039), but twice the joint speed error (1.8 rad/s, readings 0.9): it blurs the foot impacts. `cleaned` changes the log and the training at once, so which of them costs targets is open.
+- Every run ends above the start policy, on every ground, and falls stay at 4% or less with the height over the feet.
+- Not knowing how deep it stands costs the robot ~0.2 targets on snow. On mud any cost is within the spread between
+  runs; on the other grounds there is one run each, and no sign of a cost. The fit makes up for it with a higher floor:
+  on mud ~1-2 cm above the standing feet, where it was ~3 cm below the surface.
+- The delay was found in all 54 rounds. These runs searched for it on a smoothed log; without smoothing, as in the code
+  now, it was found in all 36 of the logs tried.
+  In round 1 on sunken ground the margin is thin (the next delay's error is 0-1% larger, with the height over the
+  surface), as the simulator still has a rigid floor at the surface.
+
+Two other ways to take the same readings, height over the surface:
+
+| ground | as they are (`raw`) | log also smoothed (removed, in 2377292) |
+|---|---|---|
+| mud | 1.15 → 2.37 / 2.53* / 2.47* (0% → 4%) | 1.11 → 1.81 / 1.75* / 1.75 (0% → 2%) |
+| snow | 1.91 → 2.88 / 2.96 / 3.12* (2% → 5%) | 1.95 → 2.60 / 2.70 / 2.73* (1% → 2%) |
+| ice | 1.43 → 1.96 / 2.06 / 1.95* (1% → 11%) | 1.40 → 2.04 / 1.94* / 1.73 (1% → 0%) |
+| memory foam | 2.30 → 3.36 / 2.99 / 2.93* (6% → 17%) | 2.37 → 2.58 / 2.37* / 2.59 (7% → 21%) |
+| foam | 3.07 → 3.48 / 3.42* / 3.68 (7% → 11%) | 3.05 → 3.09 / 3.27 / 3.16* (5% → 7%) |
+
+- `raw` learns faster but falls more: 4-17% after round 3, against 2-6%.
+- Smoothing blurs the foot impacts, and after round 3 reaches fewer targets than no smoothing on every ground.
 - The delay costs the start policy more than the noise: on ice 1.90 targets with the noise alone, 1.50 at 20 ms, 1.17 at
   40 ms (11% falls).
 
+### What the gain comes from
+
+With the exact state in the log and no delay:
+
+| ground | learned ground | its floor only | friction only | nothing fitted | another ground's logs |
+|---|---|---|---|---|---|
+| mud | 0.97 → 2.62 / 2.39* / 2.45* (0% → 0%) | 0.98 → 1.16 / 1.12* / 1.21* (0% → 0%) | 1.01 → 0.98* / 0.91* / 1.00* (0% → 0%) | 1.05 → 0.97* / 0.95* / 0.43 (0% → 0%) | 1.00 → 0.53 / 0.45 / 0.44* (0% → 0%) |
+| snow | 1.82 → 3.26 / 3.20* / 2.73 (0% → 1%) | 1.88 → 2.50 / 2.59 / 2.68* (0% → 0%) | 1.79 → 1.76* / 1.70* / 1.76* (0% → 0%) | 1.70 → 1.81* / 1.74* / 1.76* (0% → 0%) | - |
+| memory foam | 2.47 → 3.49 / 3.53* / 3.53* (2% → 1%) | 2.43 → 3.03 / 2.93* / 3.05* (2% → 4%) | 2.39 → 2.41* / 2.36* / 1.53 (1% → 7%) | 2.43 → 2.43* / 2.48* / 2.46* (2% → 2%) | - |
+| ice | 1.95 → 2.58 / 2.20 / 2.21* (1% → 0%) | 1.86 → 2.43 / 2.41* / 2.36* (1% → 0%) | 1.84 → 2.35 / 2.31 / 2.36* (0% → 0%) | 1.88 → 1.86* / 1.89* / 1.96* (0% → 0%) | 1.93 → 1.84 / 1.78* / 1.80* (0% → 1%) |
+| foam | 3.14 → 3.16 / 3.20* / 3.18* (0% → 0%) | 3.20 → 3.52 / 4.06 / 3.91* (1% → 3%) | 3.15 → 3.09* / 3.05 / 3.25* (2% → 5%) | 3.14 → 3.28* / 3.26* / 3.34* (0% → 0%) | - |
+
+- It is the ground that is learned: with nothing fitted, or from another ground's logs, the policy does not improve.
+- The network is needed on mud, and reaches more on memory foam. On snow it is ahead until round 3. On ice the friction
+  is enough, and on foam the floor alone does better.
+- Most of the gain comes in round 1; later rounds can also lose some (snow, ice).
+- The check is only as good as the simulator. It kept worse policies off the robot (mud `raw` 1.61 against 2.53), but
+  passed some that were worse too (snow, round 3), and cannot tell that the logs are from the wrong ground.
+
+On `rough-base` (5ced240), one round on mud gave 0.95 → 2.19 (1.6% falls), with the code before its review (4d6ed47).
+
 ## Limits
 
-- The tables are from before a code review. Since then: the check compares the same 2048 simulated episodes and wants a
-  gain of 2 standard errors (it was 512, others, any gain); a rejected policy's optimizer state is dropped too; the
-  stepping reward works on a fitted floor above 2 mm (six of the noisy rounds were trained without it); robots that
-  leave the arena are counted, and end the episode in Nabla too.
-- The floor has MuJoCo's pyramidal friction cone, the arena's contacts the elliptic one with `impratio` 100: Nabla's
-  robots have less grip diagonally.
+- Simulation only, with one kind of noise, and a delay that does not change. The steering command still comes from the
+  exact position.
 - The grounds' parameters are never read, but the model was designed on these grounds (the point up the shank, the soft
   start). A ground it was not designed on is still to be tried.
-
-- Simulation only. Height is read from the undisturbed ground to ~1 cm; a real robot may not know how deep it stands.
-- One seed, and a large spread between runs (above).
+- One run for most numbers; on mud, runs differ by up to 0.7 targets.
+- The height over the feet assumes flat ground.
+- On all grounds but ice, the fitted friction ends at its upper bound (1.35) or close to it.
+- The floor has MuJoCo's pyramidal friction cone, the arena's contacts the elliptic one with `impratio` 100: Nabla's
+  robots have less grip diagonally.
 - The arena's mud pushes on the foot body's centre of mass (`oamt.grounds.base.push`), ~15 cm up the shank, not on the
   foot. The learned ground has a point there for that reason.
 
@@ -105,6 +116,7 @@ Targets per episode, start → rounds 1 / 2 / 3, and falls, start → round 3; a
 # Linux, NVIDIA GPU, CUDA 12.9 nvcc; after `uv sync`, NablaEngine from its checkout, without its MuJoCo pin:
 uv pip install --no-deps -e path/to/NablaEngine
 python experiments/isaac_lotf/adapt.py mud path/to/model_1499.pt runs/mud --num-envs 256
+python experiments/isaac_lotf/adapt.py mud path/to/model_1499.pt runs/mud_noisy --readings shifted --height feet
 python experiments/isaac_lotf/adapt.py mud path/to/model_1499.pt runs/mud_wrong --logs-from runs/ice   # control
 python experiments/isaac_lotf/check.py runs/ice    # does the simulated robot move as the arena's?
 ```

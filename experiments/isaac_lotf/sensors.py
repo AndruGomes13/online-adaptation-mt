@@ -1,4 +1,4 @@
-"""What a real robot knows of its state: noisy readings that arrive late; and the log cleaned up after the walk."""
+"""What a real robot knows of its state: noisy readings that arrive late; and the log with that delay undone."""
 
 import torch
 from sim import ACTION_SCALE, DT, MOTOR_STEPS, Sim, State, by_leg, product, rotate, rotate_inv
@@ -51,71 +51,6 @@ class Sensors:
         return self.past[0]
 
 
-def smooth(
-    pos: torch.Tensor, vel: torch.Tensor, pos_std: torch.Tensor, vel_std: torch.Tensor
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Kalman smoother of (time, channel) positions and velocities under random accelerations.
-
-    How large those are is chosen per channel, as what makes the readings likeliest.
-    """
-    sizes = torch.logspace(-0.5, 3, 15, dtype=torch.double)
-    n, c = pos.shape
-    z = torch.stack([pos, vel], -1).double().cpu()[:, :, None]  # time, channel, size, 2
-    noise = torch.diag_embed(torch.stack([pos_std, vel_std], -1).double().cpu() ** 2)[:, None]
-    f = torch.tensor([[1.0, DT], [0.0, 1.0]], dtype=torch.double)
-    kick = torch.tensor([DT**2 / 2, DT], dtype=torch.double)
-    q = sizes[:, None, None] ** 2 * torch.outer(kick, kick)
-    x, p = z[0].expand(c, len(sizes), 2), noise.expand(c, len(sizes), 2, 2)
-    likelihood, before, after = torch.zeros(c, len(sizes), dtype=torch.double), [(x, p)], [(x, p)]
-    for t in range(1, n):
-        x, p = x @ f.T, f @ p @ f.T + q
-        before.append((x, p))
-        total, miss = p + noise, z[t] - x
-        gain = p @ torch.linalg.inv(total)
-        surprise = (miss[..., None, :] @ torch.linalg.inv(total) @ miss[..., None])[..., 0, 0]
-        likelihood -= (surprise + torch.logdet(total)) / 2
-        x, p = x + (gain @ miss[..., None])[..., 0], p - gain @ p
-        after.append((x, p))
-    out = [x]
-    for t in range(n - 2, -1, -1):
-        (x, p), (x1, p1) = after[t], before[t + 1]
-        back = p @ f.T @ torch.linalg.inv(p1)
-        out.append(x + (back @ (out[-1] - x1)[..., None])[..., 0])
-    best = torch.stack(out[::-1])[:, torch.arange(c), likelihood.argmax(1)]
-    return best[..., 0].to(pos), best[..., 1].to(pos)
-
-
-def smooth_walk(q: torch.Tensor, v: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """One walk's readings, without the noise: each position with its own speed."""
-    w, x, y, z = q[:, 3:7].unbind(1)
-    roll = torch.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
-    pitch = torch.asin((2 * (w * y - z * x)).clamp(-1, 1))
-    yaw = torch.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
-    jump = torch.round((yaw[1:] - yaw[:-1]) / (2 * torch.pi)).cumsum(0)
-    yaw = yaw - 2 * torch.pi * torch.cat([jump.new_zeros(1), jump])
-    wx, wy, wz = v[:, 3:6].unbind(1)
-    yaw_rate = (roll.sin() * wy + roll.cos() * wz) / pitch.cos()
-    rates = [wx + pitch.sin() * yaw_rate, roll.cos() * wy - roll.sin() * wz, yaw_rate]
-    std = q.new_tensor(WHITE) / 3**0.5
-    blind = q.new_tensor([1e3] * 2)  # where it is [m] comes from its velocity
-    pos = torch.cat([q[:, :3], torch.stack([roll, pitch, yaw], 1), q[:, 7:]], 1)
-    vel = torch.cat([v[:, :3], torch.stack(rates, 1), v[:, 6:]], 1)
-    pos_std = torch.cat([blind, std[8:9], std[6:8], std[6:7], std[9:21]])
-    pos, vel = smooth(pos, vel, pos_std, torch.cat([std[:6], std[21:]]))
-    half = pos[:, 3:6, None] / 2
-    turns = torch.cat([half.cos(), half.sin() * torch.eye(3, device=q.device)], -1)
-    quat = product(product(turns[:, 2], turns[:, 1]), turns[:, 0])
-    roll, pitch = pos[:, 3], pos[:, 4]
-    dr, dp, dy = vel[:, 3:6].unbind(1)
-    spin = [
-        dr - pitch.sin() * dy,
-        roll.cos() * dp + roll.sin() * pitch.cos() * dy,
-        -roll.sin() * dp + roll.cos() * pitch.cos() * dy,
-    ]
-    q = torch.cat([q[:, :2], pos[:, 2:3], quat, pos[:, 6:]], 1)
-    return q, torch.cat([vel[:, :3], torch.stack(spin, 1), vel[:, 6:]], 1)
-
-
 @torch.no_grad()
 def motor_memory(sim: Sim, q: torch.Tensor, v: torch.Tensor, act: torch.Tensor) -> State:
     """The motor network's memory along a walk, which no sensor reads: run on the joints' readings."""
@@ -131,7 +66,7 @@ def motor_memory(sim: Sim, q: torch.Tensor, v: torch.Tensor, act: torch.Tensor) 
     return dict(h=torch.cat(h), c=torch.cat(c))
 
 
-def restore(sim: Sim, log: State, delay: int, smoothed: bool) -> State:
+def restore(sim: Sim, log: State, delay: int) -> State:
     """The log with each action beside the state it was taken in, if readings are `delay` steps old."""
     n, walks = len(log["fresh"]), []
     begins = [i for i in range(n) if i == 0 or log["fresh"][i]]
@@ -139,8 +74,6 @@ def restore(sim: Sim, log: State, delay: int, smoothed: bool) -> State:
         if b - a < delay + 10:
             continue
         q, v = log["q"][a + delay : b], log["v"][a + delay : b]
-        if smoothed:
-            q, v = smooth_walk(q, v)
         walk = {k: log[k][a : b - delay] for k in ("act", "last", "fresh", "warm")}
         walks.append(walk | dict(q=q, v=v) | motor_memory(sim, q, v, walk["act"]))
     if not walks:
