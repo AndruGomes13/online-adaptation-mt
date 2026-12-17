@@ -220,13 +220,25 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
             if isinstance(term, ObservationTermCfg):
                 term.func = oamt_mdp.external_contact
         observations.labels.base_contact.func = ended
-        # without a fall penalty, falling at once is the best return on mud and snow
-        self.rewards.termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)  # ty: ignore[missing-attribute]
-        # the arena's steering needs turning; joint accelerations at full weight teach the policy to stand still
-        self.rewards.track_ang_vel_z_exp.weight = 1.0
-        self.rewards.dof_acc_l2.weight = -2.5e-8
         # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
         self.compute_final_obs = True
+
+
+@configclass
+class ArenaTrainEnvCfg(ArenaWorldModelEnvCfg):
+    """Training from scratch on the arena's ground, with Isaac Lab's velocity commands.
+
+    The arena's own steering commands no speed while the robot faces away from its target, so standing still the
+    wrong way tracks it.
+    """
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.commands.base_velocity.class_type = UniformVelocityCommand
+        self.rewards.termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)  # ty: ignore[missing-attribute]
+        self.rewards.track_ang_vel_z_exp.weight = 1.0
+        # on soft ground the joint accelerations at full weight outweigh tracking
+        self.rewards.dof_acc_l2.weight = -2.5e-8
         # 4096 robots on mud or snow need up to 13 million; Newton drops the contacts beyond the limit
         physics = self.sim.physics
         assert isinstance(physics, RoughPhysicsCfg)
@@ -255,4 +267,11 @@ def arena_env_cfg(ground: str, robot: str = "AnymalD", world_model: bool = False
     if ground == "gravel":
         use_physx(cfg)
         cfg.scene.num_envs = 8  # ~3.5k stones each
+    return cfg
+
+
+def arena_train_env_cfg(ground: str) -> ArenaTrainEnvCfg:
+    cfg = ArenaTrainEnvCfg()
+    cfg.arena.ground = ground
+    cfg.scene.num_envs = 4096
     return cfg

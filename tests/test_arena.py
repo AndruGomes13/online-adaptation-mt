@@ -114,14 +114,9 @@ def _weights(rewards: object) -> dict[str, float]:
     }
 
 
-def test_the_world_model_arena_records_and_rewards_what_rough_trains_with_and_falls() -> None:
+def test_the_world_model_arena_records_and_rewards_what_rough_trains_with() -> None:
     arena, rough = arena_env_cfg("ice", world_model=True), BenchRoughEnvCfg()
-    assert _weights(arena.rewards) == {
-        **_weights(rough.rewards),
-        "track_ang_vel_z_exp": 1.0,
-        "dof_acc_l2": -2.5e-8,
-        "termination_penalty": -200.0,
-    }
+    assert _weights(arena.rewards) == _weights(rough.rewards)
     for group in ("state", "goal", "labels"):
         assert (
             _terms(getattr(arena.observations, group)).keys()
