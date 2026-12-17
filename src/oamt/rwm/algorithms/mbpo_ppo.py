@@ -58,6 +58,7 @@ class MBPOPPO(PPO):
         world_model_weight_decay: float = 0.0,
         # Checkpoint parameters
         load_policy: bool = True,
+        load_critic: bool = True,
         load_world_model: bool = True,
         **kwargs: object,
     ) -> None:
@@ -81,6 +82,8 @@ class MBPOPPO(PPO):
             world_model_weight_decay: Weight decay of the world model.
             load_policy: Whether a checkpoint provides the policy and its training state by default. False trains the
                 policy from scratch.
+            load_critic: Whether that includes the critic and the optimizer. False starts both afresh, for a checkpoint
+                whose critic reads other observations.
             load_world_model: Whether a checkpoint provides the world model by default. False fits the world model
                 from scratch.
             **kwargs: Arguments of :class:`~rsl_rl.algorithms.ppo.PPO`.
@@ -106,6 +109,7 @@ class MBPOPPO(PPO):
         self.use_real_rollouts = use_real_rollouts
         self.anchor_weight = anchor_weight
         self.load_policy = load_policy
+        self.load_critic = load_critic
         self.load_world_model = load_world_model
         self._world_model_optimizer_cfg = {
             "lr": world_model_learning_rate,
@@ -242,6 +246,8 @@ class MBPOPPO(PPO):
         scratch with the world model of a checkpoint.
         """
         load_cfg = super().get_default_load_cfg() if self.load_policy else {}
+        if not self.load_critic:
+            load_cfg["critic"] = False
         load_world_model = self.load_world_model and self.dynamics.load_path is None
         return {**load_cfg, "world_model": load_world_model}
 
@@ -270,6 +276,11 @@ class MBPOPPO(PPO):
         self.dynamics.clear()
         self._transition_start = None
         self._rollout = None
+        if not self.load_critic:
+            load_cfg = {
+                **load_cfg,
+                "optimizer": False,
+            }  # one optimizer holds the actor and the critic
         return super().load(loaded_dict, load_cfg, strict)
 
     @staticmethod

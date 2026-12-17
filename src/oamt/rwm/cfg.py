@@ -179,6 +179,10 @@ class RslRlMbpoPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
     """Whether a checkpoint given to the run also provides the policy and its training state. False trains the
     policy from scratch."""
 
+    load_critic: bool = True
+    """Whether that includes the critic and the optimizer. False starts both afresh, for a checkpoint whose critic
+    reads other observations."""
+
     load_world_model: bool = True
     """Whether a checkpoint given to the run also provides the world model. A world model with its own
     ``load_path`` is never taken from that checkpoint, and False fits the world model from scratch."""

@@ -330,5 +330,6 @@ class ArenaAdaptRunnerCfg(BenchRoughRwmUImaginationRunnerCfg):
     def __post_init__(self) -> None:
         super().__post_init__()
         self.algorithm.load_policy = True
+        self.algorithm.load_critic = False  # phase 1's reads privileged observations
         self.algorithm.uncertainty_penalty_weight = -0.005
         self.algorithm.anchor_weight = 0.5

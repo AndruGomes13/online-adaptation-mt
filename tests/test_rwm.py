@@ -312,3 +312,18 @@ def test_recorder_takes_a_fall_from_the_observations_before_the_reset() -> None:
     expected = torch.stack((first, torch.full((4,), 0.1 * EPISODE_LENGTH)), -1)
     assert torch.allclose(state[ended].view(4, 2), expected)
     assert action.eq(1).all()
+
+
+def test_without_the_critic_a_checkpoint_gives_the_actor_and_the_world_model() -> None:
+    source = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg()).alg
+    alg = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg(load_critic=False)).alg
+    assert isinstance(source, MBPOPPO) and isinstance(alg, MBPOPPO)
+    saved = source.save()
+    saved["critic_state_dict"] = {"of": torch.zeros(1)}  # other observations, other shapes
+    alg.load(saved, {"actor": True, "critic": True, "optimizer": True, "iteration": True}, True)
+    for mine, theirs in (
+        (alg.actor, source.actor),
+        (alg.dynamics.world_model, source.dynamics.world_model),
+    ):
+        for a, b in zip(mine.parameters(), theirs.parameters(), strict=True):
+            assert torch.equal(a, b)

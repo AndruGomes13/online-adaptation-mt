@@ -255,10 +255,10 @@ class ArenaTrainEnvCfg(ArenaWorldModelEnvCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        self.commands.base_velocity = BenchFlatEnvCfg().commands.base_velocity
+        bench = BenchFlatEnvCfg()
+        self.commands.base_velocity = bench.commands.base_velocity
+        self.rewards.track_ang_vel_z_exp.weight = bench.rewards.track_ang_vel_z_exp.weight
         self.rewards.termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)  # ty: ignore[missing-attribute]
-        # on soft ground the joint accelerations at full weight outweigh tracking
-        self.rewards.dof_acc_l2.weight = -2.5e-8
 
 
 @configclass
