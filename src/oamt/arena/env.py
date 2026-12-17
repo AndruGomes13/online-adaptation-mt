@@ -15,7 +15,7 @@ from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass, replace
 from isaaclab.utils.math import wrap_to_pi
-from isaaclab_tasks.core.velocity.velocity_env_cfg import TerminationsCfg
+from isaaclab_tasks.core.velocity.velocity_env_cfg import RoughPhysicsCfg, TerminationsCfg
 
 from oamt.course.env import diverged
 from oamt.grounds.patch import Patch
@@ -227,6 +227,10 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
         self.rewards.dof_acc_l2.weight = -2.5e-8
         # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
         self.compute_final_obs = True
+        # 4096 robots on mud or snow need up to 13 million; Newton drops the contacts beyond the limit
+        physics = self.sim.physics
+        assert isinstance(physics, RoughPhysicsCfg)
+        physics.newton_mjwarp.collision_cfg.max_triangle_pairs = 20_000_000
 
 
 @configclass
