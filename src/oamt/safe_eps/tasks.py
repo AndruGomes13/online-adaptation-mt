@@ -24,6 +24,7 @@ from oamt.safe_eps.disturbance import EpsilonCommand, EpsilonCommandCfg
 from oamt.safe_eps.lane import LaneTerrainImporterCfg
 from oamt.tasks.anymal_d.bench import (
     BenchRoughEnvCfg,
+    BenchRoughPrivilegedEnvCfg,
     BenchRoughRandFrictionPrivilegedEnvCfg,
     BenchRoughRandFrictionPrivilegedPPORunnerCfg,
 )
@@ -98,6 +99,24 @@ def for_evaluation(
 
 @configclass
 class EpsRoughEnvCfg(BenchRoughRandFrictionPrivilegedEnvCfg):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_eps(self)
+
+
+@configclass
+class EpsRoughAdversarialEnvCfg(EpsRoughEnvCfg):
+    """Pushes at the top of the budget, sideways along the sway (`EpsilonCommandCfg.adversarial`)."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.commands.eps.adversarial = True  # ty: ignore[unresolved-attribute]
+
+
+@configclass
+class EpsRoughFixedFrictionEnvCfg(BenchRoughPrivilegedEnvCfg):
+    """Isaac Lab's fixed 0.8 / 0.6 friction: trains on Newton too (the random-friction event is PhysX only)."""
+
     def __post_init__(self) -> None:
         super().__post_init__()
         add_eps(self)

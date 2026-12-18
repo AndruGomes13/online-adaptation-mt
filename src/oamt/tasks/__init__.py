@@ -230,6 +230,8 @@ for _robot, _runner in _WALK_RUNNER.items():
 _EPS = "oamt.safe_eps.tasks"
 for _id, _cfg in [
     ("Oamt-Eps-Rough-AnymalD", f"{_EPS}:EpsRoughEnvCfg"),
+    ("Oamt-Eps-Rough-Adversarial-AnymalD", f"{_EPS}:EpsRoughAdversarialEnvCfg"),
+    ("Oamt-Eps-Rough-FixedFriction-AnymalD", f"{_EPS}:EpsRoughFixedFrictionEnvCfg"),
     *(
         (f"Oamt-Eps-Eval-{_ground}-AnymalD", f"{_EPS}:EpsEval{_ground}EnvCfg")
         for _ground in ("Flat", "Rough", "Slippery", "Heavy", "Soft", "Lane")

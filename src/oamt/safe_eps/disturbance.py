@@ -141,6 +141,19 @@ class EpsilonCommand(CommandTerm):
         )
         angle = 2 * math.pi * torch.rand(n, device=self.device)
         direction = torch.stack([angle.cos(), angle.sin(), torch.zeros_like(angle)], dim=1)
+        if cfg.adversarial:
+            # worst case within the budget, by a fixed rule (not a learned adversary): the full magnitude, sideways
+            # to the base along its current lateral sway, where a quadruped's support is narrowest
+            magnitude = self.level[ids] * cfg.max_force
+            quat = self.robot.data.root_quat_w.torch[ids]  # (x, y, z, w)
+            x, y, z, w = quat.unbind(-1)
+            lateral = torch.stack(  # the base's y axis in the world, made horizontal
+                [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), torch.zeros_like(x)], dim=-1
+            )
+            lateral = lateral / lateral.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+            sway = (self.robot.data.root_lin_vel_w.torch[ids] * lateral).sum(-1)
+            sign = torch.where(sway >= 0, 1.0, -1.0)
+            direction = lateral * sign.unsqueeze(-1)
         direction[kind == LOAD] = torch.tensor([0.0, 0.0, -1.0], device=self.device)
         self.kind[ids] = kind
         self.remaining[ids] = duration
@@ -165,3 +178,6 @@ class EpsilonCommandCfg(CommandTermCfg):
     gust_s: tuple[float, float] = (1.0, 3.0)
     load_s: tuple[float, float] = (2.0, 6.0)
     magnitude: tuple[float, float] = (0.5, 1.0)  # share of level x max_force
+    adversarial: bool = (
+        False  # pushes at the full level, sideways along the base's sway (a rule, not learned)
+    )
