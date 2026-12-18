@@ -84,6 +84,7 @@ TUNER_SETS: dict[str, dict[str, object]] = {
         "conformal": CONFORMAL,
         "conformal_fast": tn.ConformalCfg(eta=0.05),
         "conformal_force_only": tn.ConformalCfg(near_miss=-1.0),
+        "conformal_slack": tn.ConformalCfg(force_slack=0.15),
         "binary": tn.BinaryCfg(),
         "bandit": tn.BanditCfg(),
         "oracle": tn.OracleCfg(),
