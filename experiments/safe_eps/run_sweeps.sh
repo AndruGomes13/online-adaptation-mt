@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Workstream 1 on one GPU: run_sweeps.sh <gpu> <out dir> <physx|newton> label=ckpt[@eps] ...
+# EXTRA="--overrides key=value ..." adds sweep.py options (e.g. env.commands.eps.adversarial=True)
 set -u
 gpu=$1; out=$2; backend=$3; shift 3
 mkdir -p "$out"
@@ -7,7 +8,7 @@ run() {  # <name> <task> <physics> <replicas> <extra args...>
   local name=$1 task=$2 physics=$3 replicas=$4; shift 4
   echo "$name start $(date)" >> "$out/status"
   CUDA_VISIBLE_DEVICES=$gpu uv run experiments/safe_eps/sweep.py "$task" "$out/$name.csv" "${POLICIES[@]}" \
-    --replicas "$replicas" --physics "$physics" "$@" > "$out/$name.log" 2>&1
+    --replicas "$replicas" --physics "$physics" "$@" ${EXTRA:-} > "$out/$name.log" 2>&1
   echo "$name exit $? $(date)" >> "$out/status"
 }
 POLICIES=("$@")
