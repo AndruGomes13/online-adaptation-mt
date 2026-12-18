@@ -84,6 +84,8 @@ def main(argv: list[str]) -> None:
             xs, ys, es = zip(*sorted(pts, key=lambda p: p[2]), strict=True)
             ax.plot(xs, ys, color=color, linewidth=1.8, marker=marker, markersize=6, label=family)
             for x, y, e in zip(xs, ys, es, strict=True):
+                if family == "conditioned" and e not in (0.0, 1.0):
+                    continue  # its points cluster: label the ends only
                 ax.annotate(
                     f"ε={e:g}",
                     (x, y),
