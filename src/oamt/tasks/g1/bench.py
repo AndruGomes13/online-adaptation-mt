@@ -9,7 +9,7 @@ from isaaclab_tasks.core.velocity.config.g1.rough_env_cfg import G1RoughEnvCfg
 
 from oamt.grounds.soil import Foot
 from oamt.tasks.bench import blind_on_physx, randomize_friction
-from oamt.tasks.g1.rwm import FOOT, ObservationsCfgRwm
+from oamt.tasks.g1.rwm import FOOT, ObservationsCfgRwm, stable_hands_on_newton
 from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, g1_symmetric_states
 from oamt.tasks.rma import (
     PRIVILEGED_OBS_GROUPS,
@@ -36,6 +36,7 @@ class G1BenchRoughEnvCfg(G1RoughEnvCfg):
         # the same joint and body order on PhysX and Newton
         self.scene.robot.joint_ordering = "physx"
         self.scene.robot.body_ordering = "physx"
+        stable_hands_on_newton(self)
 
 
 @configclass
