@@ -35,7 +35,7 @@ class IceCfg(GroundCfg):
 
     def start(self, env: ManagerBasedEnv, patch: Patch) -> Runtime:
         if on_newton(env.cfg):  # MuJoCo takes the larger friction unless the slab has priority
-            from oamt.terrain.mujoco_contacts import prioritize_shapes  # noqa: PLC0415
+            from oamt.terrain.mujoco_contacts import slippery_shapes_like_physx  # noqa: PLC0415
 
-            prioritize_shapes(f"/{patch.name}_ice/")
+            slippery_shapes_like_physx(f"/{patch.name}_ice/")
         return Runtime()
