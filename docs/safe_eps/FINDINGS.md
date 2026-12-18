@@ -28,7 +28,7 @@ An independent session reviewed the tuner code, the metrics and this write-up, r
 4. **Online relaxation pays, with separately trained policies: 10–25% less energy at equal safety.** A tuner that switches between the fixed-ε policies matches fixed ε = 1's falls at a cost of transport of 0.70–0.80, against 0.95–0.98 for the seed-42 ε = 1 policy and 0.85–0.89 for seed 43's.
    - **The best tuner** (from the independent review) is conformal plus a fast, persistent over-force trigger, with probing. It has 0–1 falls in 312 runs per family seed, keeps the conformal bound (observed loss ≤ 1.2%), does not ratchet on false alarms, and with a noisy observer costs about 14% less than a binary switch.
    - A GRAM-like binary switch is as safe and 2–5% cheaper with the ideal sim observer. It has no bound, though (observed loss 14%), it false-tightens about 8 times per false-alarm run, and it loses its edge once the observer is noisy.
-   - **When ε does not order safety on a ground, every ε-raising tuner, and the ε_max backstop itself, turns slips into falls.** With the Newton-trained pair on a μ 0.25 segment: 10–15 of 24 falls against 0 for fixed ε = 0.
+   - **When ε does not order safety on a ground, every ε-raising tuner, and the ε_max backstop itself, turns slips into falls.** With the Newton-trained pair on a μ 0.25 segment: 10–15 of 24 falls against 0 for fixed ε = 0. That pair's reversal comes from training on Newton (two seeds), not from the missing friction randomization. A gate on ground friction removes these falls: a friction oracle gives 1–3 of 24, and a learned low-friction detector gives 0 of 24 on unseen eval seeds (one lane geometry).
    - Conformal alone (A) is as cheap in moderate scenarios but falls under rare shoves past the budget (26–40 of 72).
    - The UCB bandit (Zeng & Dixit-like) is the worst (19–20 falls of 72 in hard scenarios).
    - A strong baseline: the conditioned policy run at any fixed ε costs about the same (COT 0.72–0.77) and falls almost as little (0–2 of 96 moderate, 1–4 of 72 rare; 2–9 of 72 hard, against 0 for family plus binary). No tuner improves on it.
@@ -144,7 +144,16 @@ PhysX → Newton: every seed-42 policy above was trained on PhysX and evaluated 
 
 The ε ordering survives transfer in both directions on most grounds. Where it does not show, there is no significant trend rather than a reversal: the PhysX-trained twin on Newton flat (z +0.3, few falls), and the Newton-trained policy on MuJoCo-Warp ice (z +1.9, p ≈ 0.06, a solver whose ice trends swung between eval seeds). Absolute safety favours the training engine on slippery PhysX (0.51 against 0.88, large enough to stand); the other gaps are one run per engine.
 
-**Fixed ε = 0 and ε = 1 trained on Newton** (fixed friction, one training seed; fall rate over all levels, ε = 0 → ε = 1): PhysX flat 0.24 → 0.07, rough 0.37 → 0.23, soft 0.27 → 0.13, heavy 0.17 → 0.11, Newton flat 0.22 → 0.05, rough 0.34 → 0.18, foam 0.49 → 0.31, snow 0.45 → 0.09. They **reverse** on low friction: slippery PhysX 0.67 → 0.93 (z +6.9), MuJoCo-Warp ice 0.33 → 0.84 (z +7.2). The independent review reran the ice arena on Kamino: 0.27 → 0.80 (3/16 vs 12/16 with no pushes). So the reversal holds on all three solvers; it is not the MuJoCo-Warp artifact, and it is the one real low-friction break found. So the family ordering survives the move to the other engine on 8 of 10 grounds and breaks on low friction. Without friction randomization in training the break is a reversal; with it (the PhysX family above), the family is merely unordered. One run each.
+**Fixed ε = 0 and ε = 1 trained on Newton** (fixed friction, one training seed; fall rate over all levels, ε = 0 → ε = 1): PhysX flat 0.24 → 0.07, rough 0.37 → 0.23, soft 0.27 → 0.13, heavy 0.17 → 0.11, Newton flat 0.22 → 0.05, rough 0.34 → 0.18, foam 0.49 → 0.31, snow 0.45 → 0.09. They **reverse** on low friction: slippery PhysX 0.67 → 0.93 (z +6.9), MuJoCo-Warp ice 0.33 → 0.84 (z +7.2). The independent review reran the ice arena on Kamino: 0.27 → 0.80 (3/16 vs 12/16 with no pushes). So the reversal holds on all three solvers; it is not the MuJoCo-Warp artifact, and it is the one real low-friction break found.
+
+**What causes it: the training engine, not the missing friction randomization** (by the review; `peer_checks/s43/`, `peer_checks/ffp/`). Four more fixed-ε policies were trained with fixed friction. Fall rate over all levels, ε = 0 → ε = 1, no-push falls in brackets:
+
+| policies | slippery PhysX | MuJoCo-Warp ice | Kamino ice | flat |
+|---|---|---|---|---|
+| Newton-trained, seed 43 | 0.65 → **0.90** (18/40 → 33/40) | 0.25 → **0.88** (4/16 → 15/16) | 0.29 → **0.84** (4/16 → 13/16) | 0.26 → 0.10 |
+| PhysX-trained, fixed friction, seed 42 | 0.68 → 0.49 (19/40 → 2/40) | 0.62 → 0.65 | 0.59 → 0.58 | 0.27 → 0.03 |
+
+The reversal replicates on a second Newton training seed, on all three solvers. Trained on PhysX with the same fixed friction, ε = 1 is safer on slippery and equal on ice. So it comes from training on Newton (MuJoCo-Warp), 2 of 2 seeds. Without friction randomization both PhysX policies fall about 0.6 on ice, against 0.23–0.40 for the random-friction families: on ice, friction randomization matters more than ε. So the family ordering survives the move to the other engine on 8 of 10 grounds and breaks on low friction. Without friction randomization in training the break is a reversal; with it (the PhysX family above), the family is merely unordered. One run each.
 
 ### Adversarial pushes
 
@@ -406,7 +415,7 @@ On Newton even conformal alone survives the 250 N shoves (0/72, 1/312 overall). 
 - Pushes drive the gradual tuners to ε = 1 before the slippery segment.
 - The binary switch sits at ε = 0 most of the time. But a slip on μ 0.25 is a near miss, so its backstop switches to the ε = 1 policy, about 1 s before the fall in a traced robot.
 - This is the handoff's "a naive fallback can itself be hazardous", measured: **the backstop is only as safe as the ε ordering on the current ground**, and low friction is where that ordering is weakest.
-- The fixed ε = 1 cell moved from 8/24 to 15/24 between two runs at the same seed, because PhysX GPU contact is not deterministic, so 24-robot cells carry about ±7 of noise. The tuner-versus-ε = 0 gap (10–15 vs 0) is well beyond that.
+- The fixed ε = 1 cell moved from 8/24 to 15/24 between two runs at the same seed. Identical configs are bit-for-bit reproducible, but all robots share one GPU scene, so changing any tuner in the run changes every robot's trajectory chaotically. Comparisons across runs that differ in any tuner are therefore noisier than their binomial intervals suggest; 24-robot cells swing by about ±7. The tuner-versus-ε = 0 gap (10–15 vs 0) is well beyond that.
 
 **Revised verdict.** Conformal alone is too slow for shoves past the budget. Conformal plus a fast, persistent over-force trigger, optionally with probing, is never worse than the binary switch on safety in these runs. It keeps the violation bound, does not ratchet on false alarms, and with a noisy observer is cheaper than the binary switch (conformal, probing and the fixed policies were not run under noise). It is the strongest version of Direction A found here. One training seed per family member pair for the persistence sweep, two family seeds for the tuner table.
 
@@ -506,6 +515,32 @@ The lane gives the same picture (13.0 / 9.1 / 5.0 s). Probing speeds up relaxati
 | soft first | 10, 0.73 | 2, 1.05 | 2, 1.43 | 2, 1.33 | 0, 1.03 | 10, 0.77 |
 
 Knowing the ground's friction, from 0.5 m ahead to 0.5 m late, cuts falls to the safe policy's own level (1–3/24 against 10–12 without). Looking ahead does it at the lowest energy. **The open problem is the ground detector, not the tuner.** This is an oracle bound: no estimator was trained.
+
+**A learned low-friction gate** (by the review; `peer_checks/detector/`, `peer_checks/ws6/ws6k_*`).
+
+- **The detector:** an MLP on 0.5 s of the policy observation (without the command and ε), predicting P(friction under the base < 0.5).
+- **Training data:** a lane recording with the seed-42 Newton pair (soft first, eval seed 0).
+- **Accuracy:**
+  - held-out robots: true-positive rate 0.995, false-positive rate 0.012;
+  - the other segment order with another eval seed: 0.995 and 0.016;
+  - it fired before all 39 falls of robots entering at ε = 1;
+  - its false alarms fall mostly on soft ground (6%).
+- **As a gate:** ε is capped at 0 once the detector has said "low" for 0.1 s, and released after 0.5 s of "not low".
+
+Newton pair, eval seed 2 (unseen), falls / COT:
+
+| | no gate | friction oracle (d = 0) | **learned gate** | fixed ε = 0 | fixed ε = 1 |
+|---|---|---|---|---|---|
+| slippery first, level-0.3 pushes | 13, 0.73 | 2, 1.79 | **0, 1.41** | 3, 1.08 | 11, 0.74 |
+| soft first, level-0.3 pushes | 11, 0.72 | 1, 1.58 | **0, 1.36** | 0, 1.02 | 7, 0.74 |
+| unseen μ 0.15, soft first, no pushes | 7, 0.76 | 0, 2.42 | **0, 2.40** | 0, 2.43 | 17, 0.80 |
+| unseen μ 0.15, soft first, level-0.3 pushes | 23, 0.83 | 7, 2.23 | 10, 2.15 | 11, 2.09 | 24, 0.84 |
+| μ 0.35, level-0.3 pushes | 0 | 0 | 0 | 0 | 0 |
+
+- **The learned gate matches the oracle bound:** 0 falls against 10–13 without it, and it costs nothing without pushes on the usual lane (COT 0.61).
+- **At an unseen μ 0.15 with pushes, it falls 10/24,** about as often as fixed ε = 0 there (11/24).
+- **At μ 0.35 nobody falls,** so the reversal only appears below about μ 0.3.
+- **Caveat:** the detector was trained and tested on one lane geometry, one soft block and one policy pair. Generalizing it would need more varied data.
 
 ## What was not done, and why
 
