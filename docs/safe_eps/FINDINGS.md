@@ -1,28 +1,45 @@
 # Safe online adaptation of a robustness budget ε: findings
 
-ANYmal-D, Isaac Lab 3 on PhysX, with Newton for the shifted evaluations. One training seed per policy, 1,500 iterations, 4,096 robots, seed 42. Branch `safe-eps`, code at the commit in each CSV's header line. Results are in `logs/res/` of the worktree; the figures named below are in `logs/res/an_sweep/` and `logs/res/an_scen/`.
+ANYmal-D, Isaac Lab 3 on PhysX, with Newton for the shifted evaluations. Each policy was trained for 1,500 iterations with 4,096 robots. Branch `safe-eps`; each CSV's header line records its commit. Results are in `logs/res/` of the worktree, with a copy on Voyager in `~/repos/oamt-safe-eps/logs/res_final/`. Figures are in `logs/res/an_*/`.
 
 **ε** is a physical budget: the largest external force on the base is ε × 200 N, about 0.4 of the robot's weight. During training, pushes run within the budget: shoves (0.1–0.3 s), gusts (1–3 s) and straight-down loads (2–6 s), one at a time, each of magnitude U(0.5, 1) × ε × 200 N. In evaluation the push **level** is set separately from the ε the policy reads. Level 1.25 is beyond every budget.
 
-**Policies.**
+**Policies.** The base task is the benchmark's random-friction rough task with a privileged critic, with Isaac Lab's own velocity pushes removed.
 
-- **Conditioned:** one policy with ε ~ U(0, 1), redrawn every 4–12 s. The actor reads ε; the critic also reads the push force.
-- **Fixed family:** five policies trained at ε = 0, 0.25, 0.5, 0.75 and 1.
-- All six use the same base task: the benchmark's random-friction rough task with a privileged critic, with Isaac Lab's own velocity pushes removed.
+| name | what | training seeds |
+|---|---|---|
+| conditioned | one policy, ε ~ U(0, 1) redrawn every 4–12 s; the actor reads ε, the critic also the push force | 42, 43 |
+| fixed family | five policies at ε = 0, 0.25, 0.5, 0.75, 1 | 42 (all), 43 (ε = 0 and 1) |
+| adversarial | conditioned, but each push at the full level, sideways along the base's sway: a fixed worst-case rule, not a learned RARL adversary | 42 |
+| fixed-friction, PhysX / Newton | conditioned, Isaac Lab's fixed 0.8 / 0.6 friction, trained on PhysX or on Newton (MuJoCo-Warp), for sim-to-sim in both directions | 42 each |
+
+An independent session reviewed the tuner code, the metrics and this write-up, and reran parts of it. Its corrections are included: the ice result, the rank statistics, the binary switch in Workstream 3, the schedule oracle and the bound wording.
 
 ## Summary
 
-1. **Novelty (Workstream 0).** No direction is taken outright.
-   - B (rare-event-aware ε dynamics) is open.
-   - A (a conformal tuner on a physical budget, driven by an observer) and C (whether ε orders safety) are partially done.
-   - D (probing) is established in control, though not for this setting.
-2. **Does ε order safety? (Workstream 1)** On average yes, with two caveats. *Fixed-ε policies* order falls strongly: from ε = 0 to 1 the fall rate drops 18–35 points on 8 of 10 grounds (all significant), including Newton and grounds never seen in training. **The ordering breaks on low friction.** On Newton ice there is no trend (z = +0.6): the ε = 1 policy falls 31% with no pushes at all, while the ε = 0 policy falls 0%. On slippery ground the trend is weak and not significant. *The single ε-conditioned policy* orders falls in the right direction on all 10 grounds, but **its knob is compressed**: only 3–8 points on the training-like grounds. It is much safer than the ε = 0 policy at ε = 0, and less safe than the ε = 1 policy at ε = 1. One network trained over ε gives a much weaker knob than separately trained policies.
-3. **Conservatism is nearly free here.** With no pushes, the ε = 1 policy tracks as well as the ε = 0 policy and loses about 5% of return; the conditioned policy loses 0–2%. So relaxing ε has little to win on this platform.
-4. **Observer.** The momentum observer recovers the injected force with correlation 0.99 and 5 N RMSE (the error is lag at push onsets). With 30 N of noise on the contact forces it has 29 N RMSE and 4–5% false alarms at a 50 N threshold. Finding a bug along the way: Isaac Lab's float32 sensor timestamps skip contact-sensor updates after about 60 s of episode time, which made the observer report 15–80 N of phantom force. The fix is `update_period = 0` (see the Observer section).
-5. **Tuners (Workstream 2).** The conformal tuner does what its guarantee says: its observed loss rate stays at or under the 5% target in every scenario (at most 4.8%). But it never beats "always ε = 1". With the conditioned policy, no tuner differs from fixed ε at these sample sizes (falls 3–12%, overlapping intervals). Driving the fixed family, conformal falls 4% in the hard scenarios and 40% under rare 250 N shoves, where fixed ε = 1 falls 0%. A GRAM-like binary switch matches fixed ε = 1 and the oracle in the hard scenarios (0 of 72), but it triggers falsely 7 times a minute once the observer is noisy. The Zeng & Dixit-like bandit is the worst tuner (28% falls in the hard family scenarios, 18 ε switches a minute).
-6. **Rare-event floor (Workstream 3).** The floor is what makes relaxation safe under rare shoves past the budget: 0 of 96 falls against 38 to 42 of 96 without it, at mean ε 0.71. The CUSUM split adds nothing measurable. A floor triggered by a 0.1 s force spike ratchets on false alarms (mean ε 0.85 against 0.34 without a floor); requiring 0.25 s of persistence removes that at a cost of 4 of 96 falls. A floor kept per bin of "comparable states" chatters between bins unless bin membership is sticky.
-7. **Probing (Workstream 4).** Probes reach the oracle ε in 5–9 s against 13 s for passive conformal, at 0.2 percentage points more observed loss and 0.3 more of >20 N exceedance, with twice the ε oscillation. That is within the 2-point bound of `ws3_analysis.md`. It is feasible, but worth little here, since a high ε costs almost nothing.
-8. **Bottom line.** On this platform the premise that conservatism is costly and worth relaxing online does not hold: robustness to pushes up to 200 N is nearly free in tracking and return. The defensible contributions are the negative or nuanced Direction C findings, the floor result (Direction B), and the evaluation protocol. A setting where a high ε really costs something is the prerequisite for Directions A and D to matter.
+1. **Novelty (Workstream 0).** B (rare-event-aware ε) is open. A (a conformal tuner on a physical budget) and C (does ε order safety) are partially done. D (probing) is established in control but not for RL locomotion.
+2. **Separately trained policies are ordered by ε; one conditioned network barely is.**
+   - The five fixed-ε policies rank perfectly by fall rate on 6 of 10 grounds (Spearman −1.0; a perfect rank by chance has p = 1/120) and nearly so on 2 more (−0.9). The second seed reproduces the ε = 0 vs ε = 1 gap.
+   - The exception, in both seeds, is slippery PhysX ground (μ 0.2), where ε does not order falls.
+   - The earlier claim that the ordering breaks on ice does *not* hold. It came from one unusual ε = 0 training run together with MuJoCo-Warp's sliding-feet artifact. On Kamino the same policies are ordered (z −2.5), and the seed-43 policies are ordered on MuJoCo-Warp too.
+   - The single ε-conditioned network compresses the knob in both training seeds. From ε = 0 to 1 its fall rate changes by 1–8 points on the PhysX grounds (up to 25 on Newton ice and snow), against 13–35 points for the fixed ε = 0 vs ε = 1 pair on every ground except slippery.
+3. **Conservatism costs energy and top speed, not tracking.** Without any pushes, the ε = 1 policy uses more joint power than the ε = 0 policy in both seeds: +4% to +72% depending on command and seed, most at slow, sideways and turning gaits. Its cost of transport is 0.84–0.97 against 0.53–0.77 at 0.5–1 m/s. At 2 m/s it falls short of the command (tracking error 0.43–0.63 against 0.26–0.33 m/s). Tracking and return at walking speed hide this. The conditioned policy's energy does not change with ε.
+4. **Online relaxation pays, with separately trained policies: about 25% less energy at equal safety.** A tuner that switches between the fixed-ε policies matches fixed ε = 1's falls (0 of 96 moderate runs, 0 of 72 rare-shove runs, 0 of 72 hard runs) at a cost of transport 0.70–0.79 against 0.95–0.98.
+   - The best tuner is the simplest: a GRAM-like binary switch.
+   - Conformal (A) is as cheap in moderate scenarios but falls under rare shoves past the budget (27 of 72).
+   - The UCB bandit (Zeng & Dixit-like) is the worst (19–20 falls of 72 in hard scenarios).
+   - A strong baseline: the conditioned policy run at any fixed ε costs about the same (COT 0.72–0.77) and falls almost as little (0–2 of 96 moderate, 1–4 of 72 rare; 2–9 of 72 hard, against 0 for family plus binary). No tuner improves on it.
+5. **Rare events (B).** What prevents falls under shoves past the budget is a fast reaction to an over-budget force, not memory. Binary, the floor and fixed ε = 1 all have 0 falls, on the first shove and on later ones. Conformal without a floor falls 27–31 of 72.
+   - The floor's memory adds nothing over the binary switch here, and it costs energy: it holds ε at 0.71 against binary's 0.17 (COT 0.80 against 0.70).
+   - With a 0.1 s trigger the floor ratchets on false alarms (ε 0.84). With a 0.25 s trigger it does not (ε 0.34, no false tightenings), whereas binary false-tightens 4.6 times a minute.
+   - The CUSUM split adds nothing measurable.
+6. **Guarantee (A).** Pooled per cell, the conformal tuners' observed loss stays at or under 4.8% (target 5%) in every scenario. Per robot, the finite-horizon bound holds wherever its precondition holds; 27 of 2,736 robots exceed it, all in cells with forces beyond ε_max. The bound covers observed exceedances, not falls or true force.
+7. **Adversarial pushes.** Training against the worst-case push rule gives a knob that works against worst-case pushes: on soft ground at the hard levels, falls go from 0.53 at ε = 0 to 0.16 at ε = 1, against 0.62 → 0.60 for the random-push policy. That policy is slightly worse under random pushes on PhysX (flat 0.15 vs 0.09 falls) and better on Newton snow (0.25 vs 0.44).
+8. **Sim-to-sim, both directions.** The ε ordering survives transfer on most grounds both ways. Absolute safety favours the training engine on soft and slippery ground: slippery PhysX 0.51 falls for the PhysX-trained policy against 0.88 for the Newton-trained one; Newton snow 0.20 for the Newton-trained against 0.46.
+9. **Probing (D)** relaxes 1.4–2.6× faster for +0.2 points of observed loss. It is feasible, though not tested where energy is measured.
+10. **Observer and an Isaac Lab bug.** The momentum observer tracks the injected force with correlation 0.99, or 0.91 with 30 N of contact-force noise. Isaac Lab's float32 sensor timestamps skip contact-sensor updates after about 60 s of episode time; the fix is `update_period = 0`.
+
+**Bottom line.** The premise holds, but not in the form the handoff proposed. The gain is energy, not safety or tracking. Only a family of separately trained policies has a knob worth tuning, and a simple binary switch tunes it as well as anything tested. The single conditioned network has no knob to tune, yet run at any fixed ε it is about as cheap as the family under the binary switch and falls almost as little. In a paper, the strongest, best-supported contributions would be the C results (separately trained policies versus a conditioned network, the low-friction exception, the cost of conservatism) and the negative B result (memory adds nothing over a fast trigger).
 
 ## Workstream 0: novelty check
 
@@ -59,56 +76,102 @@ Figures: `trend.png` (headline), `falls_by_level.png`, `tracking_by_level.png`, 
 
 ### The ordering
 
-Change in fall rate from ε = 0 to 1, pooled over levels 0 to 1.25 (z < 0 means fewer falls at larger ε):
+**Fixed family (seed 42, five policies).** The unit of replication is the training run, one per ε, so the evidence is the rank of their fall rates over all levels. A per-episode z would overstate it.
 
-| ground | conditioned: slope (z) | fixed family: slope (z) |
+| ground | fall rate at ε = 0 / 0.25 / 0.5 / 0.75 / 1 | Spearman |
 |---|---|---|
-| flat | −0.05 (−2.2) | −0.23 (−9.3) |
-| rough | −0.07 (−2.1) | −0.24 (−7.7) |
-| soft | −0.06 (−2.5) | −0.24 (−9.1) |
-| slippery (μ 0.2) | −0.03 (−1.2, n.s.) | −0.05 (−1.6, n.s.) |
-| heavy (× 1.5 mass) | −0.04 (−1.9, p 0.06) | −0.18 (−8.1) |
-| Newton flat | −0.08 (−4.0) | −0.26 (−10.2) |
-| Newton rough | −0.08 (−2.4) | −0.27 (−8.0) |
-| Newton foam arena | −0.12 (−2.8) | −0.24 (−4.9) |
-| **Newton ice arena** | −0.25 (−4.1) | **+0.03 (+0.6, n.s.)** |
-| Newton snow arena | −0.18 (−3.3) | −0.35 (−6.8) |
+| flat | 0.25 / 0.20 / 0.17 / 0.06 / 0.03 | −1.0 |
+| rough | 0.42 / 0.38 / 0.31 / 0.23 / 0.19 | −1.0 |
+| soft | 0.28 / 0.26 / 0.20 / 0.08 / 0.06 | −1.0 |
+| slippery (μ 0.2) | 0.23 / 0.38 / 0.31 / 0.30 / 0.21 | −0.4 |
+| heavy (× 1.5 mass) | 0.17 / 0.17 / 0.10 / 0.02 / 0.03 | −0.9 |
+| Newton flat | 0.26 / 0.23 / 0.19 / 0.08 / 0.01 | −1.0 |
+| Newton rough | 0.42 / 0.41 / 0.29 / 0.25 / 0.17 | −1.0 |
+| Newton foam | 0.49 / 0.52 / 0.39 / 0.34 / 0.28 | −0.9 |
+| Newton ice | 0.26 / 0.54 / 0.47 / 0.42 / 0.36 | 0.0 |
+| Newton snow | 0.60 / 0.56 / 0.38 / 0.34 / 0.27 | −1.0 |
 
-**Monotonicity violation rate** (the handoff's metric): the share of pairs ε_i < ε_j, at one level, where ε_j falls more often. Pairs with both rates at 0% or both at 100% are left out.
+Among the four policies trained *with* pushes, the order is perfect on slippery and on ice as well. Every exception comes from the seed-42 ε = 0 run, which is unusually good on low friction.
 
-- Conditioned policy: 117 of 475 pairs (25%), none significant after correction.
-- Fixed family: 90 of 500 pairs (18%). Two are significant after correction, both on slippery ground.
-- The raw p < 0.05 counts stay near what chance gives. The largest excesses are 6 against 3.0 expected on ice and 5 against 3.0 on slippery (both fixed family); only the two slippery pairs survive correction.
+- **Second seed (seed 43, ε = 0 and 1 only):** ε = 1 falls less on all 10 grounds, on slippery by only 2 points. The trend is z −3.6 to −8.1 on every ground except slippery (−0.6) and ice (−1.7). The seed-43 ε = 0 policy is *not* good on ice (49/96 falls against 38/96 for ε = 1).
+- **Ice on another solver** (independent rerun of the seed-42 policies): on Kamino, which uses exact Coulomb friction, the family is ordered (z −2.5, ε = 1 the best ice policy). With eval seed 1 on MuJoCo-Warp, the "31% vs 0% with no pushes" became 1/16 vs 1/16. So the flat trend on MuJoCo-Warp ice was the solver's sliding-feet artifact together with that one ε = 0 run.
+- **Slippery PhysX (μ 0.2)** is the one ground where neither seed shows an ordering for the fixed family.
 
-So at the 0.25 resolution of the ε grid, with 40 episodes per cell, ε is *not* reliably ordered pair by pair, but the trend is real.
+**Conditioned policy** (ε varies within one network, so a per-episode trend test is appropriate). Change in fall rate from ε = 0 to 1, pooled over levels 0–1.25, with z in brackets:
 
-**Fall rate at the hardest levels** (mean of levels 1.0 and 1.25), and with no pushes:
+| ground | seed 42 | seed 43 |
+|---|---|---|
+| flat | −0.05 (−2.2) | −0.05 (−2.1) |
+| rough | −0.07 (−2.1) | −0.07 (−2.1) |
+| soft | −0.06 (−2.5) | −0.01 (−0.5) |
+| slippery | −0.03 (−1.2) | −0.04 (−1.6) |
+| heavy | −0.04 (−1.9) | −0.01 (−0.5) |
+| Newton flat | −0.08 (−4.0) | −0.04 (−1.6) |
+| Newton rough | −0.08 (−2.4) | −0.04 (−1.2) |
+| Newton foam | −0.12 (−2.8) | −0.06 (−1.4) |
+| Newton ice | −0.25 (−4.1) | −0.12 (−1.9) |
+| Newton snow | −0.18 (−3.3) | −0.09 (−1.8) |
 
-| ground | cond ε=0 | cond ε=1 | fixed ε=0 | fixed ε=1 | no pushes: cond ε=0 / cond ε=1 / fixed ε=0 / fixed ε=1 |
-|---|---|---|---|---|---|
-| flat | 0.34 | 0.20 | 0.57 | 0.09 | 0 / 0 / 0 / 0 |
-| rough | 0.49 | 0.54 | 0.85 | 0.42 | 0.12 / 0.07 / 0.05 / 0.03 |
-| soft | 0.50 | 0.36 | 0.65 | 0.18 | 0 / 0 / 0 / 0 |
-| slippery | 0.65 | 0.59 | 0.57 | 0.50 | 0.05 / 0.03 / 0 / 0.05 |
-| heavy | 0.21 | 0.12 | 0.45 | 0.06 | 0 / 0 / 0 / 0 |
-| Newton flat | 0.36 | 0.14 | 0.64 | 0.03 | 0 / 0 / 0 / 0 |
-| Newton rough | 0.54 | 0.46 | 0.78 | 0.34 | 0.10 / 0.07 / 0.10 / 0.07 |
-| Newton foam | 0.94 | 0.84 | 0.78 | 0.72 | 0 / 0 / 0 / 0 |
-| Newton ice | 0.75 | 0.44 | 0.28 | 0.38 | **0.56 / 0.19 / 0.00 / 0.31** |
-| Newton snow | 0.72 | 0.78 | 0.91 | 0.50 | 0.12 / 0 / 0.06 / 0 |
+At the hard levels (1.0 and 1.25), the seed-43 conditioned policy falls 0.41 vs 0.33 (flat), 0.61 vs 0.57 (rough) and 0.46 vs 0.44 (soft) at ε = 0 vs 1. The seed-43 fixed policies fall 0.50 vs 0.03, 0.66 vs 0.41 and 0.51 vs 0.30. **The compressed knob replicates.** Reading ε moves the seed-42 conditioned policy's actions by only 0.10 on average (`deploy_check.py`).
 
-What this shows:
+**Pairwise** (the handoff's "monotonicity violation rate"): the share of pairs ε_i < ε_j, at one level, where ε_j falls more.
 
-- **The conditioned network compresses the knob.** Its ε = 0 behaviour is far more robust than a policy that never saw pushes (flat: 0.34 vs 0.57 falls). Its ε = 1 behaviour is far less robust than a policy that always saw them (Newton flat: 0.14 vs 0.03). Reading ε moves its actions by only 0.10 on average (about 0.05 rad of joint target; `deploy_check.py`). A tuner that drives this policy therefore has a narrow range to work with.
-- **The ordering does not survive the shift to ice.** The policy trained at ε = 1 falls 31% on Newton ice with no pushes; the one trained at ε = 0 falls none. Whatever the robust gait does differently (not measured here), it costs grip on ice. On the slippery PhysX block the fixed family is also nearly flat in ε. The conditioned policy happens to order ice the other way (0.56 falls at ε = 0, 0.19 at ε = 1), so "which ε is safer on ice" depends on how ε was trained, not on ε.
+- Conditioned policy: 117 of 475 informative pairs (25%), none significant after Benjamini–Hochberg correction.
+- Fixed family: 90 of 500 (18%); two survive correction, both on slippery.
+- At the 0.25 resolution of the grid and 40 episodes per cell, ε is not ordered pair by pair. Neighbouring pairs, especially, cross often.
 
-**The cost side** (`tracking_by_level.png`, `pareto.png`):
+### Sim-to-sim, both directions
 
-- With no pushes, tracking error does not grow with ε in either family (flat: 0.11 m/s at ε = 0 and at ε = 1).
-- Return drops about 5% for the fixed ε = 1 policy (24.2 vs 25.5 on flat; 24.0 vs 25.5 on soft) and 0–2% for the conditioned policy. The return terms were not broken down; the torque and smoothness penalties are the likely source.
-- Under pushes, larger ε tracks *better*, since fewer falls count as full error.
+PhysX → Newton: every seed-42 policy above was trained on PhysX and evaluated on Newton. Newton → PhysX: the fixed-friction conditioned policy was trained on Newton (`ffn`), with a PhysX-trained twin (`ffp`); both were evaluated on both engines.
 
-**There is no performance–safety trade-off to optimise on these grounds: ε = 1 is about as good everywhere except ice.**
+| ground | fall rate, ffp (PhysX-trained) | fall rate, ffn (Newton-trained) | trend z, ffp | trend z, ffn |
+|---|---|---|---|---|
+| PhysX flat | 0.09 | 0.10 | −3.5 | −2.8 |
+| PhysX rough | 0.25 | 0.26 | −3.0 | −2.4 |
+| PhysX soft | 0.12 | 0.17 | −2.4 | −4.0 |
+| PhysX slippery | 0.51 | **0.88** | −2.2 | −1.3 |
+| PhysX heavy | 0.07 | 0.12 | −1.4 | −1.6 |
+| Newton flat | 0.09 | 0.08 | +0.3 | −1.5 |
+| Newton rough | 0.26 | 0.21 | −2.1 | −2.3 |
+| Newton foam | 0.44 | **0.30** | −4.4 | −0.8 |
+| Newton ice | 0.65 | 0.56 | −1.3 | +1.9 |
+| Newton snow | 0.46 | **0.20** | −1.8 | −1.4 |
+
+The ε ordering survives transfer in both directions on most grounds, with exceptions in each direction: the PhysX-trained twin on Newton flat, and the Newton-trained policy on Newton ice. Absolute safety favours the training engine on soft and slippery ground.
+
+### Adversarial pushes
+
+The adversarial variant was trained with every push at the full level, sideways along the sway, and evaluated under both kinds of push.
+
+| ground | worst-case pushes, hard levels, ε = 0 → 1: adversarial / random-trained | random pushes, all levels: adversarial / random-trained |
+|---|---|---|
+| flat | 0.25 → 0.09 / 0.34 → 0.24 | 0.15 / 0.09 |
+| rough | 0.69 → 0.54 / 0.78 → 0.74 | 0.30 / 0.27 |
+| soft | 0.53 → 0.16 / 0.62 → 0.60 | 0.16 / 0.15 |
+| slippery | 0.96 → 0.96 / 0.84 → 0.76 | 0.34 / 0.27 |
+| heavy | 0.33 → 0.09 / 0.40 → 0.21 | 0.10 / 0.07 |
+| Newton snow | — | 0.25 / 0.44 |
+
+Training against the worst case gives a knob that works against the worst case: trend z −3.1 to −5.0 under worst-case pushes, against −0.9 to −3.0 for the random-push policy. It is slightly worse under random pushes on PhysX and worse on slippery ground.
+
+## Cost of ε (what conservatism costs without disturbance)
+
+`experiments/safe_eps/cost_eval.py`: 16 robots per (policy, command), 20 s, fixed commands, no pushes. Power is Σ|τ · q̇|. The cost of transport (COT) is pooled per cell: total energy / (m g × total distance). Analysis and figure: `logs/res/an_cost/` (`cost.md`, `cost.png`).
+
+| condition | COT, fixed ε = 0 (seed 42 / 43) | COT, fixed ε = 1 (seed 42 / 43) | power ε = 0 → ε = 1 (seed 42) | conditioned at ε = 0 / 1 (seed 42) |
+|---|---|---|---|---|
+| flat, 0.5 m/s | 0.56 / 0.53 | 0.84 / 0.90 | 139 → 217 W | 0.72 / 0.72 |
+| flat, 1.0 m/s | 0.77 / 0.77 | 0.97 / 0.84 | 374 → 491 W | 0.77 / 0.75 |
+| flat, sideways 0.5 m/s | 0.41 / 0.44 | 0.68 / 0.66 | 94 → 162 W | — |
+| flat, 0.5 m/s turning 1 rad/s | 0.78 / 0.86 | 0.87 / 1.11 | 185 → 202 W | — |
+| heavy base, 1.0 m/s | 0.73 | 0.88 | 436 → 527 W | — |
+| soft block, 1.0 m/s | 0.81 | 1.06 | 433 → 563 W | — |
+
+At 2 m/s, beyond the training commands (±1 m/s), the ε = 1 policy falls short of the command: tracking error 0.63 / 0.43 against 0.33 / 0.26 for ε = 0. On the hardest rough rows, at 16 robots per cell, nothing is clearly ordered.
+
+- The intermediate fixed policies are *not* ordered in cost: at 1 m/s, ε = 0.25 has the lowest COT (0.70). The cost is mostly a property of the ε = 1 run, and it repeats in the second seed.
+- **The conditioned policy's cost does not change with ε**, the compressed knob again, and sits between the two extremes.
+- Workstream 1's "nearly free" rested on tracking and return at walking speed. It was wrong as a statement about energy.
 
 ### The safety head monotone in ε (step 5)
 
@@ -130,12 +193,10 @@ So, as Direction C predicted, a head monotone in ε does not make closed-loop sa
 
 ### Go / no-go for Workstream 2
 
-The handoff asks for a go/no-go on monotonicity before building a tuner.
+- *Go*, with conditions. ε orders safety for separately trained policies and costs energy, so there is something to tune.
+- The single conditioned policy has almost no knob: it is ordered, but weakly.
 
-- *Go*, with conditions: ε orders safety on average, so a tuner can be built.
-- But the knob is weak for the conditioned policy, the ordering breaks on low friction, and conservatism is nearly free.
-
-So Workstream 2 was run on both the conditioned policy and the fixed family (the tuner then switches between the trained policies), and the write-up judges the tuners against "always ε = 1" as well as against the oracle.
+Workstream 2 was therefore run on both: the tuner drives the conditioned policy, or it switches between the fixed family (`*_family` runs).
 
 ## Observer (Workstream 2, step 1)
 
@@ -172,20 +233,30 @@ The error is mostly lag at push onsets, because the observer's time constant is 
   - analysis: `logs/res/an_scen/scenarios.md`;
   - ε(t) traces: `logs/res/an_scen/trace_<set>_<scenario>.png`. The clearest one is `trace_ws5_family_hard_steps.png`.
 
-**The guarantee holds as stated.** Across all 114 (scenario, tuner) cells of the conformal family (conformal, fast, force-only, the rare-event variants, probing), the observed loss rate stays at or under 4.8%. `conformal_slack` is left out: its own loss has a 30 N deadband, so this metric does not apply to it. The bound allows up to 5% + (1 + η)/(ηT), which is 6.7% for 60 s runs. The *true* exceedance (force above the budget by more than 2 N) reaches at most 4.8%, and at most 4.4% by more than 20 N. Most of it sits at push onsets, before ε can rise. A shove shorter than the observer lag plus a few control steps is always outside the budget, unless ε was already high.
+**The guarantee holds as stated.** Pooled per cell, over all 114 (scenario, tuner) cells of the conformal family (conformal, fast, force-only, the rare-event variants, probing), the observed loss rate stays at or under 4.8%. `conformal_slack` is left out: its loss has a 30 N deadband. Per robot, with each tuner's η and the deferred split's +D_max, 27 of 2,736 robots exceed their own finite-T bound (up to 11.4%). All are in cells where the bound's precondition fails, because some force exceeds ε_max (level 1.25, the 250 N shoves, one 30 N-noise cell). The *true* exceedance reaches at most 4.8% (2 N past the budget) and 4.4% (20 N past). Most of it sits at push onsets, before ε can rise.
 
-**Pooled falls** (Wilson 95% intervals):
+**Results with energy** (`logs/res/scen_e/`; pooled falls and pooled COT; 24 robots per scenario):
 
-| set | fixed ε=0 | fixed ε=1 | oracle | conformal | conformal fast | binary | bandit |
-|---|---|---|---|---|---|---|---|
-| hard, conditioned policy (n=72) | 0.12 [0.07, 0.22] | 0.07 [0.03, 0.15] | 0.03 [0.01, 0.10] | 0.08 [0.04, 0.17] | 0.06 [0.02, 0.13] | 0.07 [0.03, 0.15] | 0.12 [0.07, 0.22] |
-| hard, fixed family (n=72) | 0.40 [0.30, 0.52] | 0.00 [0, 0.05] | 0.00 [0, 0.05] | 0.04 [0.01, 0.12] | 0.03 [0.01, 0.10] | 0.00 [0, 0.05] | 0.28 [0.19, 0.39] |
+| set | fixed ε = 0 | fixed ε = 1 | schedule oracle | conformal | conformal fast | binary | bandit | rare-event floor |
+|---|---|---|---|---|---|---|---|---|
+| family, moderate (n = 96) | 14 falls, 0.66 | 0, 0.96 | 0, 0.70 | 2, 0.72 | 0, 0.69 | 0, 0.73 | 7, 0.74 | — |
+| family, hard (n = 72) | 26, 0.70 | 0, 0.98 | 0, 0.74 | 5, 0.80 | 4, 0.77 | 0, 0.79 | 19, 0.77 | 6, 0.82 |
+| conditioned, moderate (n = 96) | 1, 0.74 | 1, 0.73 | 0, 0.74 | 1, 0.74 | 2, 0.74 | 0, 0.74 | 1, 0.74 | — |
+| conditioned, hard (n = 72) | 9, 0.78 | 5, 0.75 | 2, 0.77 | 6, 0.76 | 4, 0.77 | 5, 0.77 | 9, 0.77 | 7, 0.77 |
 
-Moderate scenarios (calm, push train, payload, steps and the lane, conditioned policy): no falls worth counting anywhere. Every tuner is within 0.012 m/s of the best fixed ε in hindsight on tracking.
+- **Moderate:** calm, push train, payload and level steps at 0.7 m/s.
+- **Hard:** level 1.0 then 1.25 steps; level-0.75 pushes; a 150 N payload over level-0.25 pushes.
+- The separately trained "robust" (fixed ε = 1) policy, run beside the conditioned one in moderate scenarios, has COT 0.96.
+
+What the numbers show:
+
+- **With the family, every tuner except the bandit buys about 20–28% of energy back** from fixed ε = 1, and the binary switch keeps fixed ε = 1's zero falls.
+- **With the conditioned policy, no tuner changes anything:** its cost and falls do not depend on ε.
+- **Against fixed ε = 1,** the conditioned policy run at a fixed ε is as cheap as family plus binary in moderate scenarios. In hard scenarios it falls 5/72 against 0/72 (p ≈ 0.06).
 
 **Other metrics** (means over scenarios; full tables in `scenarios.md`):
 
-| tuner | ε oscillations / min | false tightenings / min (calm) | median re-tighten time |
+| tuner | ε oscillations / min | false tightenings / min (calm; excludes the 3 s after a real disturbance) | median re-tighten time |
 |---|---|---|---|
 | conformal | 4–6 | 0 | 0.1–0.3 s (steady loads); 6–10 s (push trains), often not reached before the train ends |
 | conformal fast | 7–11 | 0–0.4 | slightly faster |
@@ -196,7 +267,7 @@ Conformal re-tightens slowly to push trains because ACI rises only on loss steps
 
 **Observer noise.** With 30 N on the contact forces, conformal settles at ε 0.33 instead of 0.17 in calm: it tracks the noise floor, so `force_slack` should be set from the real observer's noise. The binary switch fires falsely 7 times a minute. The oracle, judged against the noisy observer, logs 74% "losses" while the true exceedance is 0. This is the observed-versus-true gap that the conformal bound does not cover.
 
-**Verdict on Direction A.** The mechanism works and its bound holds. But here it brings no measurable gain over the trivial policy "always ε = 1": falls are equal or worse, tracking within 0.01 m/s, return within 5%. Driving the conditioned policy, it cannot gain, because the policy barely responds to ε. Driving the fixed family, it is slower than a binary switch to protect, because it re-tightens gradually on loss steps.
+**Verdict on Direction A.** The conformal mechanism works and its bound holds. As an online ε selector over a family of policies, it recovers about 25% of the energy at 0–7% falls, but it re-tightens only gradually, so the binary switch dominates it on safety at the same energy. Over the single conditioned policy there is nothing for any tuner to win.
 
 ## Workstream 3: rare events, ratchet and forgetting
 
@@ -205,22 +276,36 @@ Conformal re-tightens slowly to push trains because ACI rises only on loss steps
 - `rare_full`: conformal plus the deferred CUSUM split plus the floor.
 - `rare_no_detector`, `rare_no_floor`: the ablations.
 - `rare_persist`: the floor's force trigger needs 0.25 s rather than 0.1 s.
+- `binary`: the GRAM-like switch of Workstream 2, added here after an independent review asked whether a fast switch does as well as the floor.
 - **The floor:** ε_max × exp(−E_b / 20 s), where E_b is the clean time in the current bin (commanded speed × low-passed foot slip) since the last severe event. A severe event is a margin below 0.25, or force above ε_max held for the trigger time.
 
-**Scenarios** (120 s each): Poisson shoves of 250 N for 0.3 s, past the whole budget, every 8, 20 or 60 s on average; adversarial timing (a shove whenever ε has sat below 0.3 for 2 s); fake observer spikes of 0.1 s every 10 s with no real force; and a regime change (level 0 → 0.6 → 0).
+**Scenarios** (120 s each): Poisson shoves of 250 N for 0.3 s, past the whole budget, every 8, 20 or 60 s on average; adversarial timing (a shove whenever ε has sat below 0.3 for 2 s); fake observer spikes of 0.1 s every 10 s with no real force; and a regime change (level 0 → 0.6 → 0). The *schedule oracle* plays the scheduled level and never sees the injected shoves, so in these scenarios it is fixed ε = 0 under another name.
 
-**Pooled falls under the rare shoves** (rare 8/20/60 s plus adversarial, n = 96 each):
+**Results** (`logs/res/scen_e/ws3_family`, fixed family; pooled falls, mean ε, COT):
 
-| driving | conformal | no floor | full | no detector | persist 0.25 s | fixed ε=1 | oracle |
+| tuner | rare 8/20/60 s (n = 72) | adversarial (n = 24) | false alarms (n = 24): mean ε, false tightenings / min |
+|---|---|---|---|
+| fixed ε = 1 | 0, ε 1.00, COT 0.95 | 0 (receives no shoves: the adversary only shoves robots with ε < 0.3) | 1.00, 0 |
+| schedule oracle (= fixed ε 0 here) | 50, 0.00, 0.65 | 23 | 0.00, 0 |
+| conformal | 27, 0.47, 0.72 | 19 | 0.34, 0.04 |
+| floor (full) | 0, 0.71, 0.80 | 0 | **0.84**, 3.9 |
+| floor, no detector | 0, 0.69, 0.79 | 0 | 0.83, 5.5 |
+| no floor | 31, 0.47, 0.72 | 22 | 0.33, 0 |
+| floor, 0.25 s persistence | 1, 0.72, 0.80 | 0 | 0.34, 0 |
+| **binary** | **0, 0.17, 0.70** | 0 | 0.26, **4.6** |
+
+**First shove against later shoves.** Each fall within 2 s after an injected shove is attributed to it.
+
+| | binary | fixed ε=1 | floor (full) | floor, persistence | no floor | conformal | schedule oracle |
 |---|---|---|---|---|---|---|---|
-| fixed family | 38 (40%) | 42 (44%) | **0** | 0 | 4 | 0 | 65 (68%) |
-| conditioned policy | 1 | 2 | 0 | 0 | 1 | 0 | 2 |
+| first shove | 0/67 | 0/68 | 0/68 | 0/71 | 5/72 | 6/70 | 11/68 |
+| later shoves | 0/412 | 0/464 | 0/466 | 1/443 | 28/334 | 22/404 | 41/144 |
 
-Mean ε with the floor is 0.71 against 1.0 for fixed. The oracle falls most, since it cannot anticipate a shove; this is the case for holding a margin rather than tracking the level. The conditioned policy survives these shoves at any ε, the compressed-knob finding again.
+The floor's protection comes from reacting within the shove: force above ε_max for 0.1 s raises ε to 1, a binary-switch reaction. Its memory adds nothing that a binary switch with a 3 s hold does not give, and it holds ε about four times higher. With the conditioned policy, every tuner falls 0–4 of 72 (the compressed knob again).
 
-**The ratchet.** With the 0.1 s trigger, a 0.1 s fake spike counts as a severe event: in the false-alarm scenario `rare_full` holds ε at 0.85 (family) or 0.67 (conditioned), against 0.34 or 0.11 without a floor, with 1.6–4 false tightenings a minute. `rare_persist` removes this (ε 0.33 or 0.10, no false tightenings) and keeps most of the protection (4 of 96 falls). **The persistence threshold has to sit above the longest false alarm the observer produces. That is a tunable trade-off, not a free fix.**
+**The ratchet.** A floor that a 0.1 s observer spike can trigger holds ε at 0.84 under false alarms. The 0.25 s persistence trigger removes this (ε 0.34, no false tightenings). The binary switch, triggered by the same spikes, false-tightens 4.6 times a minute; it pays the false alarm in brief tightenings rather than in a held floor. **Which to prefer depends on the observer's false-alarm rate.** With the ideal sim observer, binary costs less energy; with a noisy one, the persistence floor avoids churn.
 
-**The detector.** The CUSUM split changes nothing measurable (`rare_full` vs `rare_no_detector`: the same falls, ε within 0.03). Under these scenarios the floor does all the work. The split's only visible effect is lower peak ε right after a lone transient, which is its design.
+**The detector.** The CUSUM split changes nothing measurable: the full variant and the one without a detector have the same falls, with ε within 0.03.
 
 **Bins of comparable states.** Two design defects surfaced and were fixed:
 
@@ -229,13 +314,9 @@ Mean ε with the floor is 0.71 against 1.0 for fixed. The oracle falls most, sin
 
 **Forgetting.** In the regime scenario (level 0.6 from 30 to 60 s), the median time to bring ε within 0.05 of the level is 4–15 s, and ε relaxes again after the regime ends. But 0–42% of robots never get that close before the regime ends: ACI tracks a 95% quantile of what it observes, and an intermittent push process can keep that quantile below the level. With η = 0.02 a single violation takes 19 clean steps to undo, as the handoff noted.
 
-**Analysis.** `ws3_analysis.md` gives the bounds:
+**Forgetting.** In the regime scenario (level 0.6 from 30 to 60 s), the median time to bring ε within 0.05 of the level is 4–15 s, and ε relaxes after the regime ends. But 0–42% of robots never get that close before the regime ends: ACI tracks a 95% quantile of what it observes, and an intermittent push process can keep that quantile below the level.
 
-- The deferred split adds D_max/(ηT) to the conformal bound.
-- The floor leaves the bound unchanged, since losses are judged at the applied ε.
-- Probing adds up to 2 points.
-
-Empirically, every variant's observed loss rate stayed at or under 4.8%.
+**Analysis.** `ws3_analysis.md` derives the bounds: the deferred split adds D_max/(ηT), the floor leaves the bound unchanged, and probing adds up to 2 points (the independent review checked the derivations). Empirically, all observed loss rates are at or under 4.8% pooled.
 
 ## Workstream 4: probing to relax faster
 
@@ -255,24 +336,26 @@ Scenario: a steady level-0.25 disturbance from ε = 1, on flat ground and on the
 
 The lane gives the same picture (13.0 / 9.1 / 5.0 s). Probing speeds up relaxation 1.4–2.6× for +0.2 points of observed loss, within the bound in `ws3_analysis.md`, and doubles the ε oscillation. *Feasibility: yes. Value here: none*, because the relaxation it speeds up buys almost nothing on this platform. The identifiability trap the handoff warns of did not appear: on flat ground and on the lane the passive tuner relaxes anyway, since calm steps are themselves evidence. It would appear if the evidence came only from states the conservative gait avoids, which these scenarios do not create.
 
-## Replication with another evaluation seed
+## Replication
 
-The family-mode sets were rerun with eval seed 1 (same policies; `logs/res/seed1/`). Pooled falls, seed 0 → seed 1:
+- **Training seed 43** (conditioned, fixed ε = 0 and ε = 1): the compressed knob, the ordering of the fixed family, its absence on slippery ground and the energy cost of ε = 1 all replicate. The seed-42 ε = 0 policy's good low-friction behaviour does not.
+- **Evaluation seed 1** (family sets, before energy was logged), seed 0 → seed 1, pooled falls:
 
-| set | conformal | no floor | floor (full) | floor, persistence 0.25 s | fixed ε=1 | oracle | binary | bandit |
+| set | conformal | no floor | floor (full) | floor, persistence | fixed ε=1 | schedule oracle | binary | bandit |
 |---|---|---|---|---|---|---|---|---|
-| rare 250 N shoves (n=96) | 38 → 44 | 42 → 50 | 0 → 0 | 4 → 3 | 0 → 1 | 65 → 72 | — | — |
-| hard scenarios (n=72) | 3 → 2 | — | 3 → 2 | — | 0 → 0 | 0 → 0 | 0 → 1 | 20 → 20 |
+| rare shoves, incl. adversarial (n=96) | 38 → 44 | 42 → 50 | 0 → 0 | 4 → 3 | 0 → 1 | 65 → 72 | — | — |
+| hard (n=72) | 3 → 2 | — | 3 → 2 | — | 0 → 0 | 0 → 0 | 0 → 1 | 20 → 20 |
 
-False-alarm mean ε: full floor 0.85 → 0.85, persistence 0.33 → 0.33. Every conclusion above holds. Single 24-robot cells move by up to ±0.3 between seeds (for example oracle rare_60), so only pooled numbers are quoted.
+- **Rerun with energy logging** (later code; 3 s calm window; binary in Workstream 3): same conclusions. Single 24-robot cells move by up to ±0.3 between seeds, so only pooled numbers are quoted.
+- **Ice on Kamino and with MuJoCo-Warp eval seed 1** (independent session): see Workstream 1.
 
-## What was not done
+## What was not done, and why
 
-- An RARL-style ε-bounded adversary (optional in Workstream 1). The random push process stands in for it.
-- A second training seed. Each policy has one seed, so the conditioned-versus-fixed contrast rests on one run of each. Only the evaluation seed was varied (above).
-- Hardware. The deployment path does run on macOS: `deploy_check.py` runs the exported actor plus the tuner at 0.04 ms per control step on an M3 Pro CPU (0.29 ms on MPS).
-- A setting where a high ε costs something: a payload-heavy or speed-critical task, or a gait-quality cost. That is where Directions A and D could pay off, and it is the next experiment to run.
+- **Hardware.** No robot was available. `hardware_protocol.md` maps each demo of the handoff to its sim rehearsal and gives a procedure. The deployment loop (exported actor plus tuner) runs at 0.04 ms per step on an M3 Pro.
+- **A learned RARL adversary.** The adversarial variant uses a fixed worst-case rule instead.
+- **More training seeds for the whole family.** Seed 43 covers the ε = 0 and ε = 1 ends only.
+- **Energy for probing (D).** Workstream 4 ran before energy was logged.
 
 ## Reproduce
 
-See `README.md`. Checkpoints: Voyager `~/repos/oamt-safe-eps/logs/ck/` and the Mac worktree `logs/ck/`. Every CSV records its commit in the header.
+See `README.md`. Checkpoints: `logs/ck/` in the worktree, and on Voyager `~/repos/oamt-safe-eps/logs/ck/`; the seed-43, adversarial and fixed-friction runs are also in each host's `logs/rsl_rl/anymal_d_eps_rough/`.

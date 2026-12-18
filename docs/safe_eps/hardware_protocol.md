@@ -30,4 +30,4 @@ The handoff lists quadruped demos for "later". None was run: no robot was availa
 
 ## What the simulation says to expect
 
-On the ANYmal-D, a high ε cost little in tracking. It did cost 20–30% more joint power at walking speed (see FINDINGS, "Cost of ε"). So a hardware demo should report power or energy along with falls, or it will show no benefit from relaxing ε.
+On the ANYmal-D, a high ε cost little in tracking, but the ε = 1 policy used 4–72% more joint power than the ε = 0 policy (see FINDINGS, "Cost of ε"), and switching between separately trained policies recovered about 25% of the energy at equal falls. So a hardware demo should report power or energy along with falls, or it will show no benefit from relaxing ε.
