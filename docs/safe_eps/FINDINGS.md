@@ -227,6 +227,18 @@ At 2 m/s, beyond the training commands (±1 m/s), the ε = 1 policy falls short 
 | conditioned: falls / COT | 0.34 / 0.77 | 0.29 / 0.77 | 0.20 / 0.77 | 0.23 / 0.76 | 0.20 / 0.75 |
 
 The conditioned policy at any ε dominates fixed ε = 0–0.5: fewer falls at the same or lower energy. Only fixed ε = 0.75 and ε = 1 reach fewer falls, and they pay 10–25% more energy for it. Soft ground looks the same (conditioned 0.36–0.50 falls at COT 0.75–0.77; fixed ε = 1: 0.17 at 0.97). On rough ground the conditioned policy at ε = 0.75 falls less than every fixed policy (0.36, against 0.42 for fixed ε = 1) at COT 0.76 against 0.97, although its other ε values fall 0.49–0.57. Within one network the cell-to-cell noise is about as large as the ε effect.
+
+**All ten grounds** (`logs/res/an_pareto_all/`; falls at levels 1.0–1.25 per ground, COT measured on flat ground at 1 m/s). Counting a fixed point as dominated when a single conditioned point has no more falls and no more energy:
+
+| fixed ε | dominated by a conditioned point on | notes |
+|---|---|---|
+| 0 | 8 of 10 grounds (not slippery or ice) | |
+| 0.25 | none | the cheapest point on every ground |
+| 0.5 | 9 of 10 (not foam) | |
+| 0.75 | 7 of 10 | |
+| 1 | 1 of 10 (rough) | the point with the fewest falls on 9 of 10 grounds |
+
+The front is the same on every ground: fixed ε = 1 buys the fewest falls at about 25% more energy, fixed ε = 0.25 is the cheapest, and the conditioned policy sits between them, ahead of the middle of the family.
 - Workstream 1's "nearly free" rested on tracking and return at walking speed. It was wrong as a statement about energy.
 
 ### The safety head monotone in ε (step 5)
