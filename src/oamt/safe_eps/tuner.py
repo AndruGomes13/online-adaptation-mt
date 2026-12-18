@@ -122,25 +122,31 @@ class Conformal(Tuner):
 
 @dataclass
 class RareEventCfg(ConformalCfg):
-    detector: bool = True  # CUSUM gate on the conformal update
+    detector: bool = True  # CUSUM split of transients from persistent change
     floor: bool = True  # evidence-decaying floor after severe events
-    cusum_k: float = 0.05  # drift allowance above the target rate
-    cusum_h: float = 2.0  # alarm threshold (a lone loss adds < 1)
-    cusum_reset_s: float = 2.0  # [s] without a loss ends an alarm
-    severe: float = 0.25  # margin below this, or force above eps_max, is a severe event
+    cusum_k: float = 0.2  # drift allowance above the target rate
+    cusum_h: float = 15.0  # alarm threshold: ~0.4 s of steady loss; a 0.3 s shove seen through the lag stays below
+    debt_cap: float = 0.3  # largest deferred raise of eps; losses beyond it raise eps at once
+    severe: float = 0.25  # margin below this is a severe event
+    severe_force_s: float = (
+        0.1  # [s] of force above eps_max in a row is one too (a lone glitch is not)
+    )
     floor_tau_s: float = 20.0  # [s] of clean time in a state bin to decay the floor by e
     speed_bins: tuple[float, ...] = (0.3, 0.8)  # [m/s] commanded speed edges
     slip_bins: tuple[float, ...] = (0.15,)  # [m/s] stance slip edges
 
 
 class RareEvent(Conformal):
-    """`Conformal` with the CUSUM gate and the rare-event floor; either can be switched off for the ablation.
+    """`Conformal` with a transient/persistent split and a rare-event floor; either can be off for the ablation.
 
-    Gate: S <- max(0, S + loss - target - k); while S > h (an alarm, ended by `cusum_reset_s` without a loss), the
-    conformal update counts losses; otherwise it sees none, so a lone transient does not move the level (the backstop
-    still holds eps_max through it). The update never stops relaxing: outside an alarm clean steps relax as before.
-    Floor: a severe event sets floor = eps_max in every state bin and zeroes their clean time; each clean step adds
-    dt to its bin's clean time E_b, and the floor in bin b is eps_max exp(-E_b / tau).
+    Split: S <- max(0, S + loss - target - k); S > h is an alarm (a persistent change). Outside an alarm a loss does
+    not raise the level: its eta goes to a debt instead, and clean steps pay the debt (eta target each) before they
+    relax the level. An alarm moves the whole debt into the level at once; a debt past `debt_cap` spills into the level.
+    So level + debt moves exactly as the plain conformal level would, and its long-run bound holds with the debt cap
+    added: (1/T) sum(loss - target) <= (range + eta + debt_cap) / (eta T).
+    Floor: a severe event (margin below `severe`, or force above eps_max for `severe_force_s`) sets the floor to
+    eps_max in every state bin and zeroes their clean time; each clean step (no loss) adds dt to its bin's clean time
+    E_b, and the floor in bin b is eps_max exp(-E_b / tau). The floor only raises eps, so the bound still holds.
     """
 
     def __init__(
@@ -150,11 +156,11 @@ class RareEvent(Conformal):
         self.cfg: RareEventCfg = cfg
         self.cusum = torch.zeros(n, device=device)
         self.alarm = torch.zeros(n, dtype=torch.bool, device=device)
-        self.quiet = torch.zeros(n, device=device)  # [s] since the last loss
+        self.debt = torch.zeros(n, device=device)
+        self.over_s = torch.zeros(n, device=device)  # [s] of force above eps_max in a row
         num_bins = (len(cfg.speed_bins) + 1) * (len(cfg.slip_bins) + 1)
-        self.clean = torch.full(
-            (n, num_bins), math.inf, device=device
-        )  # [s] per bin since the last severe event
+        # [s] of clean time per bin since the last severe event
+        self.clean = torch.full((n, num_bins), math.inf, device=device)
         self.bin = torch.zeros(n, dtype=torch.long, device=device)
 
     def state_bin(self, s: Signals) -> torch.Tensor:
@@ -165,27 +171,37 @@ class RareEvent(Conformal):
         return speed * (len(self.cfg.slip_bins) + 1) + slip
 
     def update_level(self, s: Signals, loss: torch.Tensor, dt: float) -> None:
-        cfg = self.cfg
-        if cfg.detector:
+        cfg, b = self.cfg, self.bounds
+        if not cfg.detector:
+            super().update_level(s, loss, dt)
+        else:
             self.cusum = (self.cusum + loss - cfg.target - cfg.cusum_k).clamp(min=0.0)
-            self.quiet = torch.where(loss > 0, torch.zeros_like(self.quiet), self.quiet + dt)
-            self.alarm = (self.alarm | (self.cusum > cfg.cusum_h)) & (
-                self.quiet < cfg.cusum_reset_s
+            self.alarm = self.cusum > cfg.cusum_h
+            # every step adds eta (loss - target) to level + debt, as the plain update adds it to the level
+            change = cfg.eta * (loss - cfg.target)
+            deferred = ~self.alarm & (change > 0)
+            paying = (change < 0) & (self.debt > 0)
+            debt = torch.where(deferred, self.debt + change, self.debt)
+            debt = torch.where(paying, (debt + change).clamp(min=0.0), debt)
+            # what the level gets: the change not deferred or paid, the whole debt on an alarm, a spill past the cap
+            level_change = torch.where(deferred | paying, torch.zeros_like(change), change)
+            level_change = level_change + torch.where(
+                paying, (self.debt + change).clamp(max=0.0), 0.0
             )
-            self.cusum = torch.where(
-                self.alarm | (self.quiet < cfg.cusum_reset_s),
-                self.cusum,
-                torch.zeros_like(self.cusum),
-            )
-            loss = loss * self.alarm
-        super().update_level(s, loss, dt)
+            level_change = level_change + torch.where(self.alarm, debt, 0.0)
+            debt = torch.where(self.alarm, torch.zeros_like(debt), debt)
+            spill = (debt - cfg.debt_cap).clamp(min=0.0)
+            self.debt = debt - spill
+            self.level = (self.level + level_change + spill).clamp(b.eps_min, b.eps_max)
         if cfg.floor:
             self.bin = self.state_bin(s)
-            severe = (s.margin < cfg.severe) | (s.force > self.bounds.eps_max)
+            self.over_s = torch.where(
+                s.force > b.eps_max, self.over_s + dt, torch.zeros_like(self.over_s)
+            )
+            severe = (s.margin < cfg.severe) | (self.over_s >= cfg.severe_force_s - 1e-6)
             self.clean[severe] = 0.0
             rows = torch.arange(len(self.bin), device=self.bin.device)
-            clean_step = (loss == 0) & ~severe
-            self.clean[rows, self.bin] += dt * clean_step
+            self.clean[rows, self.bin] += dt * ((loss == 0) & ~severe)
 
     def floor(self, s: Signals) -> torch.Tensor:
         if not self.cfg.floor:
@@ -199,7 +215,8 @@ class RareEvent(Conformal):
         super().reset(ids)
         self.cusum[ids] = 0.0
         self.alarm[ids] = False
-        self.quiet[ids] = 0.0
+        self.debt[ids] = 0.0
+        self.over_s[ids] = 0.0
         self.clean[ids] = math.inf
 
 
@@ -303,17 +320,14 @@ class Binary(Tuner):
 class BanditCfg:
     arms: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 1.0)
     window_s: float = 2.0  # [s] one pull
-    c: float = 1.0  # exploration
-    reward_scale: float = (
-        1.0  # rewards divided by this before UCB (about the per-step reward's range)
-    )
 
 
 class Bandit(Tuner):
-    """UCB1 per env over the arms.
+    """Empirical-Bernstein UCB per env over the arms (as Zeng & Dixit), on each window's mean step reward.
 
-    Each pull plays an arm for a window and scores its mean step reward. Arms are pulled once each first, the
-    safest (largest eps) first.
+    UCB = mean + sqrt(2 var ln t / n) + 3 R ln t / n, R the range of all window values seen so far, so the bonus
+    scales with the rewards whatever their units. Arms are pulled once each first, the largest eps first. The
+    statistics persist across a robot's resets: what was learnt before a fall stays.
     """
 
     def __init__(self, n: int, device: torch.device | str, bounds: Bounds, cfg: BanditCfg) -> None:
@@ -323,43 +337,48 @@ class Bandit(Tuner):
         k = len(cfg.arms)
         self.count = torch.zeros(n, k, device=device)
         self.mean = torch.zeros(n, k, device=device)
+        self.m2 = torch.zeros(n, k, device=device)  # sum of squared deviations (Welford)
+        self.low = torch.full((n,), math.inf, device=device)
+        self.high = torch.full((n,), -math.inf, device=device)
         self.arm = torch.full((n,), k - 1, dtype=torch.long, device=device)
         self.window = torch.zeros(n, device=device)
         self.acc = torch.zeros(n, device=device)
         self.eps = self.arms[self.arm].clone()
 
+    def ucb(self, rows: torch.Tensor) -> torch.Tensor:
+        count = self.count[rows]
+        n_ = count.clamp(min=1.0)
+        log_t = torch.log(count.sum(1, keepdim=True).clamp(min=2.0))
+        var = self.m2[rows] / n_
+        spread = (self.high[rows] - self.low[rows]).clamp(min=1e-9).unsqueeze(1)
+        bonus = torch.sqrt(2 * var * log_t / n_) + 3 * spread * log_t / n_
+        order = torch.arange(len(self.cfg.arms), device=count.device).float()
+        return torch.where(count == 0, 1e9 + order, self.mean[rows] + bonus)
+
     def step(self, s: Signals, dt: float) -> torch.Tensor:
-        self.acc += s.reward / self.cfg.reward_scale * dt
+        self.acc += s.reward
         self.window += dt
         done = self.window >= self.cfg.window_s - 1e-6
         if done.any():
             rows = done.nonzero().flatten()
             arm = self.arm[rows]
-            value = self.acc[rows] / self.window[rows]
+            value = self.acc[rows] / (self.window[rows] / dt)  # mean step reward of the window
+            self.low[rows] = torch.minimum(self.low[rows], value)
+            self.high[rows] = torch.maximum(self.high[rows], value)
             c = self.count[rows, arm] + 1
+            delta = value - self.mean[rows, arm]
             self.count[rows, arm] = c
-            self.mean[rows, arm] += (value - self.mean[rows, arm]) / c
-            total = self.count[rows].sum(1, keepdim=True)
-            ucb = self.mean[rows] + self.cfg.c * torch.sqrt(
-                2 * torch.log(total.clamp(min=1)) / self.count[rows].clamp(min=1e-9)
-            )
-            untried = self.count[rows] == 0
-            # untried arms first, from the largest eps down
-            order = torch.arange(len(self.cfg.arms), device=ucb.device).float()
-            ucb = torch.where(untried, 1e9 + order, ucb)
-            self.arm[rows] = ucb.argmax(1)
+            self.mean[rows, arm] += delta / c
+            self.m2[rows, arm] += delta * (value - self.mean[rows, arm])
+            self.arm[rows] = self.ucb(rows).argmax(1)
             self.window[rows] = 0.0
             self.acc[rows] = 0.0
         self.eps = self.arms[self.arm]
         return self.eps
 
     def reset(self, ids: torch.Tensor) -> None:
-        self.count[ids] = 0.0
-        self.mean[ids] = 0.0
-        self.arm[ids] = len(self.cfg.arms) - 1
         self.window[ids] = 0.0
         self.acc[ids] = 0.0
-        self.eps[ids] = self.arms[-1]
 
 
 @dataclass

@@ -36,7 +36,7 @@ from oamt.terrain.rough import column_sub_terrains  # noqa: E402
 app = cyclopts.App(help=__doc__)
 FIELDS = [
     "policy", "eps", "level", "ground", "terrain", "row", "env", "episode", "fell", "ended_by",
-    "length_s", "return", "lin_err", "yaw_err", "min_margin", "max_tilt_deg", "min_height",
+    "length_s", "return", "lin_err", "yaw_err", "cmd_speed", "min_margin", "max_tilt_deg", "min_height",
     "near_miss_s", "mean_push_n", "mean_force_err_n", "mean_force_hat_n",
 ]  # fmt: skip
 
@@ -131,7 +131,7 @@ def main(
         dt = base.step_dt
         acc = {
             k: torch.zeros(n, device=base.device)
-            for k in ("ret", "len", "lin", "yaw", "nm", "push", "ferr", "fhat")
+            for k in ("ret", "len", "lin", "yaw", "nm", "push", "ferr", "fhat", "cmd")
         }
         min_margin = torch.full((n,), math.inf, device=base.device)
         max_tilt = torch.zeros(n, device=base.device)
@@ -155,6 +155,7 @@ def main(
             acc["len"] += 1
             acc["lin"] += going * (command[:, :2] - data.root_lin_vel_b.torch[:, :2]).norm(dim=1)
             acc["yaw"] += going * (command[:, 2] - data.root_ang_vel_b.torch[:, 2]).abs()
+            acc["cmd"] += command[:, :2].norm(dim=1)
             acc["nm"] += going * (signals.margin < near_miss) * dt
             acc["push"] += push.norm(dim=1)
             acc["ferr"] += going * (signals.force_hat - push).norm(dim=1)
@@ -177,6 +178,7 @@ def main(
                         "ended_by": "+".join(t for t, f in zip(terms, fired, strict=True) if f[i]),
                         "length_s": steps * dt, "return": acc["ret"][i].item(),
                         "lin_err": acc["lin"][i].item() / moving, "yaw_err": acc["yaw"][i].item() / moving,
+                        "cmd_speed": acc["cmd"][i].item() / steps,
                         "min_margin": min_margin[i].item(), "max_tilt_deg": math.degrees(max_tilt[i].item()),
                         "min_height": min_height[i].item(), "near_miss_s": acc["nm"][i].item(),
                         "mean_push_n": acc["push"][i].item() / steps,

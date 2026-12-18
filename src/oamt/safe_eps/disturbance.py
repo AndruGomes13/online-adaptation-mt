@@ -61,6 +61,11 @@ class EpsilonCommand(CommandTerm):
         self.eps[:] = eps
 
     def set_level(self, level: torch.Tensor) -> None:
+        """A push in flight that the new level would not allow ends now (the true level is then never below it)."""
+        too_big = (self.kind >= 0) & (self.force_w.norm(dim=1) > level * self.cfg.max_force + 1e-6)
+        self.kind[too_big] = -1
+        self.force_w[too_big] = 0.0
+        self.gap[too_big] = self._draw_gap(self.gap[too_big])
         self.level[:] = level
 
     def reset(self, env_ids: Sequence[int] | slice | None = None) -> dict[str, torch.Tensor]:

@@ -406,10 +406,10 @@ def main(
             rise = going & calm & armed & (new_eps > calm_low + 0.2)
             acc["false_tight"] += rise
             armed = torch.where(rise, torch.zeros_like(armed), armed | (new_eps < calm_low + 0.1))
-            # oscillations: reversals of eps by more than 0.05 past its last extreme
+            # oscillations: reversals of eps by more than 0.1 past its last extreme
             rising = direction > 0
-            rev_down = going & rising & (new_eps < last_ext - 0.05)
-            rev_up = going & ~rising & (new_eps > last_ext + 0.05)
+            rev_down = going & rising & (new_eps < last_ext - 0.1)
+            rev_up = going & ~rising & (new_eps > last_ext + 0.1)
             acc["osc"] += rev_down | rev_up
             direction = torch.where(rev_down, -1.0, torch.where(rev_up, 1.0, direction))
             extreme = torch.where(
