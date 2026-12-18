@@ -39,7 +39,7 @@ An independent session reviewed the tuner code, the metrics and this write-up, r
 7. **Adversarial pushes.** A learned adversary (ES, within the budget) is far stronger than a fixed worst-case rule. One RARL-style round of retraining overfits to it: against a fresh adversary trained on the retrained policy, that policy falls more than the original (flat 0.42 vs 0.31), and against its own learned adversary ε barely orders safety for either robot. Against the fixed rule: Training against the worst-case push rule gives a knob that works against worst-case pushes: on soft ground at the hard levels, falls go from 0.53 at ε = 0 to 0.16 at ε = 1, against 0.62 → 0.60 for the random-push policy. That policy is slightly worse under random pushes on PhysX (flat 0.15 vs 0.09 falls) and better on Newton snow (0.25 vs 0.44).
 8. **Sim-to-sim, both directions.** The ε ordering survives transfer on most grounds both ways. Absolute safety favours the training engine on soft and slippery ground: slippery PhysX 0.51 falls for the PhysX-trained policy against 0.88 for the Newton-trained one; Newton snow 0.20 for the Newton-trained against 0.46.
 9. **Probing (D)** relaxes 1.4–2.6× faster for +0.2 points of observed loss. It is feasible, though not tested where energy is measured.
-10. **Observer and an Isaac Lab bug.** The momentum observer tracks the injected force with correlation 0.99, or 0.91 with 30 N of contact-force noise. Isaac Lab's float32 sensor timestamps skip contact-sensor updates after about 60 s of episode time; the fix is `update_period = 0`.
+10. **Observer and an Isaac Lab bug.** On PhysX the momentum observer tracks the injected force with correlation 0.99, or 0.91 with 30 N of contact-force noise. On Newton it is badly noisy: 23% of samples exceed 60 N with no force. There a bare trigger switch collapses to ε = 1, while the persistent hybrid keeps about 20% of the energy at 0 falls. Isaac Lab's float32 sensor timestamps skip contact-sensor updates after about 60 s of episode time; the fix is `update_period = 0`.
 
 **Bottom line.** The premise holds, but not in the form the handoff proposed. The gain is energy, not safety or tracking. Only a family of separately trained policies has a knob worth tuning. The tuner that works is a conformal level plus a fast, persistent over-force trigger; conformal alone is too slow, and a bare switch has no guarantee and suffers under observer noise. The single conditioned network has no knob to tune, yet run at any fixed ε it is about as cheap as the family under the binary switch and falls almost as little. In a paper, the strongest, best-supported contributions would be the C results (separately trained policies versus a conditioned network, the low-friction exception, the cost of conservatism) and the negative B result (memory adds nothing over a fast trigger).
 
@@ -187,7 +187,7 @@ Fall rate over all levels; the hard levels' ε = 0 → ε = 1 in brackets:
 - **The learned adversary is stronger than the fixed worst-case rule on 4 of 5 grounds** (original policy: flat 0.31 against 0.11, rough 0.50 vs 0.41, soft 0.39 vs 0.27, heavy 0.25 vs 0.12; equal on slippery, 0.35 vs 0.37). It transfers from the rough training terrain to every evaluation ground.
 - **The retrained policy is exploitable by a fresh adversary.** Retrained against A1, the policy resists A1 well, and its ε knob works against A1 (flat at the hard levels: 0.59 → 0.03, z −9.6; it reverses on slippery, 0.85 → 0.91). But a fresh adversary trained against it (A2) makes it fall more than the original does under A1 on every ground (flat 0.42 vs 0.31). A2 is specialized to its target: it barely hurts the original (flat 0.16, about the rule adversary's level). This is the known non-transitivity of adversarial training; robustness against a learned adversary needs many alternating rounds or a population of adversaries.
 - **Against an adversary trained on the policy itself, ε barely orders safety** for either robot. Retrained under A2: 0.93 → 0.88 on flat. Original under A1: ε = 1 falls more than ε = 0 at the hard levels on flat (0.74 vs 0.62) and slippery (0.85 vs 0.76), though neither is significant at 80 episodes. The budget bounds force magnitude; a learned adversary exploits direction and timing within it, and ε does not buy robustness to that.
-- **Cost:** under random pushes, the retrained policy is about as good as the original (0.12 vs 0.09 on flat).
+- **Cost:** under random pushes, the retrained policy is about as good as the original (0.12 vs 0.09 on flat). On Newton under random pushes (sim-to-sim) it falls 0.10 / 0.30 / 0.45 / 0.41 / 0.38 on flat, rough, foam, ice and snow, against the original's 0.08 / 0.28 / 0.41 / 0.51 / 0.44. That is about equal, or better on ice and snow.
 
 **Checked at equal adversary training.** The independent review noted that A1 had not converged at 40 generations. Both adversaries were therefore continued to 80 generations (warm-started; `adv_learned/A_*80`, `sweep_A1L_*`, `sweep_A2L_*`). A1 plateaus near 1.5 falls per minute and A2 near 2.2–2.4. All levels, with the hard levels' ε = 0 → ε = 1 in brackets:
 
@@ -365,6 +365,26 @@ Contributed by the independent review (`Hybrid` and `HybridProbing` in `tuner.py
 
 - **`persist_s` must sit between the longest observer false alarm (0.1 s here) and the shortest dangerous shove.** 250 N shoves of 0.1 s and 0.15 s topple no robot under any tuner. Shoves of 0.3 s give 0/24 falls for persistence ≤ 0.16 s, and 2/24 at 0.25 s. False tightenings: 8.2–8.3 per run for persistence ≤ 0.1 s, 0.7 at 0.16 s, 0.3 at 0.25 s.
 - **With 30 N of noise on the observer's contact forces, the ranking flips.** Binary's COT rises to 0.89 (mean ε 0.76, observed loss 22.5%), because the noise keeps crossing its threshold. Hybrid + probing costs 0.91 at persistence 0, 0.81 at 0.06 s, 0.79 at 0.1 s, 0.77 at 0.16 s and 0.77 at 0.25 s, with 0.5–0.6% observed loss and 0 falls in 120 runs each. **With a realistic observer the persistent hybrid is about 14% cheaper than binary.** The conformal level still tracks the noise floor (about 6.5 false tightenings per run), so `force_slack` should be set from the observer's noise.
+
+**Tuners on Newton (sim-to-sim for Workstreams 2–4).** The whole tuner set, driving the seed-42 family, was rerun on Newton (MuJoCo-Warp), with the Workstream 4 probing set on the conditioned policy (`logs/res/newton_tuners/`).
+
+**On Newton the observer is badly noisy.** With no external force, |F̂| has a median of 19 N and a 90th percentile of 106 N, and exceeds 60 N in 23% of samples. On PhysX it exceeds 60 N in 0.3%. MuJoCo-Warp's reported contact forces do not match the robot's momentum change as PhysX's do. The tuners therefore face a realistic, worse-than-hardware-like observer here.
+
+| tuner | falls (of 312) | COT range over scenario groups | false tightenings per run (rare / false-alarm runs) |
+|---|---|---|---|
+| fixed ε = 1 | 0 | 0.96–0.99 | 0 |
+| binary | 0 | **0.96–0.99**: its trigger fires all the time, so it is fixed ε = 1 | 0 |
+| hybrid, no persistence | 0 | 0.96–0.99 (same) | 0 |
+| conformal | 1 | 0.70–0.87 | 0–1.2 |
+| hybrid, persistence 0.16 s | 0 | **0.70–0.87** | 0–1.3 |
+| hybrid + probing, persistence 0.16 s | 2 | 0.70–0.87 | 4–26 |
+| probing | 0 | 0.70–0.85 | 4.5–26 |
+
+On Newton even conformal alone survives the 250 N shoves (0/72): the family resists them better there than on PhysX.
+
+- **The persistent trigger is what keeps the energy saving** when the observer is noisy: about 20% less energy than ε = 1, with 0 falls.
+- **The probing variants react to the noise with frequent ε rises.** False tightenings reach 20–26 per run, which costs nothing in falls and little in energy.
+- **Probing on Newton** (Workstream 4 set): it relaxes to the oracle ε in 9.1 s (deep: 8.3 s) against 22.4 s for conformal, at the same observed loss (4.4%). The Workstream 4 conclusion carries over.
 
 **Revised verdict.** Conformal alone is too slow for shoves past the budget. Conformal plus a fast, persistent over-force trigger, optionally with probing, is never worse than the binary switch on safety in these runs. It keeps the violation bound, does not ratchet on false alarms, and with a noisy observer is cheaper than the binary switch (conformal, probing and the fixed policies were not run under noise). It is the strongest version of Direction A found here. One training seed per family member pair for the persistence sweep, two family seeds for the tuner table.
 
