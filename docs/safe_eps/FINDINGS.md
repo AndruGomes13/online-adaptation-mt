@@ -25,9 +25,10 @@ An independent session reviewed the tuner code, the metrics and this write-up, r
    - The earlier claim that the ordering breaks on ice does *not* hold. It came from one unusual ε = 0 training run together with MuJoCo-Warp's sliding-feet artifact. On Kamino the same policies are ordered (z −2.5), and the seed-43 policies are ordered on MuJoCo-Warp too.
    - The single ε-conditioned network compresses the knob in both training seeds. From ε = 0 to 1 its fall rate changes by 1–8 points on the PhysX grounds (up to 25 on Newton ice and snow), against 13–35 points for the fixed ε = 0 vs ε = 1 pair on every ground except slippery.
 3. **Conservatism costs energy and top speed, not tracking.** Without any pushes, the ε = 1 policy uses more joint power than the ε = 0 policy in both seeds: +4% to +72% depending on command and seed, most at slow, sideways and turning gaits. Its cost of transport is 0.84–0.97 against 0.53–0.77 at 0.5–1 m/s. At 2 m/s it falls short of the command (tracking error 0.43–0.63 against 0.26–0.33 m/s). Tracking and return at walking speed hide this. The conditioned policy's energy does not change with ε.
-4. **Online relaxation pays, with separately trained policies: about 25% less energy at equal safety.** A tuner that switches between the fixed-ε policies matches fixed ε = 1's falls (0 of 96 moderate runs, 0 of 72 rare-shove runs, 0 of 72 hard runs) at a cost of transport 0.70–0.79 against 0.95–0.98.
-   - The best tuner is the simplest: a GRAM-like binary switch.
-   - Conformal (A) is as cheap in moderate scenarios but falls under rare shoves past the budget (27 of 72).
+4. **Online relaxation pays, with separately trained policies: 10–25% less energy at equal safety.** A tuner that switches between the fixed-ε policies matches fixed ε = 1's falls at a cost of transport of 0.70–0.80, against 0.95–0.98 for the seed-42 ε = 1 policy and 0.85–0.89 for seed 43's.
+   - **The best tuner** (from the independent review) is conformal plus a fast, persistent over-force trigger, with probing. It has 0–3 falls in 624 runs, keeps the conformal bound (observed loss ≤ 1.4%), does not ratchet on false alarms, and with a noisy observer costs about 14% less than a binary switch.
+   - A GRAM-like binary switch is as safe and 2–4% cheaper with the ideal sim observer. It has no bound, though (observed loss 13–14%), it false-tightens about 8 times per false-alarm run, and it loses its edge once the observer is noisy.
+   - Conformal alone (A) is as cheap in moderate scenarios but falls under rare shoves past the budget (26–40 of 72).
    - The UCB bandit (Zeng & Dixit-like) is the worst (19–20 falls of 72 in hard scenarios).
    - A strong baseline: the conditioned policy run at any fixed ε costs about the same (COT 0.72–0.77) and falls almost as little (0–2 of 96 moderate, 1–4 of 72 rare; 2–9 of 72 hard, against 0 for family plus binary). No tuner improves on it.
 5. **Rare events (B).** What prevents falls under shoves past the budget is a fast reaction to an over-budget force, not memory. Binary, the floor and fixed ε = 1 all have 0 falls, on the first shove and on later ones. Conformal without a floor falls 27–31 of 72.
@@ -40,7 +41,7 @@ An independent session reviewed the tuner code, the metrics and this write-up, r
 9. **Probing (D)** relaxes 1.4–2.6× faster for +0.2 points of observed loss. It is feasible, though not tested where energy is measured.
 10. **Observer and an Isaac Lab bug.** The momentum observer tracks the injected force with correlation 0.99, or 0.91 with 30 N of contact-force noise. Isaac Lab's float32 sensor timestamps skip contact-sensor updates after about 60 s of episode time; the fix is `update_period = 0`.
 
-**Bottom line.** The premise holds, but not in the form the handoff proposed. The gain is energy, not safety or tracking. Only a family of separately trained policies has a knob worth tuning, and a simple binary switch tunes it as well as anything tested. The single conditioned network has no knob to tune, yet run at any fixed ε it is about as cheap as the family under the binary switch and falls almost as little. In a paper, the strongest, best-supported contributions would be the C results (separately trained policies versus a conditioned network, the low-friction exception, the cost of conservatism) and the negative B result (memory adds nothing over a fast trigger).
+**Bottom line.** The premise holds, but not in the form the handoff proposed. The gain is energy, not safety or tracking. Only a family of separately trained policies has a knob worth tuning. The tuner that works is a conformal level plus a fast, persistent over-force trigger; conformal alone is too slow, and a bare switch has no guarantee and suffers under observer noise. The single conditioned network has no knob to tune, yet run at any fixed ε it is about as cheap as the family under the binary switch and falls almost as little. In a paper, the strongest, best-supported contributions would be the C results (separately trained policies versus a conditioned network, the low-friction exception, the cost of conservatism) and the negative B result (memory adds nothing over a fast trigger).
 
 ## Workstream 0: novelty check
 
@@ -282,6 +283,37 @@ Conformal re-tightens slowly to push trains because ACI rises only on loss steps
 **Observer noise.** With 30 N on the contact forces, conformal settles at ε 0.33 instead of 0.17 in calm: it tracks the noise floor, so `force_slack` should be set from the real observer's noise. The binary switch fires falsely 7 times a minute. The oracle, judged against the noisy observer, logs 74% "losses" while the true exceedance is 0. This is the observed-versus-true gap that the conformal bound does not cover.
 
 **Verdict on Direction A.** The conformal mechanism works and its bound holds. As an online ε selector over a family of policies, it recovers about 25% of the energy at 0–7% falls, but it re-tightens only gradually, so the binary switch dominates it on safety at the same energy. Over the single conditioned policy there is nothing for any tuner to win.
+
+### Hybrid tuners: conformal plus a fast trigger
+
+Contributed by the independent review (`Hybrid` and `HybridProbing` in `tuner.py`; its runs are in `logs/res/peer_checks/ws6/`).
+
+- **The trigger:** a force above 60 N, or a near miss, holds ε_max for 3 s, optionally only after `persist_s` of force above the threshold.
+- **The bound is kept:** the conformal level keeps its own recursion and the loss is judged at the applied ε. Probing adds at most its own 2 points.
+- **Runs:** in family mode, over moderate, rare-shove, adversarial, false-alarm and hard scenarios (`--set ws6`, 312 robots per tuner):
+  - seed-42 family: eval seeds 0 and 1, by the review;
+  - seed-43 family: eval seed 0, `logs/res/scen_s43/`.
+
+| tuner | falls (seed 42, two eval seeds, of 624) | falls (seed-43 family, of 312) | COT range over scenario groups (s42 / s43) | observed loss, moderate / hard | false tightenings per false-alarm run |
+|---|---|---|---|---|---|
+| fixed ε = 1 | 0 | 0 | 0.95–1.02 / 0.85–0.89 | 0 | 0 |
+| conformal | — (26/72 on rare shoves) | 70 | 0.69–0.80 / 0.72–0.79 | ≤ 2% | 0.2 |
+| probing | — (22/72 on rare shoves) | 69 | — / 0.71–0.79 | ≤ 2% | 0.4 |
+| binary | 1 | 0 | 0.70–0.80 / 0.68–0.76 | **13–14% / 7–8%** | **7.6–8.8** |
+| hybrid | 0 | 0 | — / 0.71–0.80 | 0% / 0.5% | 8.5 |
+| hybrid, persistence 0.16 s | 3 | 0 | 0.73–0.83 / 0.72–0.80 | 0.2% / 0.9% | 0.1 |
+| hybrid + probing, persistence 0.16 s | 2 | 1 | 0.72–0.82 / 0.72–0.80 | 0.3% / 1.3–1.4% | 0.4–0.5 |
+
+- **Every tuner with a fast over-force trigger avoids falls:** 0–3 in 624 runs. Conformal or probing alone falls 26–40 of 72 under rare 250 N shoves.
+- **Binary has no guarantee.** Its observed loss is 13–14% in moderate scenarios: steady 25–50 N loads never reach its 60 N trigger, so it sits at ε = 0, over budget.
+- **The persistent trigger removes false tightenings,** and the conformal level keeps the bound. The cost is 2–4% more energy than a bare binary switch with the ideal sim observer. Probing recovers part of that.
+
+**Persistence sweep** (by the review; seed-42 family; `peer_checks/ws6/ws6f_family`, `ws6g_family`):
+
+- **`persist_s` must sit between the longest observer false alarm (0.1 s here) and the shortest dangerous shove.** 250 N shoves of 0.1 s and 0.15 s topple no robot under any tuner. Shoves of 0.3 s give 0/24 falls for persistence ≤ 0.16 s, and 2/24 at 0.25 s. False tightenings: 8.2–8.3 per run for persistence ≤ 0.1 s, 0.7 at 0.16 s, 0.3 at 0.25 s.
+- **With 30 N of noise on the observer's contact forces, the ranking flips.** Binary's COT rises to 0.89 (mean ε 0.76, observed loss 22.5%), because the noise keeps crossing its threshold. Hybrid + probing costs 0.91 at persistence 0, 0.81 at 0.06 s, 0.79 at 0.1 s, 0.77 at 0.16 s and 0.77 at 0.25 s, with 0.5–0.6% observed loss and 0 falls in 120 runs each. **With a realistic observer the persistent hybrid is about 14% cheaper than binary.** The conformal level still tracks the noise floor (about 6.5 false tightenings per run), so `force_slack` should be set from the observer's noise.
+
+**Revised verdict.** Conformal alone is too slow for shoves past the budget. Conformal plus a fast, persistent over-force trigger, optionally with probing, is never worse than the binary switch on safety in these runs. It keeps the violation bound, does not ratchet on false alarms, and with a noisy observer is the cheapest tuner. It is the strongest version of Direction A found here. One training seed per family member pair for the persistence sweep, two family seeds for the tuner table.
 
 ## Workstream 3: rare events, ratchet and forgetting
 
