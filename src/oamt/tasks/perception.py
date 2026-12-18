@@ -27,7 +27,7 @@ from tensordict import TensorDict
 from oamt.grounds.base import started_grounds
 from oamt.tasks import symmetry
 from oamt.terrain.heightmap import HeightMap, rasterize, static_boxes
-from oamt.terrain.mixed import MixedTerrainImporter
+from oamt.terrain.rough import RoughTerrainImporter
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
@@ -49,10 +49,11 @@ def grid_points(device: str) -> torch.Tensor:
 
 
 def ground_height_map(env: ManagerBasedEnv) -> HeightMap:
-    """The static ground of `env`: the Mixed generator terrain, or the boxes every env builds alike (strip, course)."""
+    """The static ground of `env`: the rough terrain, the blocks, or the boxes every env builds alike."""
     terrain = env.scene.terrain
-    if isinstance(terrain, MixedTerrainImporter):
-        return rasterize(terrain.surface_meshes, env.device)
+    meshes = getattr(terrain, "surface_meshes", None)
+    if meshes is not None:
+        return rasterize(meshes, env.device)
     boxes = static_boxes(env.cfg.scene) if terrain is None else []
     if not boxes:
         raise NotImplementedError(f"no height map of this env's ground ({type(terrain).__name__})")
@@ -103,6 +104,10 @@ class PerceptionCfg(ObsGroup):
 
 def add_perception(cfg: LocomotionVelocityRoughEnvCfg, body: str) -> None:
     """Give `cfg` the `perception` group: the height map around `body`, noisy as the `policy` group is."""
+    terrain = cfg.scene.terrain
+    # the strip sets the terrain to None
+    if terrain is not None and terrain.terrain_type == "generator":  # ty: ignore[redundant-condition-strict]
+        terrain.class_type = RoughTerrainImporter  # keeps the meshes the height map reads
     cfg.observations.perception = PerceptionCfg(  # ty: ignore[missing-attribute]  # the observations take any group
         height_map=ObsTerm(
             func=height_map,

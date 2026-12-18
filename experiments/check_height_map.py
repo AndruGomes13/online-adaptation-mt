@@ -1,7 +1,7 @@
 # ruff: noqa: T201  # a script reporting to the terminal
 """Check the `perception` height map against references.
 
-    python experiments/check_height_map.py [G1|AnymalD]  # Mixed (PhysX): vs the ray caster RMA's critic uses
+    python experiments/check_height_map.py [G1|AnymalD]  # rough terrain (PhysX): vs the ray caster RMA's critic uses
 
 Noise is off; both read body z - ground z - 0.5, unclipped.
 """
@@ -39,12 +39,12 @@ def stats(label: str, err: torch.Tensor) -> None:
     )
 
 
-def mixed(robot: str) -> None:
+def rough(robot: str) -> None:
     from isaaclab.envs import mdp  # noqa: PLC0415
 
     from oamt.tasks.rma import add_ground_scans  # noqa: PLC0415
 
-    task = f"Oamt-Bench-Mixed-Perceptive-{robot}"
+    task = f"Oamt-Bench-Rough-Perceptive-{robot}"
     env_cfg, _ = resolve_task_config(task, "rsl_rl_cfg_entry_point")
     env_cfg.scene.num_envs = 512
     env_cfg.observations.perception.enable_corruption = False
@@ -61,11 +61,11 @@ def mixed(robot: str) -> None:
                 scan = mdp.height_scan(env, SceneEntityCfg("height_scanner"))
                 ok = torch.isfinite(scan)
                 errs.append((ours - scan)[ok])
-        stats("height map - multi-mesh ray caster", torch.cat(errs))
+        stats("height map - ray caster", torch.cat(errs))
         env.close()
 
 
 if __name__ == "__main__":
     robot = sys.argv[1] if len(sys.argv) > 1 else "G1"
     del sys.argv[1:]  # resolve_task_config reads the rest as Hydra overrides
-    mixed(robot)
+    rough(robot)

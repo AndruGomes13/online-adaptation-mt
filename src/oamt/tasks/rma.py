@@ -3,7 +3,7 @@
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import SceneEntityCfg
-from isaaclab.sensors import MultiMeshRayCasterCfg, patterns
+from isaaclab.sensors import RayCasterCfg, patterns
 from isaaclab.utils import configclass, replace
 from isaaclab_rl.rsl_rl import RslRlDistillationRunnerCfg, RslRlMLPModelCfg
 from isaaclab_tasks.core.velocity import mdp
@@ -13,6 +13,7 @@ from isaaclab_tasks.core.velocity.velocity_env_cfg import (
 )
 
 from oamt.rma.cfg import RslRlRmaActorCfg, RslRlRmaAdaptationAlgorithmCfg, RslRlRmaStudentCfg
+from oamt.tasks import mdp as oamt_mdp
 
 HISTORY_LENGTH = 50  # steps, as in the paper; 1 s at the 50 Hz control rate here
 
@@ -28,6 +29,13 @@ class HeightScanCfg(ObsGroup):
     height_scan = height_scan_term("height_scanner")
 
 
+@configclass
+class EnvFactorsCfg(ObsGroup):
+    env_factors = ObsTerm(func=oamt_mdp.body_factors)
+    height_patch = height_scan_term("height_patch")
+    friction: ObsTerm | None = ObsTerm(func=oamt_mdp.friction_factor)
+
+
 def add_history(observations: ObservationsCfg) -> None:
     """`history`: the last policy observations without the command, oldest first."""
     history = replace(observations.policy)
@@ -37,14 +45,15 @@ def add_history(observations: ObservationsCfg) -> None:
     observations.history = history  # ty: ignore[missing-attribute]  # not every observations cfg declares it
 
 
-def _ground_scanner(body: str, size: list[float], resolution: float) -> MultiMeshRayCasterCfg:
-    """Yaw-aligned grid under `body` that hits the compliant box tops, not the plane sunk below them."""
-    return MultiMeshRayCasterCfg(
+def _ground_scanner(body: str, size: list[float], resolution: float) -> RayCasterCfg:
+    """Yaw-aligned grid of rays onto the terrain under `body`."""
+    return RayCasterCfg(
         prim_path=f"{{ENV_REGEX_NS}}/Robot/{body}",
-        offset=MultiMeshRayCasterCfg.OffsetCfg(pos=(0.0, 0.0, 20.0)),
+        offset=RayCasterCfg.OffsetCfg(pos=(0.0, 0.0, 20.0)),
         ray_alignment="yaw",
         pattern_cfg=patterns.GridPatternCfg(resolution=resolution, size=size),
         mesh_prim_paths=["/World/ground"],
+        global_world_only=True,  # Newton: the terrain is the one mesh all envs share
     )
 
 
@@ -56,9 +65,20 @@ def add_ground_scans(cfg: LocomotionVelocityRoughEnvCfg, body: str) -> None:
     cfg.scene.height_patch = patch  # ty: ignore[missing-attribute]  # the scene takes any sensor field
 
 
+def add_privileged(cfg: LocomotionVelocityRoughEnvCfg, body: str) -> None:
+    """Phase 1's `env_factors` (`body`'s mass and CoM, height patch, friction if random) and the critic's scan."""
+    factors = EnvFactorsCfg()
+    factors.env_factors.params = {"base_body_name": body}
+    if cfg.events.physics_material.func is not oamt_mdp.robot_friction:
+        factors.friction = None
+    cfg.observations.env_factors = factors  # ty: ignore[missing-attribute]
+    cfg.observations.height_scan = HeightScanCfg()  # ty: ignore[missing-attribute]
+    add_ground_scans(cfg, body)
+
+
 RMA_OBS_GROUPS = {
     "actor": ["policy"],
-    "critic": ["policy", "env_factors"],
+    "critic": ["policy", "env_factors", "height_scan"],
     "env_factors": ["env_factors"],
 }
 RMA_ACTOR = RslRlRmaActorCfg(

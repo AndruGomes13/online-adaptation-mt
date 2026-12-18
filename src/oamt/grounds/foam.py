@@ -12,7 +12,7 @@ from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 
 from oamt.grounds.base import GroundCfg, Runtime, add_slab, on_newton, require_flat_floor
 from oamt.grounds.patch import Patch
-from oamt.terrain.tiles import tile_material
+from oamt.terrain.blocks import compliant_material
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
@@ -32,7 +32,7 @@ class FoamCfg(GroundCfg):
         friction = RigidBodyMaterialBaseCfg(
             static_friction=self.friction, dynamic_friction=self.friction
         )
-        material = tile_material(friction, self.stiffness, self.damping)
+        material = compliant_material(friction, self.stiffness, self.damping)
         # 1 m deep, through the floor: a foot sunk past half a slab's depth would be pushed out of its bottom
         slab = replace(patch, depth=1.0)
         add_slab(env_cfg, f"{patch.name}_foam", slab, self.contact_margin, material, self.color)

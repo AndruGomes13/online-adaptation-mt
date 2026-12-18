@@ -307,7 +307,7 @@ def main(
         policy: A training checkpoint, whose actor is built as its run's `params/agent.yaml` says, or a TorchScript
             export (`oamt-eval export`).
         output: The mp4 file.
-        num_envs: Parallel environments; the Mixed tiles task wants a multiple of 800.
+        num_envs: Parallel environments; the tiles tasks want a multiple of their default.
         follow: The robot the camera follows.
         eye: Camera offset [m] from that robot's base, (-1.8, -2.4, 1.2) by default; with `overview`, from its env's
             origin, (-4.5, -4.5, 5.0) by default.

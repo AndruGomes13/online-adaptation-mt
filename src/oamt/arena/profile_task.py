@@ -94,7 +94,7 @@ class ArenaProfilesEnvCfg(ArenaProfiles, BenchFlatEnvCfg):
 
 
 @configclass
-class G1ArenaProfilesEnvCfg(ArenaProfiles, g1.G1BenchEnvCfg):
+class G1ArenaProfilesEnvCfg(ArenaProfiles, g1.G1BenchRoughEnvCfg):
     """The G1's benchmark task tracking the arena's command profiles."""
 
 

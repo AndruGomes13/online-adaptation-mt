@@ -128,7 +128,7 @@ class ArenaPathsEnvCfg(ArenaPaths, BenchFlatEnvCfg):
 
 
 @configclass
-class G1ArenaPathsEnvCfg(ArenaPaths, g1.G1BenchEnvCfg):
+class G1ArenaPathsEnvCfg(ArenaPaths, g1.G1BenchRoughEnvCfg):
     """The G1's benchmark task following the arena's paths."""
 
 

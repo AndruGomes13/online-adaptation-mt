@@ -10,7 +10,6 @@ from oamt.strip.layout import PITS
 _RWM = "oamt.tasks.anymal_d.rwm"
 _G1 = "oamt.tasks.g1.rwm"
 _BENCH = "oamt.tasks.anymal_d.bench"
-_RMA = "oamt.tasks.anymal_d.rma"
 _G1_BENCH = "oamt.tasks.g1.bench"
 
 gym.register(
@@ -54,50 +53,49 @@ for _robot, _module in (("AnymalD", _RWM), ("G1", _G1)):
             },
         )
 
-for _module, _prefix, _robot, _variant, _runner in [
-    (_BENCH, "Bench", "AnymalD", "Flat", "FlatPPORunner"),
-    (_BENCH, "Bench", "AnymalD", "Flat-Sym", "FlatSymPPORunner"),
-    (_BENCH, "Bench", "AnymalD", "Compliant", "CompliantPPORunner"),
-    (_BENCH, "Bench", "AnymalD", "Compliant-Hard", "CompliantPPORunner"),
-    (_BENCH, "Bench", "AnymalD", "Compliant-Soft", "CompliantPPORunner"),
-    (_BENCH, "Bench", "AnymalD", "Rough", "RoughPPORunner"),
-    (_BENCH, "Bench", "AnymalD", "Mixed", "MixedPPORunner"),
-    (_BENCH, "Bench", "AnymalD", "Mixed-Perceptive", "MixedPerceptivePPORunner"),
-    (_BENCH, "Bench", "AnymalD", "Mixed-Sym", "MixedSymPPORunner"),
-    (_RMA, "Bench", "AnymalD", "Compliant-Rma", "CompliantRmaPPORunner"),
-    (_RMA, "Bench", "AnymalD", "Compliant-Rma-Adapt", "CompliantRmaAdaptRunner"),
-    (_RMA, "Bench", "AnymalD", "Mixed-Rma", "MixedRmaPPORunner"),
-    (_RMA, "Bench", "AnymalD", "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
-    (_G1_BENCH, "G1Bench", "G1", "Mixed", "MixedPPORunner"),
-    (_G1_BENCH, "G1Bench", "G1", "Mixed-Perceptive", "MixedPerceptivePPORunner"),
-    (_G1_BENCH, "G1Bench", "G1", "Mixed-Sym", "MixedSymPPORunner"),
-    (_G1_BENCH, "G1Bench", "G1", "Mixed-Rma", "MixedRmaPPORunner"),
-    (_G1_BENCH, "G1Bench", "G1", "Mixed-Rma-Adapt", "MixedRmaAdaptRunner"),
+_VARIANTS = [
+    "Rough",
+    "Rough-Sym",
+    "Rough-Perceptive",
+    "Rough-Rma",
+    "Rough-Rma-Adapt",
+    "Rough-RandFriction",
+    "Rough-RandFriction-Sym",
+    "Rough-RandFriction-Rma",
+    "Rough-RandFriction-Rma-Adapt",
+]
+for _robot, _variant in [
+    ("AnymalD", "Flat"),
+    ("AnymalD", "Flat-Sym"),
+    *((_robot, _variant) for _robot in ("AnymalD", "G1") for _variant in _VARIANTS),
 ]:
+    _cfg = f"{_G1_BENCH}:G1Bench" if _robot == "G1" else f"{_BENCH}:Bench"
+    _runner = "Runner" if _variant.endswith("-Adapt") else "PPORunner"
     gym.register(
         id=f"Oamt-Bench-{_variant}-{_robot}",
         entry_point="isaaclab.envs:ManagerBasedRLEnv",
         disable_env_checker=True,
         kwargs={
             "default_agent": "rsl_rl",
-            "env_cfg_entry_point": f"{_module}:{_prefix}{_variant.replace('-', '')}EnvCfg",
-            "rsl_rl_cfg_entry_point": f"{_module}:{_prefix}{_runner}Cfg",
+            # the runner adds the symmetry
+            "env_cfg_entry_point": f"{_cfg}{_variant.removesuffix('-Sym').replace('-', '')}EnvCfg",
+            "rsl_rl_cfg_entry_point": f"{_cfg}{_variant.replace('-', '')}{_runner}Cfg",
         },
     )
 
-# RWM and RWM-U on the Mixed terrain: phase 1 and phase 2 (imagination)
+# RWM and RWM-U on the rough terrain: phase 1 and phase 2 (imagination)
 for _task_id, _env, _runner in [
-    ("Oamt-Bench-Mixed-Rwm-AnymalD", "BenchMixedRwmEnvCfg", "BenchMixedRwmRunnerCfg"),
+    ("Oamt-Bench-Rough-Rwm-AnymalD", "BenchRoughRwmEnvCfg", "BenchRoughRwmRunnerCfg"),
     (
-        "Oamt-Bench-Mixed-Rwm-Imagination-AnymalD",
-        "BenchMixedRwmImaginationEnvCfg",
-        "BenchMixedRwmImaginationRunnerCfg",
+        "Oamt-Bench-Rough-Rwm-Imagination-AnymalD",
+        "BenchRoughRwmImaginationEnvCfg",
+        "BenchRoughRwmImaginationRunnerCfg",
     ),
-    ("Oamt-Bench-Mixed-RwmU-AnymalD", "BenchMixedRwmEnvCfg", "BenchMixedRwmURunnerCfg"),
+    ("Oamt-Bench-Rough-RwmU-AnymalD", "BenchRoughRwmEnvCfg", "BenchRoughRwmURunnerCfg"),
     (
-        "Oamt-Bench-Mixed-RwmU-Imagination-AnymalD",
-        "BenchMixedRwmImaginationEnvCfg",
-        "BenchMixedRwmUImaginationRunnerCfg",
+        "Oamt-Bench-Rough-RwmU-Imagination-AnymalD",
+        "BenchRoughRwmImaginationEnvCfg",
+        "BenchRoughRwmUImaginationRunnerCfg",
     ),
 ]:
     gym.register(
@@ -128,25 +126,27 @@ def material_task(ground: str, long: bool = False, robot: str = "AnymalD") -> st
     return f"Oamt-Strip-{'Long-' if long else ''}{ground.title().replace('_', '')}-{robot}"
 
 
-_G1_RUNNER = f"{_G1_BENCH}:G1BenchMixedPPORunnerCfg"
+_G1_RUNNER = f"{_G1_BENCH}:G1BenchRoughPPORunnerCfg"
 # the strip and course tasks' runner, per robot
 _WALK_RUNNER = {"AnymalD": f"{_BENCH}:BenchFlatPPORunnerCfg", "G1": _G1_RUNNER}
-_TILES, _STRIP, _COURSE, _ARENA = (
-    "oamt.mixed_tiles.tiles_env:TilesEnv",
+_STRIP, _COURSE, _ARENA = (
     "oamt.strip.crossing_env:StripEnv",
     "oamt.course.course_env:CourseEnv",
     "oamt.arena.arena_env:ArenaEnv",
 )
 for _id, _entry, _cfg, _runner in [
-    (
-        "Oamt-Bench-Mixed-Tiles-AnymalD",
-        _TILES,
-        "oamt.mixed_tiles.env:MixedTilesEnvCfg",
-        f"{_BENCH}:BenchMixedPPORunnerCfg",
+    *(
+        (
+            f"Oamt-{_tiles}-{_robot}",
+            "oamt.tiles.tiles_env:TilesEnv",
+            f"oamt.tiles.env:{_prefix}{_tiles}EnvCfg",
+            _WALK_RUNNER[_robot],
+        )
+        for _tiles in ("RoughTiles", "BlockTiles")
+        for _robot, _prefix in (("AnymalD", ""), ("G1", "G1"))
     ),
     ("Oamt-Strip-AnymalD", _STRIP, "oamt.strip.env:StripEnvCfg", _WALK_RUNNER["AnymalD"]),
     ("Oamt-Course-AnymalD", _COURSE, "oamt.course.env:CourseEnvCfg", _WALK_RUNNER["AnymalD"]),
-    ("Oamt-Bench-Mixed-Tiles-G1", _TILES, "oamt.mixed_tiles.env:G1MixedTilesEnvCfg", _G1_RUNNER),
     ("Oamt-Strip-G1", _STRIP, "oamt.strip.env:G1StripEnvCfg", _G1_RUNNER),
     ("Oamt-Course-G1", _COURSE, "oamt.course.env:G1CourseEnvCfg", _G1_RUNNER),
 ]:
@@ -163,7 +163,7 @@ for _id, _entry, _cfg, _runner in [
 
 
 for _ground in (g for g in PITS if g != "gravel"):  # gravel runs on PhysX: `arena_env_cfg`
-    # the arena as a place to learn: record with `oamt-rwm record`, adapt a Mixed RWM checkpoint
+    # the arena as a place to learn: record with `oamt-rwm record`, adapt a rough RWM-U checkpoint
     gym.register(
         id=f"Oamt-Arena-{_ground.title().replace('_', '')}-AnymalD-WorldModel",
         entry_point=_ARENA,
@@ -173,7 +173,7 @@ for _ground in (g for g in PITS if g != "gravel"):  # gravel runs on PhysX: `are
             "env_cfg_entry_point": _lazy_cfg(
                 "oamt.arena.env:arena_env_cfg", _ground, "AnymalD", True
             ),
-            "rsl_rl_cfg_entry_point": f"{_RWM}:BenchMixedRwmURunnerCfg",
+            "rsl_rl_cfg_entry_point": f"{_RWM}:BenchRoughRwmURunnerCfg",
         },
     )
 

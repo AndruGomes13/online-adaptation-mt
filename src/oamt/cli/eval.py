@@ -259,8 +259,8 @@ def main(
         num_envs: Parallel environments per policy; the task's own by default.
         episodes_per_env: Episodes counted per environment, its first ones.
         batch: Roll out all policies at once, each on its own num_envs envs; only for tasks whose per-env setup
-            repeats every num_envs envs (the Mixed tiles at 800, a strip with envs a multiple of its speeds, the
-            course). Unlike a sequential run, the policies then see different random draws.
+            repeats every num_envs envs (the rough tiles at 800, the blocks at 128, a strip with envs a multiple of
+            its speeds, the course). Unlike a sequential run, the policies then see different random draws.
         seed: Environment and torch seed.
         physics: Backend preset name, e.g. `ovphysx` or `newton_mjwarp`; the task's own by default.
         device: Simulation and policy device.

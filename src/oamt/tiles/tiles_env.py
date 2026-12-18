@@ -1,4 +1,4 @@
-"""The env of the Mixed per-tile task: robot placement and one record per episode."""
+"""The env of the tiles tasks: robot placement and one record per episode."""
 
 from __future__ import annotations
 
@@ -10,27 +10,11 @@ import torch
 from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab.envs.common import VecEnvStepReturn
 
-from oamt.mixed_tiles.env import Tiles
-from oamt.terrain.mixed import MixedTerrainImporter, column_sub_terrains
-
-
-def _tile_group(terrain: str, stiffness: float | None) -> str:
-    if stiffness is None:
-        return terrain
-    return f"compliant k={stiffness:.0e}" if stiffness > 0 else "compliant rigid"
-
-
-def _friction_group(flat: bool, friction: float) -> str | None:
-    """The flat tiles' second grouping, by friction; None off them."""
-    if not flat:
-        return None
-    return f"slippery mu={friction:.2f}" if math.isfinite(friction) else "not slippery"
+from oamt.tiles.env import Tiles
 
 
 class TilesEnv(ManagerBasedRLEnv):
     """With n tile commands, env i walks command i % n on tile (i // n) % num_tiles, in row-major order.
-
-    A flat tile's episodes count in its stiffness group and in its friction group.
 
     A step's finished episodes come out as `extras["episodes"]`, one record per episode with its env index.
     """
@@ -38,31 +22,21 @@ class TilesEnv(ManagerBasedRLEnv):
     cfg: Tiles
 
     def __init__(self, cfg: Tiles, render_mode: str | None = None, **kwargs: object) -> None:
-        gen = cfg.scene.terrain.terrain_generator
-        assert gen is not None
-        num_tiles, n = gen.num_rows * gen.num_cols, len(cfg.tile_commands)
-        if cfg.scene.num_envs % (num_tiles * n):
+        groups = cfg.tile_groups()
+        num_rows, num_cols, n = len(groups), len(groups[0]), len(cfg.tile_commands)
+        if cfg.scene.num_envs % (num_rows * num_cols * n):
             raise ValueError(
-                f"num_envs must be a multiple of {num_tiles} tiles x {n} commands, "
+                f"num_envs must be a multiple of {num_rows * num_cols} tiles x {n} commands, "
                 f"got {cfg.scene.num_envs}"
             )
         super().__init__(cfg, render_mode, **kwargs)  # resets nothing
-        terrain = cast(MixedTerrainImporter, self.scene.terrain)
-        assert terrain.terrain_origins is not None
-        tile = (torch.arange(self.num_envs, device=self.device) // n) % num_tiles
-        rows, cols = tile // gen.num_cols, tile % gen.num_cols
-        terrain.terrain_levels[:], terrain.terrain_types[:] = rows, cols
+        terrain = self.scene.terrain
+        assert terrain is not None and terrain.terrain_origins is not None
+        tile = (torch.arange(self.num_envs, device=self.device) // n) % (num_rows * num_cols)
+        rows, cols = tile // num_cols, tile % num_cols
         terrain.env_origins[:] = terrain.terrain_origins[rows, cols]
-        names = column_sub_terrains(gen)
-        compliant = {(r, c): k for r, c, k in terrain.compliant_tiles}
-        friction = terrain.tile_friction.tolist()
         self.tiles = [
-            {
-                "row": r,
-                "col": c,
-                "group": _tile_group(names[c], compliant.get((r, c))),
-                "friction_group": _friction_group((r, c) in compliant, friction[r][c]),
-            }
+            {"row": r, "col": c, "groups": groups[r][c]}
             for r, c in zip(rows.tolist(), cols.tolist(), strict=True)
         ]
         self._lin_err = torch.zeros(self.num_envs, device=self.device)
@@ -109,13 +83,11 @@ class TilesEnv(ManagerBasedRLEnv):
 
     @staticmethod
     def episode_log(records: list[dict[str, object]]) -> dict[str, float]:
-        """Per tile group, friction group and over "all": the fall rate and the tracking errors of upright robots."""
+        """Per tile group and over "all": the fall rate and the tracking errors of upright robots."""
         groups: defaultdict[str, list[dict[str, object]]] = defaultdict(list)
         for r in records:
-            groups[cast(str, r["group"])].append(r)
-            if (friction := r.get("friction_group")) is not None:
-                groups[cast(str, friction)].append(r)
-            groups["all"].append(r)
+            for name in (*cast(list[str], r["groups"]), "all"):
+                groups[name].append(r)
         log = {}
         for name, group in groups.items():
             upright = [r for r in group if not r["fell"]]

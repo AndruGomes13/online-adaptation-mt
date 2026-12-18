@@ -43,22 +43,24 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   32-step history (history cut to one step every rollout and every imagined reset); replay windows avoid
   base-contact terminations but not time-out resets; a resumed pretraining re-initialises the ensemble.
 
-## Benchmark grounds and sim-to-sim (`src/oamt/terrain/`, `oamt-eval sim2sim`) versus the old repo
+## Benchmark grounds and sim-to-sim (`src/oamt/terrain/`, `src/oamt/tiles/`) versus the old repo
 
-- **Compliant tiles carry both backends' compliance on one material**: the PhysX compliant-contact spring
-  (`PhysxMaterialCfg`) and Newton's contact stiffness / damping (`NewtonMaterialCfg`) as one fragment list. The old
-  PhysX-only importer plus the Newton-side rebuild from `terrain.npz` are gone. `Ground-{Hard,Soft,DR}` became the
-  `Bench-Compliant{,-Hard,-Soft}` variants.
-- **Newton contact switch as a startup event** (`terrain/mujoco_contacts.py`, `EventsCfgTiles`). On Newton every
-  tile task gets MuJoCo's force-space contact mode on the soft tiles and robot shapes, geom priority and impedance 0.5
-  for the tiles and the `1/sqrt(1-d)` damping correction behind `NEWTON_5766_FIXED` (newton#5766). The old code
-  applied this only by hand in the sim2sim script. No-op on PhysX, without a terrain, or on a rigid-only ground.
-- **Sim2sim is one command run twice.** Same generator and seed on both sides (no terrain export), same actuator,
-  no joint remap. Friction is one coefficient (0.6) per body with PhysX `friction_combine_mode="max"`, so both
-  solvers see the same number; the old PhysX half kept multiply with the robot's 0.8/0.6 against the ground's 1.0,
-  so old `physx.json` results are not comparable. The Mixed importer records its compliant tiles.
-- The Mixed terrain spreads 60 compliant tiles over 8 levels as evenly as the count allows (old behaviour, now
-  stated); the tile ground still requires an even split.
+- **Training is Isaac Lab's rough task; the other grounds are evaluation only.** This repo no longer
+  trains on the Compliant and Mixed terrains; RMA trains on rough ground, with the fixed or a random friction. Results
+  on the old Mixed tiles are not comparable with RoughTiles and BlockTiles, and an RMA checkpoint trained on those
+  terrains must be exported (`oamt-eval export`) at 4cde1b1 or earlier.
+- **Soft ground carries both backends' compliance on one material** (`terrain/blocks.py`): the PhysX compliant-contact
+  spring (`PhysxMaterialCfg`) and Newton's contact stiffness / damping (`NewtonMaterialCfg`) as one fragment list. The
+  old PhysX-only importer plus the Newton-side rebuild from `terrain.npz` are gone.
+- **The floor sets the friction in the tiles tasks** (`tiles/env.py`): the robot's is 1.0, multiplied with the floor's
+  on PhysX; on Newton the floor's shapes have geom priority. The old PhysX half kept the robot's 0.8 / 0.6 against the
+  ground's 1.0, so old `physx.json` results are not comparable. Newton takes the dynamic friction only: the 0.8 / 0.6
+  and 0.6 / 0.6 blocks are the same there.
+- **Newton contact switch as a startup event** (`newton_floor_like_physx`, `terrain/mujoco_contacts.py`): MuJoCo's
+  force-space contact mode on the soft blocks and robot shapes, impedance 0.5 for the blocks and the `1/sqrt(1-d)`
+  damping correction behind `NEWTON_5766_FIXED` (newton#5766). The old code applied this by hand in the sim2sim script.
+- **Sim2sim is one command run twice.** Same generator and seed on both sides (no terrain export), same actuator, no
+  joint remap.
 
 ## Strip, MPM sand and the eval suite (`src/oamt/strip/`, `src/oamt/sand/mpm.py`) versus `eval_newton`
 
@@ -89,9 +91,10 @@ The audit and the step plan are in `porting.md`; the RWM file-by-file provenance
   latent-space loss whose student is the adaptation module alone, the frozen actor bound as a plain attribute (the
   old code nested the teacher inside a student-teacher module). A phase-1 checkpoint loads through rsl_rl's own
   `actor_state_dict` → teacher path. Keep the default `--resume_optimizer_state` for phase 2.
-- **Env factors.** The mass feature is `log(m / m0) / log(1.25)`: the stock event scales the mass by [1/1.25, 1.25],
-  so the old `/ 5 kg` assumed a range the event never used. Mass and CoM come from the backend-agnostic articulation
-  data, captured before the startup events.
+- **Env factors.** The base's mass and CoM, a height patch and, where it is random, the robot's friction. The mass
+  feature is `log(m / m0) / log(1.25)`: the stock event scales the mass by [1/1.25, 1.25], so the old `/ 5 kg` assumed a
+  range the event never used. Mass and CoM come from the backend-agnostic articulation data, captured before the startup
+  events.
 - **Exports.** Both models have JIT / ONNX exports taking `(obs, env_factors)` and `(obs, history)`; rsl_rl's own
   exporters drop the encoder and the latent, which made `oamt-play` fail.
 - Deferred with the old `rma` branch: the DR-Asym baseline, the `anymal_d_ground_rma` pipeline and its studies.

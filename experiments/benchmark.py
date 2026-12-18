@@ -1,10 +1,9 @@
-"""The Mixed benchmark: the Mixed tiles, the material and long strips, the course, and the arena paths and tracking.
+"""The benchmark: rough tiles and blocks, material and long strips, the course, and the arena's paths and tracking.
 
-The tiles run on PhysX and on Newton.
+The tiles and blocks run on PhysX and on Newton.
 
-Run: `uv run experiments/mixed_benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ...
-[--tiles-only oracle=<rma phase-1 run>/model_1499.pt] [--robot G1]`; a label given several times (one checkpoint per
-training seed) is one method, its seeds pooled.
+Run: `uv run experiments/benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/model_999.pt ... [--robot G1]`; a
+label given several times (one checkpoint per training seed) is one method, its seeds pooled.
 
 The tiles on both simulators separate the simulator change from the new grounds. Each condition is one `oamt-eval`
 process, saved as `<out>/<condition>.json`, and a condition whose file exists is skipped, so a crashed run resumes.
@@ -33,27 +32,31 @@ from oamt.tasks import arena_task, material_task
 
 Robot = Literal["AnymalD", "G1"]
 EVAL = [sys.executable, "-m", "oamt.cli.eval"]
-TILE_ARGS = ["--episodes-per-env", "1"]
+TILES = {"rough": "RoughTiles", "blocks": "BlockTiles"}
+SIMS = {"physx": "ovphysx", "newton": "newton_mjwarp"}
+# the tasks' own envs: 4 runs on each rough tile and block, and in the arena 4 of each (path, speed) pair and 6 of each
+# profile; on gravel 1 and 2
+OWN_ENVS_ARGS = ["--episodes-per-env", "1"]
 # one crossing per env, the material suite's speeds cycled over the envs: 32 per speed
 STRIP_ARGS = ["--num-envs", "96", "--episodes-per-env", "1"]
 STRIP_ARGS += ["--overrides", "env.commands.base_velocity.speeds=[0.5,0.75,1.0]"]
 # 64 crossings or course runs: a share's 95% interval is at most about +-0.12
 ARGS_64 = ["--num-envs", "64", "--episodes-per-env", "1"]
-# the arena tasks' own envs: 4 runs of each (path, speed) pair and 6 of each profile; on gravel 1 and 2
-ARENA_ARGS = ["--episodes-per-env", "1"]
 
 
 def conditions(robot: Robot) -> dict[str, tuple[str, list[str]]]:
     """Each condition's task and `oamt-eval` arguments, for `robot`."""
-    tiles = f"Oamt-Bench-Mixed-Tiles-{robot}"
     return {
-        "tiles_ovphysx": (tiles, [*TILE_ARGS, "--physics", "ovphysx"]),
-        "tiles_newton": (tiles, [*TILE_ARGS, "--physics", "newton_mjwarp"]),
+        **{
+            f"{name}_{sim}": (f"Oamt-{task}-{robot}", [*OWN_ENVS_ARGS, "--physics", physics])
+            for name, task in TILES.items()
+            for sim, physics in SIMS.items()
+        },
         **{f"strip_{g}": (material_task(g, long=False, robot=robot), STRIP_ARGS) for g in PITS},
         **{f"long_{g}": (material_task(g, long=True, robot=robot), ARGS_64) for g in PITS},
         "course": (f"Oamt-Course-{robot}", ARGS_64),
         **{
-            f"{kind.lower()}_{g}": (arena_task(kind, g, robot), ARENA_ARGS)
+            f"{kind.lower()}_{g}": (arena_task(kind, g, robot), OWN_ENVS_ARGS)
             for kind in ("Paths", "Tracking")
             for g in PITS
         },
@@ -93,7 +96,6 @@ def _policies(specs: Sequence[str]) -> list[str]:
 def main(
     policies: list[str],
     *,
-    tiles_only: tuple[str, ...] = (),
     robot: Robot = "AnymalD",
     seed: int = 42,
     out: Path | None = None,
@@ -102,28 +104,24 @@ def main(
 
     Args:
         policies: `label=path`, one per checkpoint; repeat a label for a method's seeds.
-        tiles_only: `label=path` of policies that read Mixed-only groups (the RMA oracle reads `env_factors`).
         robot: The robot of the tasks, `AnymalD` or `G1`.
         seed: Evaluation seed (`oamt-eval --seed`).
         out: Results directory.
     """
-    specs, tile_specs, runs = _policies(policies), _policies(tiles_only), conditions(robot)
-    spelled = json.dumps(
-        {"conditions": runs, "policies": [specs, tile_specs], "seed": seed}, sort_keys=True
-    )
-    out = out or Path("logs/mixed_benchmark") / hashlib.sha1(spelled.encode()).hexdigest()[:8]
+    specs, runs = _policies(policies), conditions(robot)
+    spelled = json.dumps({"conditions": runs, "policies": specs, "seed": seed}, sort_keys=True)
+    out = out or Path("logs/benchmark") / hashlib.sha1(spelled.encode()).hexdigest()[:8]
     for name, (task, args) in runs.items():
         path = out / f"{name}.json"
-        run = [*specs, *tile_specs] if name.startswith("tiles_") else specs
         if path.exists():
             done = json.loads(path.read_text())
             ran = [f"{k}={r['checkpoint']}" for k, r in done["results"].items()]
-            if done["seed"] != seed or ran != run:
+            if done["seed"] != seed or ran != specs:
                 raise SystemExit(f"{path} holds other policies or another seed; pass another --out")
             continue
         # gravel's scene takes superlinearly long to build, so its policies run one after another
         batch = [] if name.endswith("gravel") else ["--batch"]
-        cmd = [*EVAL, task, *run, *args, *batch, "--seed", str(seed), "--output", str(path)]
+        cmd = [*EVAL, task, *specs, *args, *batch, "--seed", str(seed), "--output", str(path)]
         subprocess.run(cmd, check=True)
     summarize(out)
 
@@ -166,50 +164,47 @@ def _table(title: str, rows: dict[str, dict[str, Estimate | None]], digits: int)
     cells = {row: {m: _cell(e, digits) for m, e in ests.items()} for row, ests in rows.items()}
     labels = list(next(iter(cells.values())))
     w = 2 + max(10, *map(len, labels), *(len(v) for row in cells.values() for v in row.values()))
-    lines = [title, f"{'':>24}" + "".join(f"{label:>{w}}" for label in labels)]
-    lines += [f"{row:>24}" + "".join(f"{v:>{w}}" for v in c.values()) for row, c in cells.items()]
+    lines = [title, f"{'':>32}" + "".join(f"{label:>{w}}" for label in labels)]
+    lines += [f"{row:>32}" + "".join(f"{v:>{w}}" for v in c.values()) for row, c in cells.items()]
     return "\n".join(lines)
+
+
+def _group_order(group: str) -> tuple[bool, bool, float, str]:
+    value = float(group.split("=")[1].split("-")[0]) if "=" in group else math.inf
+    return group == "all", group.startswith("mu="), value, group
 
 
 def summarize(out: Path) -> None:
     """Print the summary tables and write them to `<out>/summary.txt`."""
-    physx, newton = _estimates(out, "tiles_ovphysx"), _estimates(out, "tiles_newton")
-    groups = sorted(
-        {k.split("/")[1] for m in physx.values() for k in m},
-        # terrain types, the compliant tiles by stiffness (rigid last), the slippery ones by friction, "not slippery",
-        # then "all"
-        key=lambda g: (
-            g == "all",
-            g == "not slippery",
-            g.startswith("slippery"),
-            g.startswith("compliant"),
-            float(g.split("=")[1]) if "=" in g else math.inf,
-            g,
-        ),
-    )
-    sims = {"PhysX": physx, "Newton": newton}
+    tiles = {(name, sim): _estimates(out, f"{name}_{sim}") for name in TILES for sim in SIMS}
+    groups = {
+        # terrain types by name; blocks by stiffness (rigid last), then by friction; "all" last
+        name: sorted(
+            {k.split("/")[1] for m in tiles[name, "physx"].values() for k in m},
+            key=_group_order,
+        )
+        for name in TILES
+    }
     strips = {f"{k}_{g}": _estimates(out, f"{k}_{g}") for k in ("strip", "long") for g in PITS}
     course = _estimates(out, "course")
     paths = {g: _estimates(out, f"paths_{g}") for g in PITS}
     tracking = {g: _estimates(out, f"tracking_{g}") for g in PITS}
     tables = [
-        _table(
-            "Mixed tiles on PhysX: fell", {g: _column(physx, f"Tiles/{g}/fell") for g in groups}, 2
-        ),
-        _table(
-            "Mixed tiles on PhysX: lin err [m/s] (robots that did not fall)",
-            {g: _column(physx, f"Tiles/{g}/lin_vel_err") for g in groups},
-            3,
-        ),
-        _table(
-            "Simulator change, all tiles: fell",
-            {sim: _column(ests, "Tiles/all/fell") for sim, ests in sims.items()},
-            3,
-        ),
-        _table(
-            "Simulator change, all tiles: lin_vel_err",
-            {sim: _column(ests, "Tiles/all/lin_vel_err") for sim, ests in sims.items()},
-            3,
+        *(
+            _table(
+                f"{TILES[name]}: {title}",
+                {
+                    f"{g} ({sim})": _column(tiles[name, sim], f"Tiles/{g}/{key}")
+                    for g in groups[name]
+                    for sim in SIMS
+                },
+                digits,
+            )
+            for name in TILES
+            for key, title, digits in (
+                ("fell", "fell", 2),
+                ("lin_vel_err", "lin err [m/s] (robots that did not fall)", 3),
+            )
         ),
         *(
             _table(

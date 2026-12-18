@@ -152,5 +152,5 @@ class CourseEnvCfg(Course, BenchFlatEnvCfg):
 
 
 @configclass
-class G1CourseEnvCfg(Course, g1.G1BenchEnvCfg):
+class G1CourseEnvCfg(Course, g1.G1BenchRoughEnvCfg):
     """The G1's benchmark task on the course."""

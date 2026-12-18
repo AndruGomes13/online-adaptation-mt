@@ -1,11 +1,8 @@
-"""The benchmark grounds every method trains on: flat, compliant tiles, rough, and rough with compliant columns.
+"""The blind ANYmal-D training tasks: flat and rough ground, the latter also with randomized friction, plus RMA.
 
-Upstream: robotic_world_model `config/anymal_d_bench/` (newton-eval, #25).
+Upstream: robotic_world_model `config/anymal_d_bench/` and, for RMA, `config/anymal_d_ground/` (newton-eval, #25).
 """
 
-from typing import cast
-
-from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 from isaaclab.utils import configclass
 from isaaclab_tasks.core.velocity.config.anymal_d.agents.rsl_rl_ppo_cfg import (
     AnymalDRoughPPORunnerCfg,
@@ -15,19 +12,10 @@ from isaaclab_tasks.core.velocity.mdp.symmetry import anymal
 
 from oamt.grounds.soil import Foot
 from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
-from oamt.tasks.bench import (
-    DR_DAMPING,
-    DR_STIFFNESS,
-    HARD_STIFFNESS,
-    SOFT_DAMPING,
-    SOFT_STIFFNESS,
-    EventsCfgTiles,
-    blind_on_physx,
-    use_mixed_ground,
-)
+from oamt.tasks.bench import blind_on_physx, randomize_friction
 from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, anymal_symmetric_states
+from oamt.tasks.rma import RMA_ACTOR, RMA_OBS_GROUPS, RmaAdaptRunnerCfg, add_history, add_privileged
 from oamt.tasks.symmetry import use_symmetry
-from oamt.terrain.tiles import TileTerrainImporterCfg
 
 
 @configclass
@@ -57,60 +45,47 @@ class BenchFlatEnvCfg(BenchRoughEnvCfg):
 
 
 @configclass
-class BenchCompliantEnvCfg(BenchFlatEnvCfg):
-    """Flat tiles with the contact stiffness randomized soft -> rigid."""
-
-    events: EventsCfgTiles = EventsCfgTiles()
-
+class BenchRoughRandFrictionEnvCfg(BenchRoughEnvCfg):
     def __post_init__(self) -> None:
         super().__post_init__()
-        terrain = self.scene.terrain
-        self.scene.terrain = TileTerrainImporterCfg(
-            prim_path=terrain.prim_path,
-            physics_material=cast(RigidBodyMaterialBaseCfg, terrain.physics_material),
-            stiffness=list(DR_STIFFNESS),
-            damping=list(DR_DAMPING),
-        )
+        randomize_friction(self)
 
 
 @configclass
-class BenchCompliantHardEnvCfg(BenchCompliantEnvCfg):
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        terrain = self.scene.terrain
-        assert isinstance(terrain, TileTerrainImporterCfg)
-        terrain.stiffness, terrain.damping = [HARD_STIFFNESS], [0.0]
-
-
-@configclass
-class BenchCompliantSoftEnvCfg(BenchCompliantEnvCfg):
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        terrain = self.scene.terrain
-        assert isinstance(terrain, TileTerrainImporterCfg)
-        terrain.stiffness, terrain.damping = [SOFT_STIFFNESS], [SOFT_DAMPING]
-
-
-@configclass
-class BenchMixedEnvCfg(BenchRoughEnvCfg):
-    events: EventsCfgTiles = EventsCfgTiles()
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        use_mixed_ground(self)
-
-
-BenchFlatSymEnvCfg = BenchFlatEnvCfg  # the runner adds the symmetry
-BenchMixedSymEnvCfg = BenchMixedEnvCfg  # the runner adds the symmetry
-
-
-@configclass
-class BenchMixedPerceptiveEnvCfg(BenchMixedEnvCfg):
+class BenchRoughPerceptiveEnvCfg(BenchRoughEnvCfg):
     """The blind task plus the `perception` group, the height map around the base."""
 
     def __post_init__(self) -> None:
         super().__post_init__()
         add_perception(self, self.perception_body)
+
+
+@configclass
+class BenchRoughRmaEnvCfg(BenchRoughEnvCfg):
+    """Phase 1: the privileged `env_factors`, with a 15-point height patch, and the critic's 187-point scan."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_privileged(self, self.perception_body)
+
+
+@configclass
+class BenchRoughRmaAdaptEnvCfg(BenchRoughRmaEnvCfg):
+    """Phase 2 and evaluation: also `history`."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_history(self.observations)
+
+
+@configclass
+class BenchRoughRandFrictionRmaEnvCfg(BenchRoughRmaEnvCfg, BenchRoughRandFrictionEnvCfg):
+    """Phase 1 with the friction in `env_factors`."""
+
+
+@configclass
+class BenchRoughRandFrictionRmaAdaptEnvCfg(BenchRoughRmaAdaptEnvCfg, BenchRoughRandFrictionEnvCfg):
+    """Phase 2 and evaluation with the friction in `env_factors`."""
 
 
 @configclass
@@ -133,25 +108,15 @@ class BenchFlatSymPPORunnerCfg(BenchFlatPPORunnerCfg):
 
 
 @configclass
-class BenchCompliantPPORunnerCfg(BenchPPORunnerCfg):
-    experiment_name = "anymal_d_bench_compliant"
-
-
-@configclass
 class BenchRoughPPORunnerCfg(BenchPPORunnerCfg):
+    # TODO: give the critic RMA phase 1's privileged groups (`env_factors`, `height_scan`; the env must build them, as
+    # RMA's env does), so that PPO vs RMA compares the actors and not the critics.
     experiment_name = "anymal_d_bench_rough"
 
 
 @configclass
-class BenchMixedPPORunnerCfg(BenchPPORunnerCfg):
-    # TODO: give the critic RMA phase 1's privileged groups (`env_factors`, `height_scan`; the env must build them, as
-    # RMA's Mixed env does), so that PPO vs RMA compares the actors and not the critics.
-    experiment_name = "anymal_d_bench_mixed"
-
-
-@configclass
-class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
-    experiment_name = "anymal_d_bench_mixed_sym"
+class BenchRoughSymPPORunnerCfg(BenchRoughPPORunnerCfg):
+    experiment_name = "anymal_d_bench_rough_sym"
 
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
@@ -159,10 +124,44 @@ class BenchMixedSymPPORunnerCfg(BenchMixedPPORunnerCfg):
 
 
 @configclass
-class BenchMixedPerceptivePPORunnerCfg(BenchMixedPPORunnerCfg):
-    experiment_name = "anymal_d_bench_mixed_perceptive"
+class BenchRoughRandFrictionPPORunnerCfg(BenchRoughPPORunnerCfg):
+    experiment_name = "anymal_d_bench_rough_rand_friction"
+
+
+@configclass
+class BenchRoughRandFrictionSymPPORunnerCfg(BenchRoughSymPPORunnerCfg):
+    experiment_name = "anymal_d_bench_rough_rand_friction_sym"
+
+
+@configclass
+class BenchRoughPerceptivePPORunnerCfg(BenchRoughPPORunnerCfg):
+    experiment_name = "anymal_d_bench_rough_perceptive"
     obs_groups = PERCEPTIVE_OBS_GROUPS
 
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
         use_symmetry(self, anymal_symmetric_states)
+
+
+@configclass
+class BenchRoughRmaPPORunnerCfg(BenchRoughPPORunnerCfg):
+    """Phase 1 keeps the benchmark PPO setup; only the extrinsics input and the privileged critic differ."""
+
+    experiment_name = "anymal_d_bench_rough_rma"
+    obs_groups = RMA_OBS_GROUPS
+    actor = RMA_ACTOR
+
+
+@configclass
+class BenchRoughRmaAdaptRunnerCfg(RmaAdaptRunnerCfg):
+    experiment_name = "anymal_d_bench_rough_rma_adapt"
+
+
+@configclass
+class BenchRoughRandFrictionRmaPPORunnerCfg(BenchRoughRmaPPORunnerCfg):
+    experiment_name = "anymal_d_bench_rough_rand_friction_rma"
+
+
+@configclass
+class BenchRoughRandFrictionRmaAdaptRunnerCfg(BenchRoughRmaAdaptRunnerCfg):
+    experiment_name = "anymal_d_bench_rough_rand_friction_rma_adapt"
