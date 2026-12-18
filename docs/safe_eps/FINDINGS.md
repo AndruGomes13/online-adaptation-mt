@@ -36,7 +36,7 @@ An independent session reviewed the tuner code, the metrics and this write-up, r
    - With a 0.1 s trigger the floor ratchets on false alarms (ε 0.84). With a 0.25 s trigger it does not (ε 0.34, no false tightenings), whereas binary false-tightens 4.6 times a minute.
    - The CUSUM split adds nothing measurable.
 6. **Guarantee (A).** Pooled per cell, the conformal tuners' observed loss stays at or under 4.8% (target 5%) in every scenario. Per robot, the finite-horizon bound holds wherever its precondition holds; 27 of 2,736 robots exceed it, all in cells with forces beyond ε_max. The bound covers observed exceedances, not falls or true force.
-7. **Adversarial pushes.** Training against the worst-case push rule gives a knob that works against worst-case pushes: on soft ground at the hard levels, falls go from 0.53 at ε = 0 to 0.16 at ε = 1, against 0.62 → 0.60 for the random-push policy. That policy is slightly worse under random pushes on PhysX (flat 0.15 vs 0.09 falls) and better on Newton snow (0.25 vs 0.44).
+7. **Adversarial pushes.** A learned adversary (ES, within the budget) is far stronger than a fixed worst-case rule. One RARL-style round of retraining overfits to it: against a fresh adversary trained on the retrained policy, that policy falls more than the original (flat 0.42 vs 0.31), and against its own learned adversary ε barely orders safety for either robot. Against the fixed rule: Training against the worst-case push rule gives a knob that works against worst-case pushes: on soft ground at the hard levels, falls go from 0.53 at ε = 0 to 0.16 at ε = 1, against 0.62 → 0.60 for the random-push policy. That policy is slightly worse under random pushes on PhysX (flat 0.15 vs 0.09 falls) and better on Newton snow (0.25 vs 0.44).
 8. **Sim-to-sim, both directions.** The ε ordering survives transfer on most grounds both ways. Absolute safety favours the training engine on soft and slippery ground: slippery PhysX 0.51 falls for the PhysX-trained policy against 0.88 for the Newton-trained one; Newton snow 0.20 for the Newton-trained against 0.46.
 9. **Probing (D)** relaxes 1.4–2.6× faster for +0.2 points of observed loss. It is feasible, though not tested where energy is measured.
 10. **Observer and an Isaac Lab bug.** The momentum observer tracks the injected force with correlation 0.99, or 0.91 with 30 N of contact-force noise. Isaac Lab's float32 sensor timestamps skip contact-sensor updates after about 60 s of episode time; the fix is `update_period = 0`.
@@ -159,6 +159,35 @@ The adversarial variant was trained with every push at the full level, sideways 
 | Newton snow | — | 0.25 / 0.44 |
 
 Training against the worst case gives a knob that works against the worst case: trend z −3.1 to −5.0 under worst-case pushes, against −0.9 to −3.0 for the random-push policy. It is slightly worse under random pushes on PhysX and worse on slippery ground.
+
+### A learned adversary (one RARL-style round)
+
+`src/oamt/safe_eps/adversary.py`, `experiments/safe_eps/train_adversary.py`; data in `logs/res/adv_learned/` and `logs/res/sweep_learnedadv_*`, `sweep_A2_*`, `sweep_advl_random/`.
+
+- **The adversary:** a 13→16→4 MLP that reads the base velocities, gravity direction, ε and the velocity command. While a push is on, it sets the push's direction and its share of level × 200 N, so it never leaves the budget. Push timing is the random process's.
+- **Training:** evolution strategies (64 candidates × 64 robots, 40 generations of 10 s, centred ranks, Adam) to maximize falls and tracking error of a frozen robot on the training task.
+- **The round:**
+  - A1 trained against the original conditioned policy;
+  - the conditioned policy retrained from scratch against A1 ("retrained");
+  - A2 trained against the retrained policy.
+- **Not RARL proper:** RARL alternates PPO for both players over many rounds.
+
+During training, A1 raised the original policy's falls from 0.13 to 1.58 per minute (tracking error 0.19 → 0.28 m/s); A2 raised the retrained policy's from 0.20 to 2.16.
+
+Fall rate over all levels; the hard levels' ε = 0 → ε = 1 in brackets:
+
+| ground | original under A1 | retrained under A1 | original under A2 | retrained under A2 | random pushes: original / retrained |
+|---|---|---|---|---|---|
+| flat | 0.31 (0.62 → 0.74) | 0.11 (0.59 → 0.03) | 0.16 (0.35 → 0.35) | **0.42** (0.93 → 0.88) | 0.09 / 0.12 |
+| rough | 0.50 (0.89 → 0.90) | 0.33 (0.94 → 0.44) | 0.45 (0.82 → 0.81) | **0.57** (0.97 → 0.95) | 0.27 / 0.29 |
+| soft | 0.39 (0.81 → 0.82) | 0.25 (0.85 → 0.34) | 0.32 (0.80 → 0.69) | **0.47** (0.94 → 0.93) | 0.15 / 0.16 |
+| slippery | 0.35 (0.76 → 0.85) | 0.38 (0.85 → 0.91) | 0.40 (0.81 → 0.84) | **0.50** (0.90 → 0.95) | 0.27 / 0.27 |
+| heavy | 0.25 (0.66 → 0.62) | 0.06 (0.38 → 0.01) | 0.16 (0.40 → 0.36) | **0.32** (0.78 → 0.74) | 0.07 / 0.09 |
+
+- **The learned adversary is far stronger than the fixed worst-case rule:** flat 0.31 against 0.11 for the original policy, and it transfers from the rough training terrain to every evaluation ground.
+- **One round overfits.** Retrained against A1, the policy resists A1 well, and its ε knob works against A1 (flat at the hard levels: 0.59 → 0.03). But a fresh adversary trained against it (A2) makes it fall *more* than the original does under its own adversary on every ground (flat 0.42 vs 0.31). This is the known non-transitivity of adversarial training; robustness against a learned adversary needs many alternating rounds or a population of adversaries.
+- **Against an adversary trained on the policy itself, ε barely orders safety** for either robot (retrained under A2: 0.93 → 0.88 on flat; original under A1: 0.62 → 0.74, inverted). The budget bounds force magnitude; a learned adversary exploits direction and timing within it, and ε does not buy robustness to that.
+- **Cost:** under random pushes, the retrained policy is about as good as the original (0.12 vs 0.09 on flat).
 
 ## Cost of ε (what conservatism costs without disturbance)
 
@@ -398,8 +427,8 @@ The lane gives the same picture (13.0 / 9.1 / 5.0 s). Probing speeds up relaxati
 ## What was not done, and why
 
 - **Hardware.** No robot was available. `hardware_protocol.md` maps each demo of the handoff to its sim rehearsal and gives a procedure. The deployment loop (exported actor plus tuner) runs at 0.04 ms per step on an M3 Pro.
-- **A learned RARL adversary.** The adversarial variant uses a fixed worst-case rule instead.
-- **More training seeds for the whole family.** Seed 43 covers the ε = 0 and ε = 1 ends only.
+- **A full RARL loop.** One ES-adversary round was run (see "A learned adversary"); many alternating rounds were not.
+- **More than two training seeds,** and second seeds for the adversarial, fixed-friction and learned-adversary variants.
 - **Energy for probing (D).** Workstream 4 ran before energy was logged.
 
 ## Reproduce
