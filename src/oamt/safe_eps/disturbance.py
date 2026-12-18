@@ -45,6 +45,11 @@ class EpsilonCommand(CommandTerm):
         self.kind = torch.full((n,), -1, dtype=torch.long, device=self.device)  # -1: no push
         self.remaining = torch.zeros(n, device=self.device)  # [s] of the current push
         self.gap = torch.zeros(n, device=self.device)  # [s] until the next push
+        # a learned adversary's weights, one row per env (`adversary.py`); None: pushes in random directions
+        self.adversary: torch.Tensor | None = None
+        if cfg.adversary_path:
+            theta = torch.load(cfg.adversary_path, map_location=self.device)
+            self.adversary = theta.reshape(1, -1).expand(n, -1).clone()
         self.metrics["push_force"] = torch.zeros(n, device=self.device)
         self.metrics["eps"] = torch.zeros(n, device=self.device)
 
@@ -110,8 +115,35 @@ class EpsilonCommand(CommandTerm):
         self.gap -= dt * idle
         if (start := (idle & (self.gap <= 0.0)).nonzero().flatten()).numel():
             self._start(start)
+        if self.adversary is not None:
+            self._steer_pushes()
         if self.cfg.write_wrench:
             self.write_wrench(add=False)
+
+    def _steer_pushes(self) -> None:
+        """The learned adversary sets every active push's direction and magnitude, within the level."""
+        from oamt.safe_eps import adversary as adv  # noqa: PLC0415
+
+        on = self.kind >= 0
+        if not on.any():
+            return
+        data = self.robot.data
+        command = self._env.command_manager.get_command("base_velocity")
+        x = torch.cat(
+            [
+                data.root_lin_vel_b.torch,
+                data.root_ang_vel_b.torch,
+                data.projected_gravity_b.torch,
+                self.eps.unsqueeze(1),
+                command,
+            ],
+            dim=1,
+        )
+        assert self.adversary is not None
+        direction_b, share = adv.forward(self.adversary, x)
+        direction_w = adv.rotate(data.root_quat_w.torch, direction_b)
+        force = direction_w * (share * self.level * self.cfg.max_force).unsqueeze(1)
+        self.force_w = torch.where(on.unsqueeze(1), force, self.force_w)
 
     def write_wrench(self, add: bool) -> None:
         """The push on the base's permanent wrench: set (replacing it) or added to what is there."""
