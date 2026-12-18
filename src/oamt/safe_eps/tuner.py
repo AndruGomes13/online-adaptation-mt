@@ -75,7 +75,9 @@ class ConformalCfg:
     near_miss: float = 0.5  # margin below this is a loss
     critical: float = 0.25  # margin below this plays the backstop
     hold_s: float = 1.0  # [s] the backstop plays eps_max this long
-    force_slack: float = 0.01  # loss when force > eps + slack: 2 N, above the observer's noise in sim
+    force_slack: float = (
+        0.01  # loss when force > eps + slack: 2 N, above the observer's noise in sim
+    )
 
 
 class Conformal(Tuner):
@@ -326,8 +328,9 @@ class Bandit(Tuner):
     """Empirical-Bernstein UCB per env over the arms (as Zeng & Dixit), on each window's mean step reward.
 
     UCB = mean + sqrt(2 var ln t / n) + 3 R ln t / n, R the range of all window values seen so far, so the bonus
-    scales with the rewards whatever their units. Arms are pulled once each first, the largest eps first. The
-    statistics persist across a robot's resets: what was learnt before a fall stays.
+    scales with the rewards whatever their units. A window scores its reward per step over its full length; a fall
+    (`reset`) scores the open window below the worst value seen, as a truncated episodic return would. Arms are
+    pulled once each first, the largest eps first. The statistics persist across resets.
     """
 
     def __init__(self, n: int, device: torch.device | str, bounds: Bounds, cfg: BanditCfg) -> None:
@@ -355,30 +358,38 @@ class Bandit(Tuner):
         order = torch.arange(len(self.cfg.arms), device=count.device).float()
         return torch.where(count == 0, 1e9 + order, self.mean[rows] + bonus)
 
+    def score(self, rows: torch.Tensor, value: torch.Tensor) -> None:
+        arm = self.arm[rows]
+        self.low[rows] = torch.minimum(self.low[rows], value)
+        self.high[rows] = torch.maximum(self.high[rows], value)
+        c = self.count[rows, arm] + 1
+        delta = value - self.mean[rows, arm]
+        self.count[rows, arm] = c
+        self.mean[rows, arm] += delta / c
+        self.m2[rows, arm] += delta * (value - self.mean[rows, arm])
+        self.arm[rows] = self.ucb(rows).argmax(1)
+        self.window[rows] = 0.0
+        self.acc[rows] = 0.0
+
     def step(self, s: Signals, dt: float) -> torch.Tensor:
+        self.dt = dt
         self.acc += s.reward
         self.window += dt
         done = self.window >= self.cfg.window_s - 1e-6
         if done.any():
             rows = done.nonzero().flatten()
-            arm = self.arm[rows]
-            value = self.acc[rows] / (self.window[rows] / dt)  # mean step reward of the window
-            self.low[rows] = torch.minimum(self.low[rows], value)
-            self.high[rows] = torch.maximum(self.high[rows], value)
-            c = self.count[rows, arm] + 1
-            delta = value - self.mean[rows, arm]
-            self.count[rows, arm] = c
-            self.mean[rows, arm] += delta / c
-            self.m2[rows, arm] += delta * (value - self.mean[rows, arm])
-            self.arm[rows] = self.ucb(rows).argmax(1)
-            self.window[rows] = 0.0
-            self.acc[rows] = 0.0
+            # the window's reward per step over its full length
+            self.score(rows, self.acc[rows] / (self.cfg.window_s / dt))
         self.eps = self.arms[self.arm]
         return self.eps
 
     def reset(self, ids: torch.Tensor) -> None:
-        self.window[ids] = 0.0
-        self.acc[ids] = 0.0
+        """A fall: its window scores below the worst value seen (or its reward per step minus 1 before any)."""
+        spread = (self.high[ids] - self.low[ids]).nan_to_num(0.0, posinf=0.0, neginf=0.0)
+        fallback = self.acc[ids] / (self.cfg.window_s / getattr(self, "dt", 0.02)) - 1.0
+        value = torch.where(self.low[ids].isfinite(), self.low[ids] - spread - 1e-6, fallback)
+        self.score(ids, value)
+        self.eps[ids] = self.arms[self.arm[ids]]
 
 
 @dataclass

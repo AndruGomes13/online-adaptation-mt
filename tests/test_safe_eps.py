@@ -136,6 +136,17 @@ def test_the_bandit_settles_on_the_best_arm_whatever_the_reward_scale() -> None:
     assert (t.count.argmax(1) == 1).float().mean() >= 0.75
 
 
+def test_a_fall_scores_its_arm_below_every_other() -> None:
+    t = tn.Bandit(1, "cpu", tn.Bounds(), tn.BanditCfg(window_s=0.1))
+    for _ in range(5 * 5):  # each arm once, with rewards rising as eps falls
+        s = _signals(1, torch.zeros(1))
+        s.reward = 0.02 - 0.01 * t.eps
+        t.step(s, 0.02)
+    arm = int(t.arm)
+    t.reset(torch.tensor([0]))  # a fall during that arm's window
+    assert t.mean[0, arm] < t.mean[0].max()
+
+
 def test_probing_relaxes_faster_than_the_passive_tuner_when_clean() -> None:
     passive = tn.Conformal(1, "cpu", tn.Bounds(), tn.ConformalCfg())
     probing = tn.Probing(1, "cpu", tn.Bounds(), tn.ProbingCfg())
