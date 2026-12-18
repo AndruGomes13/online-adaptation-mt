@@ -2,9 +2,10 @@
 
 Ported from upstream's v2.0 release of 2026-12-06, `leggedrobotics/rsl_rl_rwm` 56a06d5 and
 `leggedrobotics/robotic_world_model` 1a603a1, updated to `rsl_rl_rwm` 5d96888 (`rsl-rl-lib-extras` 6.0.0.2,
-2026-12-07); cited by commit, since upstream moves its release tags. The port runs on `rsl-rl-lib` 6.0.0 and Isaac Lab
-3.0.0. Upstream ships the algorithm inside a fork of rsl_rl (`rsl-rl-lib-extras`); here the four files it adds are
-vendored, and the stock rsl_rl 6.0.0 `OnPolicyRunner`, `PPO` and `RolloutStorage` run them unchanged. The files are
+2026-12-07); cited by commit, since upstream moves its release tags. The port runs on Isaac Lab main 43559e4 and the
+rsl_rl it pins, `rsl-rl-lib-extras` 6.1.0.0. That has two of the four files upstream's 6.0.0.2 adds
+(`differentiable_task.py`, `replay_buffer.py`) but not `mbpo_ppo.py` or `recurrent_dynamics.py`; all four are vendored
+here, and its `OnPolicyRunner`, `PPO` and `RolloutStorage` run them unchanged. The files are
 ruff-formatted, so compare with `diff -w` or format upstream first.
 
 | here | upstream | status |
@@ -12,11 +13,11 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
 | `algorithms/mbpo_ppo.py` | `rsl_rl_rwm` `rsl_rl/algorithms/mbpo_ppo.py` | two adaptations, below |
 | `extensions/recurrent_dynamics.py` | `rsl_rl_rwm` `rsl_rl/extensions/recurrent_dynamics.py` | verbatim (import paths only) |
 | `env/differentiable_task.py` | `rsl_rl_rwm` `rsl_rl/env/differentiable_task.py` | verbatim |
-| `storage/replay_buffer.py` | `rsl_rl_rwm` `rsl_rl/storage/replay_buffer.py` | verbatim; rsl_rl 6.0.0's own (used by SAC) is older |
+| `storage/replay_buffer.py` | `rsl_rl_rwm` `rsl_rl/storage/replay_buffer.py` | verbatim |
 | `velocity.py` | `robotic_world_model` `tasks/velocity/rwm.py` | plus the `joint_pos_stand_still` reward, below |
 | `cfg.py` | `robotic_world_model` `rsl_rl/rwm_cfg.py`, `tasks/velocity/rwm_cfg.py` | class names fully qualified; no `final_obs_every_step` |
 | `oamt/tasks/anymal_d/{common,rwm}.py` | `robotic_world_model` `tasks/velocity/config/anymal_d/` | joints pinned by name (`common.JOINT_NAMES`) instead of `joint_ordering="physx"`, the same order |
-| `oamt/tasks/g1/rwm.py` | `robotic_world_model` `tasks/velocity/config/g1/` | as upstream, on Isaac Lab 3.0's identical G1 asset and rewards |
+| `oamt/tasks/g1/rwm.py` | `robotic_world_model` `tasks/velocity/config/g1/` | as upstream, on Isaac Lab's identical G1 asset and rewards |
 | `env/dataset_env.py` | `robotic_world_model` `envs/dataset_env.py` | episodes end at file ends, below |
 | `oamt/cli/rwm.py` `offline` | `robotic_world_model` `scripts/train_offline.py` | a cyclopts command; dataset and ensemble are arguments |
 | `oamt/cli/rwm.py` `record` | (none: upstream ships its datasets) | writes upstream's CSV format, below |
@@ -24,24 +25,21 @@ ruff-formatted, so compare with `diff -w` or format upstream first.
 
 ## Adaptations in `algorithms/mbpo_ppo.py`
 
-- **`final_obs` as a dict.** Isaac Lab 3.0.0 fills `extras["final_obs"]` only on steps with a reset, as a dict of
+- **`final_obs` as a dict.** Isaac Lab fills `extras["final_obs"]` only on steps with a reset, as a dict of
   observation groups; upstream's `_physical_successors` (6.0.0.2) reads it as a TensorDict, so it is converted
   first. As upstream, done envs take their successor from `final_obs` and the others from the returned observations,
   so pushes enter the world model's targets as dynamics; only `DatasetEnv` sets `final_obs_every_step`. The labels
   of a done env are read before the reset: the contact sensor's history is cleared by the reset, so labels read
   after it were always 0 (the termination bug of the v1 port).
-- **Checkpoint selection from the train CLI.** Isaac Lab 3.0.0's `oamt-train --checkpoint` passes PPO's fixed
-  selection (`actor`, `critic`, `iteration`, ...), with no `world_model` key and the policy loaded even when
-  `load_policy=False`. `load` replaces such a selection with `get_default_load_cfg()` and the optimizer choice, which
-  is what Isaac Lab 3.1 passes.
 - `**kwargs: Any` became `**kwargs: object` (the project bans `typing.Any`).
 
 ## Upstream changes that do not apply
 
 `robotic_world_model` 0b24dad (2026-12-07) moves upstream to Isaac Lab `main` (b394817): new Newton and MuJoCo 4.1
-pins, `rsl-rl-lib-extras` as a direct dependency, and `compute_final_obs` on the runner config. This port installs
-the Isaac Lab 3.0.0 release, whose env config holds `compute_final_obs` (set by the RWM tasks), with the Newton and
-MuJoCo it resolves, and vendors the algorithm instead of depending on `rsl-rl-lib-extras`.
+pins, `rsl-rl-lib-extras` as a direct dependency, and `compute_final_obs` on the runner config, which Isaac Lab's
+train and play copy to the env config (`configure_rsl_rl_env_cfg`). The RWM tasks here set it on the env config
+because the project's own commands (eval, strip, rwm record) skip that copy. The `rsl-rl-lib-extras` that Isaac Lab
+main 43559e4 pins has no MBPO, so the algorithm stays vendored.
 
 ## Addition in `velocity.py`
 

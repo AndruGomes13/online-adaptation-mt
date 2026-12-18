@@ -24,7 +24,13 @@ from oamt.rwm.cfg import (
     VelocityTrackingTaskCfg,
 )
 from oamt.tasks.anymal_d.bench import BenchRoughEnvCfg, BenchRoughPPORunnerCfg
-from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
+from oamt.tasks.anymal_d.common import (
+    FOOT,
+    ObservationsCfgRwm,
+    RewardsCfgTrain,
+    full_colliders,
+    pin_joint_order,
+)
 
 
 @configclass
@@ -39,6 +45,7 @@ class AnymalDFlatEnvCfg(IsaacLabAnymalDFlatEnvCfg):
         # Isaac Lab's flat cfg picks Newton; the project trains on PhysX
         physics.default = physics.ovphysx
         pin_joint_order(self)
+        full_colliders(self)
 
 
 @configclass

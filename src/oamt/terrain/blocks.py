@@ -16,7 +16,7 @@ from isaaclab.sim.spawners.materials import (
 from isaaclab.terrains import TerrainImporter, TerrainImporterCfg
 from isaaclab.utils import configclass, replace, validate
 from isaaclab_newton.sim.spawners.materials import NewtonMaterialCfg
-from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg
+from isaaclab_ov.sim.spawners.materials import PhysxMaterialCfg
 
 from oamt.terrain.heightmap import box_mesh
 

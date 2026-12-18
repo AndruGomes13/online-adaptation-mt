@@ -14,7 +14,7 @@ from oamt.grounds.base import GroundsTerm, Runtime, add_walls, immovable_apart
 from oamt.grounds.foam import FoamCfg
 from oamt.grounds.gravel import Gravel, GravelCfg
 from oamt.grounds.patch import Patch
-from oamt.grounds.sand import MPMSandCfg, require_apart
+from oamt.grounds.sand import MPMSandCfg
 from oamt.grounds.soil import SNOW, Foot, SoilCfg, SoilField
 from oamt.grounds.soil_kernels import carve, rise
 from oamt.grounds.water import WaterCfg
@@ -334,14 +334,6 @@ def test_the_height_map_reads_the_sand_at_its_rest_surface_sloped_on_a_pile() ->
     assert z.tolist() == pytest.approx([0.1, 0.05, -0.25], abs=1e-6)
     flat = MPMSandCfg().start(env, patch)
     assert flat.surface_at(torch.tensor([[[0.1, 0.45]]])).item() == pytest.approx(0.1)
-
-
-def test_the_sand_refuses_envs_whose_patches_come_close() -> None:
-    # the envs share one MPM grid: 2 m patches need their origins 2.5 m apart along x (or 1.5 m along y)
-    patch = Patch(length=2.0, width=1.0, depth=0.1, z=0.1, dug=False)
-    require_apart(torch.tensor([[0.0, 0.0, 0.0], [2.5, 0.0, 0.0], [0.0, 1.5, 0.0]]), patch)
-    with pytest.raises(ValueError, match="apart"):
-        require_apart(torch.tensor([[0.0, 0.0, 0.0], [2.4, 0.0, 0.0]]), patch)
 
 
 class _Scene(dict[str, object]):

@@ -225,12 +225,6 @@ class MBPOPPO(PPO):
         """
         if load_cfg is None:
             load_cfg = self.get_default_load_cfg()
-        elif "world_model" not in load_cfg:
-            # Isaac Lab 3.0's train CLI passes PPO's selection; 3.1 starts from get_default_load_cfg() like this
-            load_cfg = {
-                **self.get_default_load_cfg(),
-                "optimizer": load_cfg.get("optimizer", False),
-            }
         if load_cfg.get("world_model"):
             if "world_model_state_dict" in loaded_dict:
                 self.dynamics.world_model.load_state_dict(
@@ -373,7 +367,7 @@ class MBPOPPO(PPO):
                     "MBPOPPO requires extras['final_obs'] on every step containing a done."
                 )
             final_obs = obs
-        # Isaac Lab 3.0's final_obs is a dict of observation groups
+        # Isaac Lab's final_obs is a dict of observation groups
         final = (
             TensorDict(dict(final_obs), batch_size=obs.batch_size)
             .select(*self._final_obs_keys)

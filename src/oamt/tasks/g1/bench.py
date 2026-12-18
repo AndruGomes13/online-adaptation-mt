@@ -90,13 +90,18 @@ class G1BenchRoughRandFrictionRmaAdaptEnvCfg(
 class G1BenchRoughPPORunnerCfg(G1RoughPPORunnerCfg):
     experiment_name = "g1_bench_rough"
 
+    def __post_init__(self) -> None:
+        name = self.experiment_name
+        super().__post_init__()  # sets its own name
+        self.experiment_name = name
+
 
 @configclass
 class G1BenchRoughSymPPORunnerCfg(G1BenchRoughPPORunnerCfg):
     experiment_name = "g1_bench_rough_sym"
 
     def __post_init__(self) -> None:
-        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        super().__post_init__()
         use_symmetry(self, compute_symmetric_states)
 
 
@@ -122,7 +127,7 @@ class G1BenchRoughPerceptivePPORunnerCfg(G1BenchRoughPPORunnerCfg):
     obs_groups = PERCEPTIVE_OBS_GROUPS
 
     def __post_init__(self) -> None:
-        super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
+        super().__post_init__()
         use_symmetry(self, g1_symmetric_states)
 
 

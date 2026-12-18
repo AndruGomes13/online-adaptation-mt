@@ -49,24 +49,7 @@ class MPMSandCfg(GroundCfg):
         add_sand(env_cfg.scene, env_cfg.sim, self.block(patch), bodies, mask)
 
     def start(self, env: ManagerBasedEnv, patch: Patch) -> Runtime:
-        require_apart(env.scene.env_origins, patch)
         return SandSurface(patch, self.edge)
-
-
-SAND_GAP = 0.5  # [m] between the sand of neighbouring envs
-
-
-def require_apart(origins: torch.Tensor, patch: Patch) -> None:
-    """Refuse envs whose sand comes closer than `SAND_GAP`: the envs share one MPM grid (`oamt.sand.mpm`)."""
-    lower, upper = patch.bounds
-    d = (origins[:, None, :2] - origins[None, :, :2]).abs()
-    apart = (d[..., 0] >= upper[0] - lower[0] + SAND_GAP) | (
-        d[..., 1] >= upper[1] - lower[1] + SAND_GAP
-    )
-    if not apart.fill_diagonal_(True).all():
-        raise ValueError(
-            f"The envs' sand patches are less than {SAND_GAP} m apart; raise the env spacing."
-        )
 
 
 class SandSurface(Runtime):

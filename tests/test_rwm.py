@@ -1,12 +1,9 @@
-"""Checks on the two places the RWM port meets Isaac Lab 3.0.
-
-The world model learns from Isaac Lab 3.0's reset-only `final_obs` dict, and a checkpoint loads through Isaac Lab
-3.0's PPO load selection.
-"""
+"""Checks on where the RWM port meets Isaac Lab: the world model learns from its reset-only `final_obs` dict."""
 
 import copy
 
 import torch
+from isaaclab_rl.entrypoints.backends.runner_rsl_rl import rsl_rl_load_cfg
 from rsl_rl.env import VecEnv
 from rsl_rl.runners import OnPolicyRunner
 from tensordict import TensorDict
@@ -53,7 +50,7 @@ class ScalarTask(DifferentiableTask):
 
 
 class ResetOnlyFinalObsEnv(VecEnv):
-    """Like Isaac Lab 3.0's ManagerBasedRLEnv: `final_obs` for every env on steps with a reset, stale otherwise.
+    """Like Isaac Lab's ManagerBasedRLEnv: `final_obs` for every env on steps with a reset, stale otherwise.
 
     The label is set on the last step of an episode and cleared by the reset, as a contact sensor's history is.
     """
@@ -162,22 +159,16 @@ def test_world_model_learns_labels_from_the_observations_before_a_reset() -> Non
     assert stored["dones"].any() and not stored["window_break"].any()
 
 
-def test_checkpoint_loads_through_the_ppo_selection_of_the_train_cli() -> None:
+def test_a_checkpoint_gives_its_world_model_to_a_fresh_policy() -> None:
     torch.manual_seed(0)
     source = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg()).alg
     assert isinstance(source, MBPOPPO)
-    alg = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg(load_policy=False)).alg
+    runner = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg(load_policy=False))
+    alg = runner.alg
     assert isinstance(alg, MBPOPPO)
     actor = copy.deepcopy(alg.actor.state_dict())
-    # what Isaac Lab 3.0's `checkpoint_load_cfg` passes without --resume_optimizer_state
-    ppo_selection = {
-        "actor": True,
-        "critic": True,
-        "optimizer": False,
-        "iteration": True,
-        "rnd": True,
-    }
-    assert not alg.load(source.save(), ppo_selection, True)
+    # what Isaac Lab's train CLI passes without --resume_optimizer_state
+    assert not alg.load(source.save(), rsl_rl_load_cfg(runner, False), True)
     for name, value in alg.dynamics.world_model.state_dict().items():
         assert torch.equal(value, source.dynamics.world_model.state_dict()[name])
     for name, value in alg.actor.state_dict().items():

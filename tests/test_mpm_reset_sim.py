@@ -1,7 +1,6 @@
-"""Sim test: resetting one env's sand on the shared MPM grid clears its particle stress and leaves the other env's.
+"""Sim test: resetting one env's sand clears its particle stress and leaves the other env's.
 
-Newton 1.6.1 refuses this reset without the patch in `oamt.sand.mpm`. Opt-in: RUN_SIM_TESTS=1 uv run pytest
-tests/test_mpm_reset_sim.py
+Opt-in: RUN_SIM_TESTS=1 uv run pytest tests/test_mpm_reset_sim.py
 """
 
 import os
@@ -18,12 +17,12 @@ import torch
 import warp as wp
 from isaaclab.app import launch_simulation
 from isaaclab.envs import ManagerBasedRLEnv
-from isaaclab_newton.physics.newton_manager import NewtonManager
 from isaaclab_tasks.utils import resolve_task_config
 from newton._src.solvers.coupled.solver_coupled_proxy import SolverCoupledProxy
 from newton.solvers import SolverImplicitMPM
 
 import oamt.tasks  # noqa: F401
+from oamt.newton_sim import newton_backend
 from oamt.sand.mdp import reset_sand_history
 
 TASK = "Oamt-Strip-AnymalD"
@@ -40,7 +39,7 @@ def test_resetting_one_env_clears_only_its_sand_history() -> None:
         for _ in range(10):
             env.step(actions)
         # the MPM solver inside the coupled solver keeps its own states: its input and its output
-        root = cast(SolverCoupledProxy, NewtonManager._solver)  # noqa: SLF001
+        root = cast(SolverCoupledProxy, newton_backend().solver)
         mpm = next(n for n in root.entry_names() if isinstance(root.solver(n), SolverImplicitMPM))
         world = wp.to_torch(root.solver(mpm).model.particle_world)
 

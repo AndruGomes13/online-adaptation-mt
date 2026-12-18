@@ -95,6 +95,7 @@ class G1FlatWorldModelEnvCfg(G1FlatEnvCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        self.observations.policy.height_scan = None  # flat: the scene has no height scanner
         # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
         self.compute_final_obs = True
 

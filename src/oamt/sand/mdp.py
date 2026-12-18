@@ -6,9 +6,10 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 import warp as wp
-from isaaclab_newton.physics.mpm_manager import NewtonMPMManager
+from isaaclab_newton.physics import reset_mpm_solver_state
 from newton import StateFlags
 
+from oamt.newton_sim import newton_backend
 from oamt.sand.mpm import SAND_NAME, sand_diverged
 
 if TYPE_CHECKING:
@@ -20,8 +21,8 @@ def reset_sand_history(env: ManagerBasedEnv, env_ids: torch.Tensor | slice) -> N
     """Reset event: the MPM solver history of the resetting envs; nothing in a scene without sand.
 
     The asset reset (which Isaac Lab runs before reset events) restores the particles but not the solver history,
-    and sand with stale history blows up a few steps later. Only those envs reset (Newton's per-world MPM reset,
-    experimental in Newton 1.6; see `oamt.sand.mpm`), and only the particle history: resetting all state would
+    and sand with stale history blows up a few steps later. Only those envs reset (Newton's per-world MPM reset
+    needs `separate_worlds`), and only the particle history: resetting all state would
     also send the coupled rigid bodies (a robot's joints) back to the model defaults (#26).
     """
     if SAND_NAME not in env.scene.deformable_objects:
@@ -29,7 +30,7 @@ def reset_sand_history(env: ManagerBasedEnv, env_ids: torch.Tensor | slice) -> N
     selected = torch.zeros(env.num_envs + 1, dtype=torch.bool, device=env.device)
     selected[:-1][env_ids] = True  # the last entry, the global objects, stays False
     mask = wp.from_torch(selected)
-    NewtonMPMManager.reset_solver_state(world_mask=mask, flags=StateFlags.PARTICLE)
+    reset_mpm_solver_state(newton_backend(), world_mask=mask, flags=StateFlags.PARTICLE)
 
 
 def sand_blew_up(env: ManagerBasedEnv) -> torch.Tensor:

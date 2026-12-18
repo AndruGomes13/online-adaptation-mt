@@ -19,18 +19,15 @@ import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
 from isaaclab.utils.seed import configure_seed  # noqa: E402
+from isaaclab_rl.entrypoints.backends.runner_rsl_rl import create_rsl_rl_runner, rsl_rl_load_cfg  # noqa: E402
 from isaaclab_rl.entrypoints.common import dump_train_configs  # noqa: E402
-from isaaclab_rl.rsl_rl import (  # noqa: E402
-    RslRlVecEnvWrapper,
-    check_rsl_rl_version,
-    handle_deprecated_rsl_rl_cfg,
-)
+from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper  # noqa: E402
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 from rsl_rl.env import VecEnv  # noqa: E402
 from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
-from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner  # noqa: E402
+from oamt.cli._rsl_rl import check_overrides  # noqa: E402
 from oamt.rwm.cfg import RslRlMbpoPpoRunnerCfg  # noqa: E402
 from oamt.rwm.env.dataset_env import DatasetEnv  # noqa: E402
 
@@ -59,7 +56,7 @@ def _rollout(
         obs, _, dones, extras = env.step(actions)
         seen = obs.select("state", "labels")
         done = dones.bool()  # the wrapper's dones are long
-        # Isaac Lab 3.0 fills final_obs only on steps with a reset: an episode's last row is the state before it
+        # Isaac Lab fills final_obs only on steps with a reset: an episode's last row is the state before it
         if done.any():
             final = extras["final_obs"]
             for group in ("state", "labels"):
@@ -109,9 +106,7 @@ def record(
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
     env_cfg, agent_cfg = resolve_task_config(task, "rsl_rl_cfg_entry_point", overrides=overrides)
     check_overrides(env_cfg, agent_cfg, overrides)
-    agent_cfg = cast(
-        RslRlMbpoPpoRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
-    )
+    agent_cfg = cast(RslRlMbpoPpoRunnerCfg, agent_cfg)
     agent_cfg.device = device
     env_cfg.scene.num_envs = num_envs
     env_cfg.seed = seed
@@ -122,7 +117,7 @@ def record(
             cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)),
             clip_actions=agent_cfg.clip_actions,
         )
-        runner = create_rsl_rl_runner(env, agent_cfg)
+        runner = create_rsl_rl_runner(env, agent_cfg, inference=True)
         # the policy only: the checkpoint's world model may have another ensemble size than the task's
         runner.load(str(checkpoint), {"actor": True, "world_model": False}, map_location=device)
         torch.manual_seed(seed)
@@ -169,9 +164,7 @@ def offline(
         task, "rsl_rl_offline_cfg_entry_point", overrides=overrides
     )
     check_overrides(env_cfg, agent_cfg, overrides)
-    agent_cfg = cast(
-        RslRlMbpoPpoRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
-    )
+    agent_cfg = cast(RslRlMbpoPpoRunnerCfg, agent_cfg)
     data_cfg = cast(_Dataset, agent_cfg)
     data_cfg.dataset_path = str(dataset.resolve())
     agent_cfg.algorithm.world_model_cfg.load_path = str(world_model.resolve())
@@ -188,7 +181,6 @@ def offline(
     runner = create_rsl_rl_runner(env, agent_cfg, log_dir=log_dir)
     runner.add_git_repo_to_log(__file__)
     if checkpoint is not None:
-        load_cfg = {**runner.alg.get_default_load_cfg(), "optimizer": False}
-        runner.load(str(checkpoint), load_cfg=load_cfg, map_location=device)
+        runner.load(str(checkpoint), load_cfg=rsl_rl_load_cfg(runner, False), map_location=device)
     dump_train_configs(log_dir, env_cfg, agent_cfg)
     runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)

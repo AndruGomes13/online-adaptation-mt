@@ -100,7 +100,7 @@ def record(
 
     with launch_simulation(sim_cfg, {"device": device}):
         sim = sim_utils.SimulationContext(sim_cfg)
-        scene = InteractiveScene(scene_cfg)
+        scene = InteractiveScene(scene_cfg, sim)
         sim.reset()
         foot = scene["foot"]
         particles = scene["sand"].data

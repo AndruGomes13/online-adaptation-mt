@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from oamt.newton_sim import newton_backend
+
 if TYPE_CHECKING:
     from newton import Model
 
@@ -30,9 +32,7 @@ def slippery_shapes_like_physx(pattern: str) -> None:
     foot sliding on ice is lifted off it, where PhysX keeps it down.
     """
     prioritize_shapes(pattern)
-    from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
-
-    model = NewtonManager.get_model()
+    model = newton_backend().model
     gains = model.shape_material_kf.numpy()
     gains[_matching(model, pattern)] = SLIPPERY_FRICTION_GAIN
     model.shape_material_kf.assign(gains)
@@ -50,11 +50,10 @@ def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
     1/(1-d) heavier, so the tiles take d = 0.5: at the default 0.95 soft ground answers a step several times too late.
     The damping ratio drops by sqrt(1-d), so the tiles' damping is scaled up by 1/sqrt(1-d).
     """
-    # importing the solver manager loads USD, which must wait for Kit on Isaac Sim
-    from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
     from newton._src.solvers.mujoco.constants import SOLREF_MODE_FORCE_SPACE  # noqa: PLC0415, PLC2701
 
-    model = NewtonManager.get_model()
+    backend = newton_backend()
+    model = backend.model
     soft, robots = _matching(model, pattern), _matching(model, "/Robot/")
     if not robots:
         raise RuntimeError("Found no robot shapes.")
@@ -62,7 +61,7 @@ def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
         if required:
             raise RuntimeError(f"Found no shapes matching {pattern!r}.")
         return  # a rigid-only ground
-    if NewtonManager._solver is None:  # noqa: SLF001  # before the model is changed: a retry would rescale kd twice
+    if backend.solver is None:  # before the model is changed: a retry would rescale kd twice
         raise RuntimeError("The Newton solver does not exist yet.")
     mode = model.mujoco.solref_mode.numpy()
     mode[soft + robots] = SOLREF_MODE_FORCE_SPACE
@@ -83,10 +82,10 @@ def prioritize_shapes(pattern: str) -> None:
     Without it MuJoCo takes the larger friction of the two shapes, so a low-friction ground has none of its own.
     With no match it raises.
     """
-    from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
     from newton import ModelFlags  # noqa: PLC0415
 
-    model, solver = NewtonManager.get_model(), NewtonManager._solver  # noqa: SLF001
+    backend = newton_backend()
+    model, solver = backend.model, backend.solver
     if solver is None:
         raise RuntimeError("The Newton solver does not exist yet.")
     shapes = _matching(model, pattern)
