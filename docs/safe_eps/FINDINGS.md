@@ -492,7 +492,11 @@ The lane gives the same picture (13.0 / 9.1 / 5.0 s). Probing speeds up relaxati
 
 **Family-switching fix.** The independent review found a bug in family mode: from the ε = 0.25 member, stepping down needed ε ≤ −0.05, so gradual tuners could never reach the ε = 0 member, and in a two-member family any tuner that reached ε = 1 stayed there. It is fixed in commit a9ebe50. The family-mode tables in Workstreams 2 and 3 and the hybrid table above were rerun with the fix (`scen_fix`, `scen_fix_s43`, `newton_fix`); the conclusions did not change. The Newton tuner table in "Tuners on Newton" is from before the fix; its rerun (`newton_fix`, in the hybrid table) agrees.
 
-**Slip gating** (by the review; `peer_checks/ws6/ws6i_*`). Capping ε at 0 while the low-passed stance-foot slip exceeds 0.2 m/s cut the Newton-pair lane falls to 1/24, but at fixed ε = 0's energy. It is not low-friction detection: the gate fires on the *soft* segment, which happens to come just before the slippery one, while on μ 0.25 the ε = 1 policy grips stiffly (slip 0.16 m/s) and then falls with no warning in that signal. Protecting a tuner where the ε ordering breaks would need a ground estimate before stepping on (perception, or friction estimation from probing steps).
+**Slip gating** (by the review; `peer_checks/ws6/ws6i_*`). Here ε is capped at 0 while the low-passed stance-foot slip exceeds 0.2 m/s, on top of hybrid + probing with 0.16 s persistence. Newton pair, level-0.3 pushes, 24 robots:
+- **Lane in the usual order (soft before slippery):** falls drop from 13/24 to 1/24. But most of that is segment order: the gate fires on the soft segment, and the low ε carries over onto the slippery one.
+- **Lane with slippery first:** the gate still cuts falls from 15/24 to 4/24 (mean ε 0.62 on the slippery segment), at about 2.5× the energy of the ungated tuner (COT 1.87 vs 0.74; fixed ε = 0: 1/24 at 1.62).
+
+**Foot slip warns late and only sometimes.** The ε = 1 policy grips stiffly on μ 0.25 and often falls with little slip beforehand. Full protection where the ε ordering breaks would need a ground estimate before stepping on (perception, or friction estimation from probing steps).
 
 ## What was not done, and why
 
