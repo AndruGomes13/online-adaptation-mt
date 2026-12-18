@@ -26,14 +26,15 @@ An independent session reviewed the tuner code, the metrics and this write-up, r
    - The single ε-conditioned network compresses the knob in both training seeds. From ε = 0 to 1 its fall rate changes by 1–8 points on the PhysX grounds (up to 25 on Newton ice and snow), against 13–35 points for the fixed ε = 0 vs ε = 1 pair on every ground except slippery.
 3. **Conservatism costs energy and top speed, not tracking.** Without any pushes, the ε = 1 policy uses more joint power than the ε = 0 policy in both seeds: +4% to +72% depending on command and seed, most at slow, sideways and turning gaits. Its cost of transport is 0.84–0.97 against 0.53–0.77 at 0.5–1 m/s. At 2 m/s it falls short of the command (tracking error 0.43–0.63 against 0.26–0.33 m/s). Tracking and return at walking speed hide this. The conditioned policy's energy does not change with ε.
 4. **Online relaxation pays, with separately trained policies: 10–25% less energy at equal safety.** A tuner that switches between the fixed-ε policies matches fixed ε = 1's falls at a cost of transport of 0.70–0.80, against 0.95–0.98 for the seed-42 ε = 1 policy and 0.85–0.89 for seed 43's.
-   - **The best tuner** (from the independent review) is conformal plus a fast, persistent over-force trigger, with probing. It has 0–3 falls in 624 runs, keeps the conformal bound (observed loss ≤ 1.4%), does not ratchet on false alarms, and with a noisy observer costs about 14% less than a binary switch.
-   - A GRAM-like binary switch is as safe and 2–5% cheaper with the ideal sim observer. It has no bound, though (observed loss 13–14%), it false-tightens about 8 times per false-alarm run, and it loses its edge once the observer is noisy.
+   - **The best tuner** (from the independent review) is conformal plus a fast, persistent over-force trigger, with probing. It has 0–1 falls in 312 runs per family seed, keeps the conformal bound (observed loss ≤ 1.2%), does not ratchet on false alarms, and with a noisy observer costs about 14% less than a binary switch.
+   - A GRAM-like binary switch is as safe and 2–5% cheaper with the ideal sim observer. It has no bound, though (observed loss 14%), it false-tightens about 8 times per false-alarm run, and it loses its edge once the observer is noisy.
+   - **When ε does not order safety on a ground, every ε-raising tuner, and the ε_max backstop itself, turns slips into falls.** With the Newton-trained pair on a μ 0.25 segment: 10–15 of 24 falls against 0 for fixed ε = 0.
    - Conformal alone (A) is as cheap in moderate scenarios but falls under rare shoves past the budget (26–40 of 72).
    - The UCB bandit (Zeng & Dixit-like) is the worst (19–20 falls of 72 in hard scenarios).
    - A strong baseline: the conditioned policy run at any fixed ε costs about the same (COT 0.72–0.77) and falls almost as little (0–2 of 96 moderate, 1–4 of 72 rare; 2–9 of 72 hard, against 0 for family plus binary). No tuner improves on it.
-5. **Rare events (B).** What prevents falls under shoves past the budget is a fast reaction to an over-budget force, not memory. Binary, the floor and fixed ε = 1 all have 0 falls, on the first shove and on later ones. Conformal without a floor falls 27–31 of 72.
-   - The floor's memory adds nothing over the binary switch here, and it costs energy: it holds ε at 0.71 against binary's 0.17 (COT 0.80 against 0.70).
-   - With a 0.1 s trigger the floor ratchets on false alarms (ε 0.84). With a 0.25 s trigger it does not (ε 0.34, no false tightenings), whereas binary false-tightens 4.6 times a minute.
+5. **Rare events (B).** What prevents falls under shoves past the budget is a fast reaction to an over-budget force, not memory. Binary, the floor and fixed ε = 1 all have 0–1 falls of 72, on the first shove and on later ones. Conformal with or without a floor's memory but no fast trigger falls 27–42 of 72.
+   - The floor's memory adds nothing over the binary switch here, and it costs energy: it holds ε at 0.67 against binary's 0.18 (COT 0.80 against 0.70).
+   - With a 0.1 s trigger the floor ratchets on false alarms (ε 0.85). With a 0.25 s trigger it does not (ε 0.14, no false tightenings), whereas binary false-tightens about 8 times per run.
    - The CUSUM split adds nothing measurable.
 6. **Guarantee (A).** Pooled per cell, the conformal tuners' observed loss stays at or under 4.8% (target 5%) in every scenario. Per robot, the finite-horizon bound holds wherever its precondition holds; 27 of 2,736 robots exceed it, all in cells with forces beyond ε_max. The bound covers observed exceedances, not falls or true force.
 7. **Adversarial pushes.** A learned adversary (ES, within the budget) is stronger than a fixed worst-case rule on 4 of 5 grounds. After one RARL-style round of retraining, the retrained policy is exploitable by a fresh adversary: under an adversary trained on it, it falls more than the original does under its own (flat 0.41 vs 0.30 at 80 generations each). Against an adversary trained on the policy itself, ε barely orders safety for either robot. Against the fixed rule: Training against the worst-case push rule gives a knob that works against worst-case pushes: on soft ground at the hard levels, falls go from 0.53 at ε = 0 to 0.16 at ε = 1, against 0.62 → 0.60 for the random-push policy. That policy is slightly worse under random pushes on PhysX (flat 0.15 vs 0.09 falls) and better on Newton snow (0.25 vs 0.44).
@@ -303,12 +304,12 @@ The error is mostly lag at push onsets, because the observer's time constant is 
 
 **The guarantee holds as stated.** Pooled per cell, over all 114 (scenario, tuner) cells of the conformal family (conformal, fast, force-only, the rare-event variants, probing), the observed loss rate stays at or under 4.8%. `conformal_slack` is left out: its loss has a 30 N deadband. Per robot, with each tuner's η and the deferred split's +D_max, 27 of 2,736 robots exceed their own finite-T bound (up to 11.4%). All are in cells where the bound's precondition fails, because some force exceeds ε_max (level 1.25, the 250 N shoves, one 30 N-noise cell). The *true* exceedance reaches at most 4.8% (2 N past the budget) and 4.4% (20 N past). Most of it sits at push onsets, before ε can rise.
 
-**Results with energy** (`logs/res/scen_e/`; pooled falls and pooled COT; 24 robots per scenario):
+**Results with energy** (pooled falls and pooled COT; 24 robots per scenario). Family rows: `logs/res/scen_fix/`, rerun after the family-switching fix. Conditioned rows: `logs/res/scen_e/`, which the fix does not affect.
 
 | set | fixed ε = 0 | fixed ε = 1 | schedule oracle | conformal | conformal fast | binary | bandit | rare-event floor |
 |---|---|---|---|---|---|---|---|---|
-| family, moderate (n = 96) | 14 falls, 0.66 | 0, 0.96 | 0, 0.70 | 2, 0.72 | 0, 0.69 | 0, 0.73 | 7, 0.74 | — |
-| family, hard (n = 72) | 26, 0.70 | 0, 0.98 | 0, 0.74 | 5, 0.80 | 4, 0.77 | 0, 0.79 | 19, 0.77 | 6, 0.82 |
+| family, moderate (n = 96) | 18 falls, 0.66 | 0, 0.96 | 0, 0.70 | 3, 0.72 | 0, 0.69 | 0, 0.73 | 6, 0.74 | — |
+| family, hard (n = 72) | 25, 0.70 | 0, 0.98 | 0, 0.73 | 6, 0.80 | 2, 0.77 | 0, 0.80 | 19, 0.77 | 1, 0.82 |
 | conditioned, moderate (n = 96) | 1, 0.74 | 1, 0.73 | 0, 0.74 | 1, 0.74 | 2, 0.74 | 0, 0.74 | 1, 0.74 | — |
 | conditioned, hard (n = 72) | 9, 0.78 | 5, 0.75 | 2, 0.77 | 6, 0.76 | 4, 0.77 | 5, 0.77 | 9, 0.77 | 7, 0.77 |
 
@@ -347,17 +348,21 @@ Contributed by the independent review (`Hybrid` and `HybridProbing` in `tuner.py
   - seed-42 family: eval seeds 0 and 1, by the review;
   - seed-43 family: eval seed 0, `logs/res/scen_s43/`.
 
-| tuner | falls (seed 42, two eval seeds, of 624) | falls (seed-43 family, of 312) | COT range over scenario groups (s42 / s43) | observed loss, moderate / hard | false tightenings per false-alarm run |
-|---|---|---|---|---|---|
-| fixed ε = 1 | 0 | 0 | 0.95–1.02 / 0.85–0.89 | 0 | 0 |
-| conformal | — (26/72 on rare shoves) | 70 | 0.69–0.80 / 0.72–0.79 | ≤ 2% | 0.2 |
-| probing | — (22/72 on rare shoves) | 69 | — / 0.71–0.79 | ≤ 2% | 0.4 |
-| binary | 1 | 0 | 0.70–0.80 / 0.68–0.76 | **13–14% / 7–8%** | **7.6–8.8** |
-| hybrid | 0 | 0 | — / 0.71–0.80 | 0% / 0.5% | 8.5 |
-| hybrid, persistence 0.16 s | 3 | 0 | 0.73–0.83 / 0.72–0.80 | 0.2% / 0.9% | 0.1 |
-| hybrid + probing, persistence 0.16 s | 2 | 1 | 0.72–0.82 / 0.72–0.80 | 0.3% / 1.3–1.4% | 0.4–0.5 |
+After the family-switching fix (`logs/res/scen_fix/ws6_family`, `scen_fix_s43/ws6_family`, `newton_fix/ws6_family`; 312 robots per tuner per column):
 
-- **Every tuner with a fast over-force trigger avoids falls:** 0–3 in 624 runs. Conformal or probing alone falls 26–40 of 72 under rare 250 N shoves.
+| tuner | falls: seed-42 family / seed-43 family / seed 42 on Newton | COT range over scenario groups (s42 / s43) | observed loss, moderate / hard (s42) | false tightenings per false-alarm run (s42) |
+|---|---|---|---|---|
+| fixed ε = 1 | 0 / 0 / 1 | 0.95–0.98 / 0.85–0.89 | 0 / 0.7% | 0 |
+| conformal | 50 / 58 / 0 | 0.66–0.80 / 0.67–0.78 | 0.4% / 1.5% | 0.1 |
+| probing | 60 / 63 / 0 | 0.65–0.78 / 0.66–0.77 | 0.7% / 1.9% | 0.3 |
+| binary | 0 / 1 / 0 | 0.70–0.79 / 0.67–0.76 | **14.4% / 7.3%** | **8.0** |
+| hybrid | 2 / 0 / 0 | 0.72–0.84 / 0.70–0.81 | 0.1% / 0.8% | 8.2 |
+| hybrid, persistence 0.16 s | 1 / 1 / 0 | 0.66–0.83 / 0.66–0.80 | 0.2% / 1.2% | 0.0 |
+| hybrid + probing, persistence 0.16 s | 1 / 0 / 1 | 0.65–0.83 / 0.66–0.79 | 0.4% / 1.2% | 0.3 |
+
+The review's own runs before the fix (two eval seeds, seed-42 family; `peer_checks/ws6/`) gave the same picture: 0–3 falls in 624 runs for every trigger tuner.
+
+- **Every tuner with a fast over-force trigger avoids falls:** 0–2 in 312 runs per family seed. Conformal or probing alone falls 50–63 of 312, mostly under the rare 250 N shoves.
 - **Binary has no guarantee.** Its observed loss is 13–14% in moderate scenarios: steady 25–50 N loads never reach its 60 N trigger, so it sits at ε = 0, over budget.
 - **The persistent trigger removes false tightenings,** and the conformal level keeps the bound. The cost is 2–5% more energy than a bare binary switch with the ideal sim observer. Probing recovers part of that.
 
@@ -417,29 +422,29 @@ On Newton even conformal alone survives the 250 N shoves (0/72, 1/312 overall). 
 
 **Scenarios** (120 s each): Poisson shoves of 250 N for 0.3 s, past the whole budget, every 8, 20 or 60 s on average; adversarial timing (a shove whenever ε has sat below 0.3 for 2 s); fake observer spikes of 0.1 s every 10 s with no real force; and a regime change (level 0 → 0.6 → 0). The *schedule oracle* plays the scheduled level and never sees the injected shoves, so in these scenarios it is fixed ε = 0 under another name.
 
-**Results** (`logs/res/scen_e/ws3_family`, fixed family; pooled falls, mean ε, COT):
+**Results** (`logs/res/scen_fix/ws3_family`, fixed family, after the family-switching fix; pooled falls, mean ε, COT):
 
-| tuner | rare 8/20/60 s (n = 72) | adversarial (n = 24) | false alarms (n = 24): mean ε, false tightenings / min |
+| tuner | rare 8/20/60 s (n = 72) | adversarial (n = 24) | false alarms (n = 24): mean ε, false tightenings / run |
 |---|---|---|---|
 | fixed ε = 1 | 0, ε 1.00, COT 0.95 | 0 (receives no shoves: the adversary only shoves robots with ε < 0.3) | 1.00, 0 |
 | schedule oracle (= fixed ε 0 here) | 50, 0.00, 0.65 | 23 | 0.00, 0 |
-| conformal | 27, 0.47, 0.72 | 19 | 0.34, 0.04 |
-| floor (full) | 0, 0.71, 0.80 | 0 | **0.84**, 3.9 |
-| floor, no detector | 0, 0.69, 0.79 | 0 | 0.83, 5.5 |
-| no floor | 31, 0.47, 0.72 | 22 | 0.33, 0 |
-| floor, 0.25 s persistence | 1, 0.72, 0.80 | 0 | 0.34, 0 |
-| **binary** | **0, 0.17, 0.70** | 0 | 0.26, **4.6** |
+| conformal | 27, 0.36, 0.71 | 18 | 0.17, 0.2 |
+| floor (full) | 0, 0.67, 0.80 | 0 | **0.85**, 7.5 |
+| floor, no detector | 1, 0.66, 0.79 | 0 | 0.86, 9.3 |
+| no floor | 42, 0.34, 0.71 | 23 | 0.13, 0 |
+| floor, 0.25 s persistence | 1, 0.71, 0.81 | 1 | 0.14, 0 |
+| **binary** | **1, 0.18, 0.70** | 0 | 0.26, **8.3** |
 
 **First shove against later shoves.** Each fall within 2 s after an injected shove is attributed to it.
 
 | | binary | fixed ε=1 | floor (full) | floor, persistence | no floor | conformal | schedule oracle |
 |---|---|---|---|---|---|---|---|
-| first shove | 0/67 | 0/68 | 0/68 | 0/71 | 5/72 | 6/70 | 11/68 |
-| later shoves | 0/412 | 0/464 | 0/466 | 1/443 | 28/334 | 22/404 | 41/144 |
+| first shove | 0/67 | 0/68 | 0/68 | 0/71 | 5/72 | 6/70 | 17/68 |
+| later shoves | 2/450 | 0/433 | 0/453 | 1/494 | 40/287 | 24/362 | 36/171 |
 
 The floor's protection comes from reacting within the shove: force above ε_max for 0.1 s raises ε to 1, a binary-switch reaction. Its memory adds nothing that a binary switch with a 3 s hold does not give, and it holds ε about four times higher. With the conditioned policy, every tuner falls 0–4 of 72 (the compressed knob again).
 
-**The ratchet.** A floor that a 0.1 s observer spike can trigger holds ε at 0.84 under false alarms. The 0.25 s persistence trigger removes this (ε 0.34, no false tightenings). The binary switch, triggered by the same spikes, false-tightens 4.6 times a minute; it pays the false alarm in brief tightenings rather than in a held floor. **Which to prefer depends on the observer's false-alarm rate.** With the ideal sim observer, binary costs less energy; with a noisy one, the persistence floor avoids churn.
+**The ratchet.** A floor that a 0.1 s observer spike can trigger holds ε at 0.85 under false alarms. The 0.25 s persistence trigger removes this (ε 0.14, no false tightenings). The binary switch, triggered by the same spikes, false-tightens about 8 times per run; it pays the false alarm in brief tightenings rather than in a held floor. **Which to prefer depends on the observer's false-alarm rate.** With the ideal sim observer, binary costs less energy; with a noisy one, the persistence floor avoids churn.
 
 **The detector.** The CUSUM split changes nothing measurable: the full variant and the one without a detector have the same falls, with ε within 0.03.
 
@@ -485,7 +490,9 @@ The lane gives the same picture (13.0 / 9.1 / 5.0 s). Probing speeds up relaxati
 - **Rerun with energy logging** (later code; 3 s calm window; binary in Workstream 3): same conclusions. Single 24-robot cells move by up to ±0.3 between seeds, so only pooled numbers are quoted.
 - **Ice on Kamino and with MuJoCo-Warp eval seed 1** (independent session): see Workstream 1.
 
-**Family-switching fix.** The independent review found a bug in family mode: from the ε = 0.25 member, stepping down needed ε ≤ −0.05, so gradual tuners could never reach the ε = 0 member, and in a two-member family any tuner that reached ε = 1 stayed there. It is fixed in commit a9ebe50. The family-mode tables in Workstreams 2 and 3 and the hybrid table were rerun with the fix (see "Family-mode results after the fix" below); the effect on the headline numbers is small. The Newton tuner runs predate the fix, but there the tuners sit at ε 0.75–0.89, above the affected members.
+**Family-switching fix.** The independent review found a bug in family mode: from the ε = 0.25 member, stepping down needed ε ≤ −0.05, so gradual tuners could never reach the ε = 0 member, and in a two-member family any tuner that reached ε = 1 stayed there. It is fixed in commit a9ebe50. The family-mode tables in Workstreams 2 and 3 and the hybrid table above were rerun with the fix (`scen_fix`, `scen_fix_s43`, `newton_fix`); the conclusions did not change. The Newton tuner table in "Tuners on Newton" is from before the fix; its rerun (`newton_fix`, in the hybrid table) agrees.
+
+**Slip gating** (by the review; `peer_checks/ws6/ws6i_*`). Capping ε at 0 while the low-passed stance-foot slip exceeds 0.2 m/s cut the Newton-pair lane falls to 1/24, but at fixed ε = 0's energy. It is not low-friction detection: the gate fires on the *soft* segment, which happens to come just before the slippery one, while on μ 0.25 the ε = 1 policy grips stiffly (slip 0.16 m/s) and then falls with no warning in that signal. Protecting a tuner where the ε ordering breaks would need a ground estimate before stepping on (perception, or friction estimation from probing steps).
 
 ## What was not done, and why
 
