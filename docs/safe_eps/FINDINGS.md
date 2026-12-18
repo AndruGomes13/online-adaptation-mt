@@ -9,11 +9,12 @@ ANYmal-D, Isaac Lab 3 on PhysX, with Newton for the shifted evaluations. Each po
 | name | what | training seeds |
 |---|---|---|
 | conditioned | one policy, ε ~ U(0, 1) redrawn every 4–12 s; the actor reads ε, the critic also the push force | 42, 43 |
-| fixed family | five policies at ε = 0, 0.25, 0.5, 0.75, 1 | 42 (all), 43 (ε = 0 and 1) |
+| fixed family | five policies at ε = 0, 0.25, 0.5, 0.75, 1 | 42, 43 |
 | adversarial | conditioned, but each push at the full level, sideways along the base's sway: a fixed worst-case rule, not a learned RARL adversary | 42 |
-| fixed-friction, PhysX / Newton | conditioned, Isaac Lab's fixed 0.8 / 0.6 friction, trained on PhysX or on Newton (MuJoCo-Warp), for sim-to-sim in both directions | 42 each |
+| fixed-friction, PhysX / Newton | conditioned, Isaac Lab's fixed 0.8 / 0.6 friction, trained on PhysX or on Newton (MuJoCo-Warp), for sim-to-sim in both directions; plus fixed ε = 0 and ε = 1 trained on Newton | 42 each |
+| learned adversary | an MLP choosing each push's direction and magnitude within the budget, trained by evolution strategies against the conditioned policy; the conditioned policy then retrained against it (one RARL-style round) | 42 |
 
-An independent session reviewed the tuner code, the metrics and this write-up, and reran parts of it. Its corrections are included: the ice result, the rank statistics, the binary switch in Workstream 3, the schedule oracle and the bound wording.
+An independent session reviewed the tuner code, the metrics and this write-up, reran parts of it, and contributed the hybrid tuners and the trigger-persistence sweep. Its corrections are included: the ice result, the rank statistics, the binary switch in Workstream 3, the schedule oracle, the bound wording and the sim-to-sim wording. Its data are in `logs/res/peer_checks/`.
 
 ## Summary
 
@@ -78,24 +79,26 @@ Figures: `trend.png` (headline), `falls_by_level.png`, `tracking_by_level.png`, 
 
 **Fixed family (seed 42, five policies).** The unit of replication is the training run, one per ε, so the evidence is the rank of their fall rates over all levels. A per-episode z would overstate it.
 
-| ground | fall rate at ε = 0 / 0.25 / 0.5 / 0.75 / 1 | Spearman |
-|---|---|---|
-| flat | 0.25 / 0.20 / 0.17 / 0.06 / 0.03 | −1.0 |
-| rough | 0.42 / 0.38 / 0.31 / 0.23 / 0.19 | −1.0 |
-| soft | 0.28 / 0.26 / 0.20 / 0.08 / 0.06 | −1.0 |
-| slippery (μ 0.2) | 0.23 / 0.38 / 0.31 / 0.30 / 0.21 | −0.4 |
-| heavy (× 1.5 mass) | 0.17 / 0.17 / 0.10 / 0.02 / 0.03 | −0.9 |
-| Newton flat | 0.26 / 0.23 / 0.19 / 0.08 / 0.01 | −1.0 |
-| Newton rough | 0.42 / 0.41 / 0.29 / 0.25 / 0.17 | −1.0 |
-| Newton foam | 0.49 / 0.52 / 0.39 / 0.34 / 0.28 | −0.9 |
-| Newton ice | 0.26 / 0.54 / 0.47 / 0.42 / 0.36 | 0.0 |
-| Newton snow | 0.60 / 0.56 / 0.38 / 0.34 / 0.27 | −1.0 |
+| ground | seed 42: fall rate at ε = 0 / 0.25 / 0.5 / 0.75 / 1 | Spearman | seed 43: fall rate | Spearman |
+|---|---|---|---|---|
+| flat | 0.25 / 0.20 / 0.17 / 0.06 / 0.03 | −1.0 | 0.25 / 0.23 / 0.16 / 0.07 / 0.01 | −1.0 |
+| rough | 0.42 / 0.38 / 0.31 / 0.23 / 0.19 | −1.0 | 0.35 / 0.40 / 0.27 / 0.22 / 0.22 | −0.9 |
+| soft | 0.28 / 0.26 / 0.20 / 0.08 / 0.06 | −1.0 | 0.24 / 0.30 / 0.20 / 0.12 / 0.10 | −0.9 |
+| slippery (μ 0.2) | 0.23 / 0.38 / 0.31 / 0.30 / 0.21 | −0.4 | 0.31 / 0.38 / 0.43 / 0.34 / 0.29 | −0.3 |
+| heavy (× 1.5 mass) | 0.17 / 0.17 / 0.10 / 0.02 / 0.03 | −0.9 | 0.18 / 0.18 / 0.11 / 0.05 / 0.02 | −1.0 |
+| Newton flat | 0.26 / 0.23 / 0.19 / 0.08 / 0.01 | −1.0 | 0.26 / 0.25 / 0.20 / 0.10 / 0.03 | −1.0 |
+| Newton rough | 0.42 / 0.41 / 0.29 / 0.25 / 0.17 | −1.0 | 0.35 / 0.40 / 0.33 / 0.30 / 0.22 | −0.9 |
+| Newton foam | 0.49 / 0.52 / 0.39 / 0.34 / 0.28 | −0.9 | 0.53 / 0.54 / 0.35 / 0.35 / 0.27 | −0.9 |
+| Newton ice (MuJoCo-Warp) | 0.26 / 0.54 / 0.47 / 0.42 / 0.36 | 0.0 | 0.51 / 0.62 / 0.70 / 0.58 / 0.40 | −0.3 |
+| Newton snow | 0.60 / 0.56 / 0.38 / 0.34 / 0.27 | −1.0 | 0.66 / 0.47 / 0.49 / 0.24 / 0.31 | −0.8 |
+
+Both seeds rank at −0.8 to −1.0 on the same 8 grounds and are unordered on the same 2 low-friction ones.
 
 Among the four policies trained *with* pushes, the order is perfect on slippery and on ice as well. Every exception comes from the seed-42 ε = 0 run, which is unusually good on low friction.
 
-- **Second seed (seed 43, ε = 0 and 1 only):** ε = 1 falls less on all 10 grounds, on slippery by only 2 points. The trend is z −3.6 to −8.1 on every ground except slippery (−0.6) and ice (−1.7). The seed-43 ε = 0 policy is *not* good on ice (49/96 falls against 38/96 for ε = 1).
+- **Second seed (seed 43, all five):** ε = 1 falls less than ε = 0 on all 10 grounds. The seed-43 ε = 0 policy is *not* unusually good on ice (49/96 falls against 38/96 for ε = 1), but the seed-43 family is still unordered on ice (ρ −0.3): its middle members fall most there.
 - **Ice on another solver** (independent rerun of the seed-42 policies): on Kamino, which uses exact Coulomb friction, the family is ordered (z −2.5, ε = 1 the best ice policy). With eval seed 1 on MuJoCo-Warp, the "31% vs 0% with no pushes" became 1/16 vs 1/16. So the flat trend on MuJoCo-Warp ice was the solver's sliding-feet artifact together with that one ε = 0 run.
-- **Slippery PhysX (μ 0.2)** is the one ground where neither seed shows an ordering for the fixed family.
+- **Low friction is the exception in both seeds.** On slippery PhysX (μ 0.2), neither seed's family is ordered (ρ −0.4, −0.3). On MuJoCo-Warp ice neither is either (0.0, −0.3), though Kamino orders the seed-42 family. On slippery PhysX this cannot be the MuJoCo artifact.
 
 **Conditioned policy** (ε varies within one network, so a per-episode trend test is appropriate). Change in fall rate from ε = 0 to 1, pooled over levels 0–1.25, with z in brackets:
 
@@ -137,7 +140,9 @@ PhysX → Newton: every seed-42 policy above was trained on PhysX and evaluated 
 | Newton ice | 0.65 | 0.56 | −1.3 | +1.9 |
 | Newton snow | 0.46 | **0.20** | −1.8 | −1.4 |
 
-The ε ordering survives transfer in both directions on most grounds, with exceptions in each direction: the PhysX-trained twin on Newton flat, and the Newton-trained policy on Newton ice. Absolute safety favours the training engine on soft and slippery ground.
+The ε ordering survives transfer in both directions on most grounds. Where it does not show, there is no significant trend rather than a reversal: the PhysX-trained twin on Newton flat (z +0.3, few falls), and the Newton-trained policy on MuJoCo-Warp ice (z +1.9, p ≈ 0.06, a solver whose ice trends swung between eval seeds). Absolute safety favours the training engine on slippery PhysX (0.51 against 0.88, large enough to stand); the other gaps are one run per engine.
+
+**Fixed ε = 0 and ε = 1 trained on Newton** (fixed friction; fall rate over all levels, ε = 0 → ε = 1): PhysX flat 0.24 → 0.07, rough 0.37 → 0.23, soft 0.27 → 0.13, heavy 0.17 → 0.11, Newton flat 0.22 → 0.05, rough 0.34 → 0.18, foam 0.49 → 0.31, snow 0.45 → 0.09. They **reverse** on low friction: slippery PhysX 0.67 → 0.93, MuJoCo-Warp ice 0.33 → 0.84. So the family ordering survives the move to the other engine on 8 of 10 grounds and breaks on low friction. Without friction randomization in training the break is a reversal; with it (the PhysX family above), the family is merely unordered. One run each.
 
 ### Adversarial pushes
 
@@ -171,6 +176,15 @@ At 2 m/s, beyond the training commands (±1 m/s), the ε = 1 policy falls short 
 
 - The intermediate fixed policies are *not* ordered in cost: at 1 m/s, ε = 0.25 has the lowest COT (0.70). The cost is mostly a property of the ε = 1 run, and it repeats in the second seed.
 - **The conditioned policy's cost does not change with ε**, the compressed knob again, and sits between the two extremes.
+
+**Pareto front** (`logs/res/an_pareto/pareto_energy_{1,0.5}.png`): cost of transport with no pushes against the fall rate at push levels 1.0–1.25, one point per ε. On flat ground at 1 m/s:
+
+| | ε = 0 | 0.25 | 0.5 | 0.75 | 1 |
+|---|---|---|---|---|---|
+| fixed: falls / COT | 0.58 / 0.77 | 0.49 / 0.70 | 0.50 / 0.78 | 0.16 / 0.85 | 0.09 / 0.97 |
+| conditioned: falls / COT | 0.34 / 0.77 | 0.29 / 0.77 | 0.20 / 0.77 | 0.23 / 0.76 | 0.20 / 0.75 |
+
+The conditioned policy at any ε dominates fixed ε = 0–0.5: fewer falls at the same or lower energy. Only fixed ε = 0.75 and ε = 1 reach fewer falls, and they pay 10–25% more energy for it. Soft ground looks the same (conditioned 0.36–0.50 falls at COT 0.75–0.77; fixed ε = 1: 0.17 at 0.97). On rough ground the conditioned policy at ε = 0.75 falls less than every fixed policy (0.36, against 0.42 for fixed ε = 1) at COT 0.76 against 0.97, although its other ε values fall 0.49–0.57. Within one network the cell-to-cell noise is about as large as the ε effect.
 - Workstream 1's "nearly free" rested on tracking and return at walking speed. It was wrong as a statement about energy.
 
 ### The safety head monotone in ε (step 5)
