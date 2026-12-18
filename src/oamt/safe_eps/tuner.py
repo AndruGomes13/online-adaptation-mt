@@ -135,9 +135,12 @@ class RareEventCfg(ConformalCfg):
     )
     floor_tau_s: float = 20.0  # [s] of clean time in a state bin to decay the floor by e
     speed_bins: tuple[float, ...] = (0.3, 0.8)  # [m/s] commanded speed edges
-    slip_bins: tuple[float, ...] = (0.15,)  # [m/s] stance slip edges
-    slip_tau_s: float = (
-        1.0  # [s] low-pass of the slip before binning, so the bin does not flicker each step
+    slip_bins: tuple[float, ...] = (
+        0.3,
+    )  # [m/s] stance slip edges: slipping, not normal stance motion
+    slip_tau_s: float = 1.0  # [s] low-pass of the slip before binning
+    slip_hysteresis: float = (
+        0.05  # [m/s] the bin changes only this far past an edge (a Schmitt trigger)
     )
 
 
@@ -168,14 +171,27 @@ class RareEvent(Conformal):
         self.clean = torch.full((n, num_bins), math.inf, device=device)
         self.bin = torch.zeros(n, dtype=torch.long, device=device)
         self.slip = torch.zeros(n, device=device)  # low-passed
+        self.slip_bin = torch.zeros(n, dtype=torch.long, device=device)
+        inf = torch.tensor([math.inf], device=device)
+        edges = torch.tensor(cfg.slip_bins, device=device)
+        self.slip_up = torch.cat([edges + cfg.slip_hysteresis, inf])  # leave bin b upward past this
+        self.slip_down = torch.cat(
+            [-inf, edges - cfg.slip_hysteresis]
+        )  # leave bin b downward below this
 
     def state_bin(self, s: Signals) -> torch.Tensor:
-        """Bin of the commanded speed and the low-passed slip."""
+        """Bin of the commanded speed and of the low-passed slip (sticky: `update_slip_bin`)."""
         speed = torch.bucketize(
             s.speed_cmd, torch.tensor(self.cfg.speed_bins, device=s.speed_cmd.device)
         )
-        slip = torch.bucketize(self.slip, torch.tensor(self.cfg.slip_bins, device=s.slip.device))
-        return speed * (len(self.cfg.slip_bins) + 1) + slip
+        return speed * (len(self.cfg.slip_bins) + 1) + self.slip_bin
+
+    def update_slip_bin(self, slip: torch.Tensor, dt: float) -> None:
+        self.slip += min(dt / self.cfg.slip_tau_s, 1.0) * (slip - self.slip)
+        target = torch.bucketize(self.slip, self.slip_up[:-1])
+        up = self.slip > self.slip_up[self.slip_bin]
+        down = self.slip < self.slip_down[self.slip_bin]
+        self.slip_bin = torch.where(up | down, target, self.slip_bin)
 
     def update_level(self, s: Signals, loss: torch.Tensor, dt: float) -> None:
         cfg, b = self.cfg, self.bounds
@@ -201,7 +217,7 @@ class RareEvent(Conformal):
             self.debt = debt - spill
             self.level = (self.level + level_change + spill).clamp(b.eps_min, b.eps_max)
         if cfg.floor:
-            self.slip += min(dt / cfg.slip_tau_s, 1.0) * (s.slip - self.slip)
+            self.update_slip_bin(s.slip, dt)
             self.bin = self.state_bin(s)
             self.over_s = torch.where(
                 s.force > b.eps_max, self.over_s + dt, torch.zeros_like(self.over_s)
@@ -226,6 +242,7 @@ class RareEvent(Conformal):
         self.debt[ids] = 0.0
         self.over_s[ids] = 0.0
         self.slip[ids] = 0.0
+        self.slip_bin[ids] = 0
         self.clean[ids] = math.inf
 
 

@@ -125,6 +125,17 @@ def test_the_floor_decays_only_with_clean_time_in_the_same_state_bin() -> None:
     assert t.floor(slow).item() > 0.95  # never walked slowly since: the floor stays
 
 
+def test_the_slip_bin_does_not_flicker_at_its_edge() -> None:
+    t = tn.RareEvent(1, "cpu", tn.Bounds(), tn.RareEventCfg(slip_tau_s=0.02))
+    bins = []
+    for k in range(100):  # slip jittering around the edge
+        t.update_slip_bin(torch.tensor([0.3 + (0.02 if k % 2 else -0.02)]), 0.02)
+        bins.append(int(t.slip_bin))
+    assert len(set(bins)) == 1
+    t.update_slip_bin(torch.tensor([0.5]), 0.02)
+    assert int(t.slip_bin) == 1
+
+
 def test_the_bandit_settles_on_the_best_arm_whatever_the_reward_scale() -> None:
     torch.manual_seed(0)
     t = tn.Bandit(8, "cpu", tn.Bounds(), tn.BanditCfg(window_s=0.2))

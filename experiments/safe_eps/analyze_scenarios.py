@@ -105,7 +105,7 @@ def main(argv: list[str]) -> None:
     for run_dir in map(Path, argv[1:]):
         runs, events = read(run_dir / "runs.csv"), read(run_dir / "events.csv")
         for t in read(run_dir / "traces.csv"):
-            traces[t["scenario"]].append(t)
+            traces[f"{run_dir.name}_{t['scenario']}"].append(t)
         groups: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
         for r in runs:
             groups[(r["scenario"], r["tuner"])].append(r)
