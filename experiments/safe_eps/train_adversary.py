@@ -48,6 +48,7 @@ def main(
     sigma: float = 0.1,
     lr: float = 0.05,
     seed: int = 0,
+    init: Path | None = None,
     physics: str | None = None,
     device: str = "cuda:0",
 ) -> None:
@@ -64,6 +65,7 @@ def main(
         sigma: Parameter noise.
         lr: Adam step.
         seed: Seed.
+        init: Weights to start from (a previous `theta.pt`), to continue a run.
         physics: Backend preset.
         device: Simulation device.
     """
@@ -86,7 +88,7 @@ def main(
         actor = load_policy(env, str(policy), device)
         robot = base.scene["robot"]
         torch.manual_seed(seed)
-        theta = adv.init_theta(seed=seed).to(dev)
+        theta = (torch.load(init) if init is not None else adv.init_theta(seed=seed)).to(dev)
         m = torch.zeros_like(theta)
         v = torch.zeros_like(theta)
         log = []
