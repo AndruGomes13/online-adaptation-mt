@@ -87,6 +87,11 @@ def for_evaluation(
     if terrain is not None:
         terrain.physics_material.static_friction, terrain.physics_material.dynamic_friction = floor
     cfg.curriculum.terrain_levels = None
+    sensor = cfg.scene.contact_forces
+    if sensor is not None:
+        # every physics step: the sensors' float32 timestamps miss updates once an episode passes ~60 s
+        # (t + dt rounds by more than their 1e-6 tolerance), which misaligns the observer's contact history
+        sensor.update_period = 0.0
     for group in (cfg.observations.policy,):
         group.enable_corruption = False
 
