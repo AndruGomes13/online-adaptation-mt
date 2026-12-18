@@ -255,10 +255,21 @@ Scenario: a steady level-0.25 disturbance from ε = 1, on flat ground and on the
 
 The lane gives the same picture (13.0 / 9.1 / 5.0 s). Probing speeds up relaxation 1.4–2.6× for +0.2 points of observed loss, within the bound in `ws3_analysis.md`, and doubles the ε oscillation. *Feasibility: yes. Value here: none*, because the relaxation it speeds up buys almost nothing on this platform. The identifiability trap the handoff warns of did not appear: on flat ground and on the lane the passive tuner relaxes anyway, since calm steps are themselves evidence. It would appear if the evidence came only from states the conservative gait avoids, which these scenarios do not create.
 
+## Replication with another evaluation seed
+
+The family-mode sets were rerun with eval seed 1 (same policies; `logs/res/seed1/`). Pooled falls, seed 0 → seed 1:
+
+| set | conformal | no floor | floor (full) | floor, persistence 0.25 s | fixed ε=1 | oracle | binary | bandit |
+|---|---|---|---|---|---|---|---|---|
+| rare 250 N shoves (n=96) | 38 → 44 | 42 → 50 | 0 → 0 | 4 → 3 | 0 → 1 | 65 → 72 | — | — |
+| hard scenarios (n=72) | 3 → 2 | — | 3 → 2 | — | 0 → 0 | 0 → 0 | 0 → 1 | 20 → 20 |
+
+False-alarm mean ε: full floor 0.85 → 0.85, persistence 0.33 → 0.33. Every conclusion above holds. Single 24-robot cells move by up to ±0.3 between seeds (for example oracle rare_60), so only pooled numbers are quoted.
+
 ## What was not done
 
 - An RARL-style ε-bounded adversary (optional in Workstream 1). The random push process stands in for it.
-- A second training seed. Each policy has one seed, so the conditioned-versus-fixed contrast rests on one run of each.
+- A second training seed. Each policy has one seed, so the conditioned-versus-fixed contrast rests on one run of each. Only the evaluation seed was varied (above).
 - Hardware. The deployment path does run on macOS: `deploy_check.py` runs the exported actor plus the tuner at 0.04 ms per control step on an M3 Pro CPU (0.29 ms on MPS).
 - A setting where a high ε costs something: a payload-heavy or speed-critical task, or a gait-quality cost. That is where Directions A and D could pay off, and it is the next experiment to run.
 
