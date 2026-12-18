@@ -51,10 +51,10 @@ def main(argv: list[str]) -> None:
             o0[:, -1], o1[:, -1] = 0.0, 1.0
             spread.append((actor(o1.to(device)) - actor(o0.to(device))).abs().mean().item())
     t = np.array(times[10:]) * 1e3
-    print(
+    print(  # noqa: T201
         f"device {device}: {len(t)} control steps, {t.mean():.2f} ms mean, {np.percentile(t, 99):.2f} ms p99"
     )
-    print(
+    print(  # noqa: T201
         f"mean |a(eps=1) - a(eps=0)| over recorded states: {np.mean(spread):.3f} (action units), last a {a.shape}"
     )
 

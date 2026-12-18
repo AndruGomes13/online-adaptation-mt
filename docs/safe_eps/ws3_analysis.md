@@ -13,7 +13,7 @@ The bound needs no assumption on how losses are generated, so it holds in closed
 - **A disturbance above the whole budget** (|F| > ε_max · F_max) gives ℓ_t = 1 at ε_max. The bound then degrades by the share of such steps. The scenarios' level 1.25 cells and the rare 200 N shoves at ε = 1 are this case.
 - **A near miss at ε_max.** The loss also counts margin < 0.5. If the robot has near misses even at ε_max (soft or slippery ground), that is the same failure. This one depends on the policy, not on the observer.
 
-The bound is on the *loss* frequency: the observed force above the budget, or a near miss. It is not a bound on falls, and not on the true force: the observer's lag (time constant 1/K = 40 ms) and its noise sit between the two.
+The bound is on the *loss* frequency: the observed force above the budget, or a near miss. It is not a bound on falls, and not on the true force: the observer's lag (time constant 1/K = 40 ms) and its noise sit between the two, so the rate of true exceedances can be higher, mostly at push onsets. The scenario tables report both (`loss` for the observed, `F>ε` for the true force).
 
 ## The transient/persistent split (deferred losses)
 
@@ -44,7 +44,7 @@ A probe that finishes clean lowers λ by `accept · depth` (0.1 with the default
 
   (1/T) Σ ℓ_t ≤ α + (B + η + Σ_k J_k) / (η T).
 
-With a probe every 4 s at most, Σ J_k / (ηT) ≤ (0.1 / 4 s) / (η · 50 Hz) = 0.025. **Probing can raise the long-run loss rate by up to 2.5 percentage points** over the target with these settings. That is the price of relaxing faster than ηα per step. A guarantee-preserving variant would book each accepted jump as debt (as above), which removes the speed-up. The trade-off is measured, not assumed, in the `relax` scenarios.
+A probe starts at least 4 s after the last one and lasts 1 s, so at most one accepted jump every 5 s: Σ J_k / (ηT) ≤ (0.1 / 5 s) / (η · 50 Hz) = 0.02. **Probing can raise the long-run loss rate by up to 2 percentage points** over the target with these settings. That is the price of relaxing faster than ηα per step. A guarantee-preserving variant would book each accepted jump as debt (as above), which removes the speed-up. The trade-off is measured, not assumed, in the `relax` scenarios.
 
 ## Summary
 
@@ -53,6 +53,6 @@ With a probe every 4 s at most, Σ J_k / (ηT) ≤ (0.1 / 4 s) / (η · 50 Hz) =
 | conformal | α + (B + η)/(ηT) | a loss at ε_max (force above the whole budget, or a near miss even at ε_max) |
 | + deferred split | α + (B + η + D_max)/(ηT) | dropping instead of deferring losses (first version) |
 | + floor | unchanged | nothing in the bound; a burst of losses when a floor releases over a relaxed λ |
-| + probing | α + (B + η + ΣJ)/(ηT) | accepted probes, up to +2.5 points here |
+| + probing | α + (B + η + ΣJ)/(ηT) | accepted probes, up to +2 points here |
 
 None of these bounds is on falls. Falls are measured.
