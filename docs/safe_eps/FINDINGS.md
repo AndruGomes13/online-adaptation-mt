@@ -364,7 +364,7 @@ The review's own runs before the fix (two eval seeds, seed-42 family; `peer_chec
 
 - **Every tuner with a fast over-force trigger avoids falls:** 0–2 in 312 runs per family seed. Conformal or probing alone falls 50–63 of 312, mostly under the rare 250 N shoves.
 - **Binary has no guarantee.** Its observed loss is 13–14% in moderate scenarios: steady 25–50 N loads never reach its 60 N trigger, so it sits at ε = 0, over budget.
-- **The persistent trigger removes false tightenings,** and the conformal level keeps the bound. The cost is 2–5% more energy than a bare binary switch with the ideal sim observer. Probing recovers part of that.
+- **The persistent trigger removes false tightenings,** and the conformal level keeps the bound. The cost is 0–5% more energy than a bare binary switch with the ideal sim observer, and 4–9% *less* in the false-alarm scenario, where binary's false tightenings cost energy. Probing recovers part of the difference.
 
 **Persistence sweep** (by the review; seed-42 family; `peer_checks/ws6/ws6f_family`, `ws6g_family`):
 
