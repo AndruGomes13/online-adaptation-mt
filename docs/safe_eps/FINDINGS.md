@@ -189,6 +189,18 @@ Fall rate over all levels; the hard levels' ε = 0 → ε = 1 in brackets:
 - **Against an adversary trained on the policy itself, ε barely orders safety** for either robot. Retrained under A2: 0.93 → 0.88 on flat. Original under A1: ε = 1 falls more than ε = 0 at the hard levels on flat (0.74 vs 0.62) and slippery (0.85 vs 0.76), though neither is significant at 80 episodes. The budget bounds force magnitude; a learned adversary exploits direction and timing within it, and ε does not buy robustness to that.
 - **Cost:** under random pushes, the retrained policy is about as good as the original (0.12 vs 0.09 on flat).
 
+**Checked at equal adversary training.** The independent review noted that A1 had not converged at 40 generations. Both adversaries were therefore continued to 80 generations (warm-started; `adv_learned/A_*80`, `sweep_A1L_*`, `sweep_A2L_*`). A1 plateaus near 1.5 falls per minute and A2 near 2.2–2.4. All levels, with the hard levels' ε = 0 → ε = 1 in brackets:
+
+| ground | original under A1 (80) | retrained under A1 (80) | original under A2 (80) | retrained under A2 (80) |
+|---|---|---|---|---|
+| flat | 0.30 (0.76 → 0.75) | 0.09 (0.46 → 0.03) | 0.17 (0.49 → 0.35) | **0.41** (0.88 → 0.84) |
+| rough | 0.49 (0.89 → 0.90) | 0.31 (0.88 → 0.49) | 0.44 (0.85 → 0.76) | **0.58** (0.97 → 0.94) |
+| soft | 0.39 (0.86 → 0.81) | 0.23 (0.81 → 0.36) | 0.29 (0.71 → 0.57) | **0.46** (0.93 → 0.93) |
+| slippery | 0.37 (0.86 → 0.79) | 0.36 (0.76 → 0.81) | 0.43 (0.90 → 0.86) | **0.47** (0.91 → 0.89) |
+| heavy | 0.24 (0.69 → 0.56) | 0.04 (0.30 → 0.01) | 0.13 (0.44 → 0.26) | **0.31** (0.76 → 0.65) |
+
+The conclusions stand at equal training: each robot is most exposed to the adversary trained on it, the retrained robot's worst case is worse than the original's on all five grounds, and ε barely orders safety against an adversary trained on the policy itself. One training seed for each robot and adversary.
+
 ## Cost of ε (what conservatism costs without disturbance)
 
 `experiments/safe_eps/cost_eval.py`: 16 robots per (policy, command), 20 s, fixed commands, no pushes. Power is Σ|τ · q̇|. The cost of transport (COT) is pooled per cell: total energy / (m g × total distance). Analysis and figure: `logs/res/an_cost/` (`cost.md`, `cost.png`).
