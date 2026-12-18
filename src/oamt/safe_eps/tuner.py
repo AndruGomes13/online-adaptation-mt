@@ -15,12 +15,14 @@ reward, foot slip, the commanded speed.
   taking a probe without a near miss as evidence to relax further.
 - `Binary` (GRAM-like): eps_min, eps_max for `hold_s` after the same signals fire.
 - `Bandit` (Zeng & Dixit-like): UCB over a grid of eps, one arm per window of `window_s`, scored by mean reward.
+- `Hybrid`, `HybridProbing`: conformal (or probing) plus a fast over-force trigger that holds eps_max, optionally
+  after `persist_s` of force (contributed by an independent review; the conformal bound is kept).
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 
@@ -439,3 +441,88 @@ class Oracle(Tuner):
     def step(self, s: Signals, dt: float) -> torch.Tensor:
         self.eps = (self.level + self.cfg.margin).clamp(self.bounds.eps_min, self.bounds.eps_max)
         return self.eps
+
+
+@dataclass
+class TriggerCfg:
+    """A fast over-force trigger (the binary switch's), held for `hold_s`; `persist_s` of force first."""
+
+    force: float = 0.3  # share of max force (60 N)
+    near_miss: float = 0.5
+    hold_s: float = 3.0
+    persist_s: float = 0.0
+
+
+class Trigger:
+    def __init__(self, n: int, device: torch.device | str, cfg: TriggerCfg) -> None:
+        self.cfg = cfg
+        self.hold = torch.zeros(n, device=device)
+        self.over_s = torch.zeros(n, device=device)
+
+    def step(self, s: Signals, dt: float) -> torch.Tensor:
+        """True where eps_max is held."""
+        over = s.force > self.cfg.force
+        self.over_s = torch.where(over, self.over_s + dt, torch.zeros_like(self.over_s))
+        fire = (over & (self.over_s >= self.cfg.persist_s - 1e-6)) | (s.margin < self.cfg.near_miss)
+        self.hold = torch.where(
+            fire, torch.full_like(self.hold, self.cfg.hold_s), (self.hold - dt).clamp(min=0)
+        )
+        return self.hold > 0
+
+    def reset(self, ids: torch.Tensor) -> None:
+        self.hold[ids] = 0.0
+        self.over_s[ids] = 0.0
+
+
+@dataclass
+class HybridCfg(ConformalCfg):
+    trigger: TriggerCfg = field(default_factory=TriggerCfg)
+
+
+class Hybrid(Conformal):
+    """Conformal, overridden by eps_max while a fast over-force trigger holds (contributed by an independent review).
+
+    The conformal level keeps its own recursion and the loss is judged at the applied eps, so the bound holds.
+    """
+
+    def __init__(self, n: int, device: torch.device | str, bounds: Bounds, cfg: HybridCfg) -> None:
+        super().__init__(n, device, bounds, cfg)
+        self.trigger = Trigger(n, device, cfg.trigger)
+
+    def step(self, s: Signals, dt: float) -> torch.Tensor:
+        super().step(s, dt)
+        on = self.trigger.step(s, dt)
+        self.eps = torch.where(on, torch.full_like(self.eps, self.bounds.eps_max), self.eps)
+        self.backstop = self.backstop | on
+        return self.eps
+
+    def reset(self, ids: torch.Tensor) -> None:
+        super().reset(ids)
+        self.trigger.reset(ids)
+
+
+@dataclass
+class HybridProbingCfg(ProbingCfg):
+    trigger: TriggerCfg = field(default_factory=TriggerCfg)
+
+
+class HybridProbing(Probing):
+    """Probing plus the same trigger, which also ends a probe."""
+
+    def __init__(
+        self, n: int, device: torch.device | str, bounds: Bounds, cfg: HybridProbingCfg
+    ) -> None:
+        super().__init__(n, device, bounds, cfg)
+        self.trigger = Trigger(n, device, cfg.trigger)
+
+    def step(self, s: Signals, dt: float) -> torch.Tensor:
+        super().step(s, dt)
+        on = self.trigger.step(s, dt)
+        self.probe_left = torch.where(on, torch.zeros_like(self.probe_left), self.probe_left)
+        self.eps = torch.where(on, torch.full_like(self.eps, self.bounds.eps_max), self.eps)
+        self.backstop = self.backstop | on
+        return self.eps
+
+    def reset(self, ids: torch.Tensor) -> None:
+        super().reset(ids)
+        self.trigger.reset(ids)

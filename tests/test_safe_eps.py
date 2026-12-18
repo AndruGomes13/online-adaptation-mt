@@ -176,3 +176,22 @@ def test_probing_relaxes_faster_than_the_passive_tuner_when_clean() -> None:
         passive.step(_signals(1, torch.zeros(1)), 0.02)
         probing.step(_signals(1, torch.zeros(1)), 0.02)
     assert probing.level.item() < passive.level.item() - 0.1
+
+
+def test_the_hybrid_trigger_holds_eps_max_while_the_level_keeps_its_recursion() -> None:
+    cfg = tn.HybridCfg()
+    hybrid = tn.Hybrid(1, "cpu", tn.Bounds(), cfg)
+    hybrid.level[:] = 0.2
+    for k in range(20):  # a 100 N push for 0.2 s, then calm
+        hybrid.step(_signals(1, torch.full((1,), 0.5 if k < 10 else 0.0)), 0.02)
+    assert hybrid.eps.item() == 1.0
+    # judged at the held eps_max no step is a loss: the level relaxes by eta * target per step, as conformal's
+    assert abs(hybrid.level.item() - (0.2 - 20 * cfg.eta * cfg.target)) < 1e-6
+
+
+def test_a_persistent_trigger_ignores_a_short_spike() -> None:
+    t = tn.Hybrid(1, "cpu", tn.Bounds(), tn.HybridCfg(trigger=tn.TriggerCfg(persist_s=0.16)))
+    t.level[:] = 0.2
+    for k in range(10):  # a 0.1 s spike
+        t.step(_signals(1, torch.full((1,), 1.5 if k < 5 else 0.0)), 0.02)
+    assert t.eps.item() < 0.5

@@ -13,6 +13,7 @@ for name in "${runs[@]}"; do
     ws2_noise30) args=(--set ws2 --force-noise 30) ;;
     ws5) args=(--set ws5) ;;
     ws5_family) args=(--set ws5); for f in $FAMILY; do args+=(--family "$f"); done ;;
+    ws6_family) args=(--set ws6); for f in $FAMILY; do args+=(--family "$f"); done ;;
     ws2_family) args=(--set ws2); for f in $FAMILY; do args+=(--family "$f"); done ;;
     ws3_family) args=(--set ws3); for f in $FAMILY; do args+=(--family "$f"); done ;;
     *) args=(--set "$name") ;;

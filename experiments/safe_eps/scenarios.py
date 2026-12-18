@@ -115,6 +115,15 @@ TUNER_SETS: dict[str, dict[str, object]] = {
         "bandit": tn.BanditCfg(),
         "oracle": tn.OracleCfg(),
     },
+    "ws6": {
+        "fixed1.00": 1.0,
+        "conformal": CONFORMAL,
+        "binary": tn.BinaryCfg(),
+        "probing": tn.ProbingCfg(),
+        "hybrid": tn.HybridCfg(),
+        "hybrid_persist": tn.HybridCfg(trigger=tn.TriggerCfg(persist_s=0.16)),
+        "hybrid_probing_persist": tn.HybridProbingCfg(trigger=tn.TriggerCfg(persist_s=0.16)),
+    },
     "ws4": {
         "conformal": CONFORMAL,
         "probing": tn.ProbingCfg(),
@@ -129,6 +138,21 @@ SET_SCENARIOS = {
     "ws4": ["relax"],
     "ws4_lane": ["relax_lane"],
     "ws5": ["hard_steps", "hard_push", "hard_payload"],
+    "ws6": [
+        "calm",
+        "push_train",
+        "payload",
+        "steps",
+        "relax",
+        "rare_60",
+        "rare_20",
+        "rare_8",
+        "adversarial",
+        "false_alarm",
+        "hard_steps",
+        "hard_push",
+        "hard_payload",
+    ],  # fmt: skip
 }
 
 
@@ -136,6 +160,10 @@ def make_tuner(spec: object, n: int, device: str) -> tn.Tuner:
     bounds = tn.Bounds()
     if isinstance(spec, float):
         return tn.Fixed(n, device, spec)
+    if isinstance(spec, tn.HybridProbingCfg):
+        return tn.HybridProbing(n, device, bounds, spec)
+    if isinstance(spec, tn.HybridCfg):
+        return tn.Hybrid(n, device, bounds, spec)
     if isinstance(spec, tn.RareEventCfg):
         return tn.RareEvent(n, device, bounds, spec)
     if isinstance(spec, tn.ProbingCfg):
