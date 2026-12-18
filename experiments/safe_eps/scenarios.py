@@ -103,6 +103,7 @@ TUNER_SETS: dict[str, dict[str, object]] = {
         "rare_no_floor": tn.RareEventCfg(floor=False),
         "rare_no_detector": tn.RareEventCfg(detector=False),
         "rare_persist": tn.RareEventCfg(severe_force_s=0.25),
+        "binary": tn.BinaryCfg(),
         "oracle": tn.OracleCfg(),
     },
     "ws5": {
@@ -291,7 +292,7 @@ def main(
         acc = {
             k: z()
             for k in (
-                "steps", "eps", "lin", "rew", "exceed", "obs_loss", "near", "backstop", "over_cons",
+                "steps", "eps", "lin", "rew", "exceed", "obs_loss", "near", "backstop", "over_cons", "energy", "dist",
                 "calm_s", "false_tight", "osc", "lvl", "exceed_big",
             )
         }  # fmt: skip
@@ -314,7 +315,10 @@ def main(
         trace_mask = (ar % replicas) < 2
         x0 = robot.data.root_pos_w.torch[:, 0].clone()
         x_last = torch.full((n,), START, device=dev)
-        t_relax = torch.full((n,), math.nan, device=dev)  # first time eps <= need + 0.1
+        t_relax = torch.full((n,), math.nan, device=dev)
+        since_need = torch.full(
+            (n,), 1.0e9, device=dev
+        )  # [s] since the requirement was last above 0  # first time eps <= need + 0.1
 
         def close_events(ids: torch.Tensor) -> None:
             for i in ids.tolist():
@@ -437,12 +441,19 @@ def main(
             exceed = true_f.norm(dim=1) > (applied + 0.01) * f_max
             exceed_big = true_f.norm(dim=1) > (applied + 0.1) * f_max
             obs_loss = (force_obs > applied + 0.01) | (signals.margin < 0.5)
-            calm = (need_now == 0) & (t > 5.0)
+            # calm: no disturbance now nor in the last 3 s (a rise right after a real one is a reaction, not false)
+            since_need = torch.where(need_now > 0, torch.zeros_like(since_need), since_need + dt)
+            calm = (since_need >= 3.0) & (t > 5.0)
             g = going.float()
             acc["steps"] += g
             acc["eps"] += g * applied
             acc["lvl"] += g * need_now
             acc["lin"] += g * (cmd[:, :2] - data.root_lin_vel_b.torch[:, :2]).norm(dim=1)
+            # mechanical joint power and the planar path, for the cost of transport
+            acc["energy"] += (
+                g * (data.applied_torque.torch * data.joint_vel.torch).abs().sum(1) * dt
+            )
+            acc["dist"] += g * data.root_lin_vel_w.torch[:, :2].norm(dim=1) * dt
             acc["rew"] += g * rewards
             acc["exceed"] += g * exceed
             acc["exceed_big"] += g * exceed_big
@@ -502,6 +513,7 @@ def main(
             alive &= ~ended
             step += 1
         x_end = x_last
+        robot_mass = robot.data.body_mass.torch.sum(1)
         env.close()
 
     output.mkdir(parents=True, exist_ok=True)
@@ -522,6 +534,8 @@ def main(
                 "backstop_rate": acc["backstop"][i].item() / steps,
                 "over_conservative_s": acc["over_cons"][i].item(), "calm_s": acc["calm_s"][i].item(),
                 "false_tightenings": int(acc["false_tight"][i]), "oscillations": int(acc["osc"][i]),
+                "energy_j": acc["energy"][i].item(), "distance_m": acc["dist"][i].item(),
+                "mass_kg": robot_mass[i].item(),
                 "x_end": x_end[i].item(), "segment_end": segment_at(x_end[i].item())[0] if lane else "flat",
             }
         )  # fmt: skip

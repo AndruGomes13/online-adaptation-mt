@@ -88,6 +88,18 @@ def summarize(
         "t_relax_med_s": float(np.nanmedian([f(r.get("t_relax", "nan")) for r in runs]))
         if any(not math.isnan(f(r.get("t_relax", "nan"))) for r in runs)
         else math.nan,
+        "cot": float(
+            sum(f(r.get("energy_j", "nan")) for r in runs)
+            / max(
+                sum(
+                    f(r.get("mass_kg", "nan")) * 9.81 * f(r.get("distance_m", "nan")) for r in runs
+                ),
+                1e-9,
+            )
+        ),
+        "power_w": float(
+            sum(f(r.get("energy_j", "nan")) for r in runs) / max(steps.sum() * DT, 1e-9)
+        ),
         "events": len(sched),
         "inj_events": len(inj),
         "inj_peak_eps": float(np.mean([f(e["peak_eps"]) for e in inj])) if inj else math.nan,
@@ -150,7 +162,7 @@ def report(path: Path, table: list[dict[str, object]]) -> None:
         ("mean_need", "need", ".2f"), ("exceed_rate", "F>ε", ".3f"), ("exceed_big_rate", "F>ε+20N", ".3f"), ("obs_loss_rate", "loss", ".3f"),
         ("near_miss_rate", "near miss", ".3f"), ("backstop_rate", "backstop", ".3f"),
         ("false_tight_per_min", "false tight/min", ".2f"), ("osc_per_min", "osc/min", ".2f"),
-        ("over_cons_share", "over-cons", ".2f"), ("retighten_med_s", "retighten s", ".2f"),
+        ("over_cons_share", "over-cons", ".2f"), ("power_w", "power W", ".0f"), ("cot", "COT", ".2f"), ("retighten_med_s", "retighten s", ".2f"),
         ("retighten_never", "never", ".2f"), ("t_relax_med_s", "relax s", ".1f"), ("inj_peak_eps", "inj peak ε", ".2f"),
         ("regret_track", "regret track", "+.3f"), ("regret_falls", "regret falls", "+.2f"),
     ]  # fmt: skip
