@@ -22,20 +22,21 @@ uv run oamt-rwm offline Oamt-Velocity-Flat-AnymalD-Imagination logs/rwm_data/any
 # G1 (flat, Newton MuJoCo-Warp as upstream): Oamt-Velocity-Flat-G1 (PPO), -G1-WorldModel and -G1-Imagination as above
 uv run oamt-train --task Oamt-Velocity-Flat-G1-WorldModel --num_envs 4096
 uv run oamt-train --task Oamt-Velocity-Flat-G1-Imagination --checkpoint <phase1>/model_1999.pt
-# RWM and RWM-U on the Mixed terrain, on the benchmark PPO runner (networks, iterations); phase 2 has one real env per terrain column
-uv run oamt-train --task Oamt-Bench-Mixed-Rwm-AnymalD --num_envs 4096 physics=ovphysx
-uv run oamt-train --task Oamt-Bench-Mixed-Rwm-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
-uv run oamt-train --task Oamt-Bench-Mixed-RwmU-AnymalD --num_envs 4096 physics=ovphysx
-uv run oamt-train --task Oamt-Bench-Mixed-RwmU-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
-# Benchmark grounds: Oamt-Bench-{Flat,Compliant,Compliant-Hard,Compliant-Soft,Rough,Mixed}-AnymalD; eval on one stiffness
-uv run oamt-train --task Oamt-Bench-Compliant-AnymalD --num_envs 4096 physics=ovphysx
-uv run oamt-eval Oamt-Bench-Compliant-Hard-AnymalD dr=<run>/model_1499.pt --overrides "env.scene.terrain.stiffness=[2500.0]" --overrides "env.scene.terrain.damping=[106.0]"
+# The base policy: Isaac Lab's rough task, blind and on PhysX, every robot with its friction of 0.8 / 0.6. Rough-RandFriction draws
+# one friction per robot instead (static 0.3-1.2). Both also with -Sym (symmetry augmentation) and for -G1 (5000 iterations)
+uv run oamt-train --task Oamt-Bench-Rough-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Rough-RandFriction-AnymalD --num_envs 4096 physics=ovphysx
+# RWM and RWM-U on the rough terrain, on the benchmark PPO runner (networks, iterations); phase 2 has one real env per terrain column
+uv run oamt-train --task Oamt-Bench-Rough-Rwm-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Rough-Rwm-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Rough-RwmU-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Rough-RwmU-Imagination-AnymalD --checkpoint <phase1>/model_1499.pt physics=ovphysx
 # Strip crossing (no pit, an empty pit or a ground: sand, gravel, snow, ...), the benchmark suite and the material suite
 uv run oamt-strip run <run>/model_1499.pt out.json --overrides env.strip.ground=sand --overrides env.strip.pit_depth=0.2
 uv run experiments/strip_suite.py <run>/model_1499.pt ppo_flat
 uv run experiments/material_suite.py <run>/model_1499.pt ppo_flat
-# Mixed benchmark: tiles (PhysX and Newton), material and long strips, course; RMA through its export
-uv run experiments/mixed_benchmark.py ppo=<ppo>/model_1499.pt rma=<rma phase 2>/model_999.pt rwm=<rwm phase 2>/model_1499.pt
+# The benchmark: rough tiles and blocks (PhysX and Newton), material and long strips, course, arena; RMA through its export
+uv run experiments/benchmark.py ppo=<ppo>/model_1499.pt rma=<rma phase 2>/model_999.pt rwm=<rwm phase 2>/model_1499.pt
 # One task per material, its material-suite strip: Oamt-Strip-{Gravel,Foam,MemoryFoam,Ice,Water,Snow,Mud}-AnymalD
 uv run oamt-eval Oamt-Strip-Snow-AnymalD dev=<run>/model_1499.pt --num-envs 4 --episodes-per-env 1
 # All policies in one rollout, 96 envs each (the task's per-env setup must repeat every 96 envs)
@@ -63,33 +64,31 @@ uv run oamt-eval Oamt-Arena-Paths-Ice-AnymalD ppo=<run>/model_1499.pt --episodes
 # time to its step (2 s if it never responds, none if the robot is already there, as a stuck one told to stop).
 # Both also as -G1, which walks forward only: the paths it faces along and the profiles without backward or sideways
 uv run oamt-eval Oamt-Arena-Tracking-Ice-AnymalD ppo=<run>/model_1499.pt --episodes-per-env 1
-# RMA on the compliant ground: phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the frozen actor)
-uv run oamt-train --task Oamt-Bench-Compliant-Rma-AnymalD --num_envs 4096 physics=ovphysx
-uv run oamt-train --task Oamt-Bench-Compliant-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
-# RMA on the Mixed terrain: the env factors add a height patch, the critic a height scan
-uv run oamt-train --task Oamt-Bench-Mixed-Rma-AnymalD --num_envs 4096 physics=ovphysx
-uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
-# G1 on Mixed (Isaac Lab's G1 rough task, blind, on PhysX): PPO and RMA, 5000 iterations as Isaac Lab trains the G1
-uv run oamt-train --task Oamt-Bench-Mixed-G1 --num_envs 4096
-uv run oamt-train --task Oamt-Bench-Mixed-Rma-G1 --num_envs 4096
-uv run oamt-train --task Oamt-Bench-Mixed-Rma-Adapt-G1 --num_envs 4096 --checkpoint <phase1>/model_4999.pt
+# RMA on either base task (Rough-Rma or Rough-RandFriction-Rma): phase 1 (PPO + env-factor encoder), phase 2 (adaptation module on the
+# frozen actor); the env factors are the base's mass and CoM, a height patch and, if random, the friction; the critic also reads a height scan
+uv run oamt-train --task Oamt-Bench-Rough-RandFriction-Rma-AnymalD --num_envs 4096 physics=ovphysx
+uv run oamt-train --task Oamt-Bench-Rough-RandFriction-Rma-Adapt-AnymalD --num_envs 4096 --checkpoint <phase1>/model_1499.pt physics=ovphysx
+# RMA for the G1, 5000 iterations as Isaac Lab trains it
+uv run oamt-train --task Oamt-Bench-Rough-RandFriction-Rma-G1 --num_envs 4096
+uv run oamt-train --task Oamt-Bench-Rough-RandFriction-Rma-Adapt-G1 --num_envs 4096 --checkpoint <phase1>/model_4999.pt
 # G1 evals: every -AnymalD tiles, strip and course task also exists as -G1 (the soil carves under its flat soles)
-uv run experiments/mixed_benchmark.py ppo=<ppo>/model_4999.pt rma=<rma phase 2>/model_999.pt --robot G1
+uv run experiments/benchmark.py ppo=<ppo>/model_4999.pt rma=<rma phase 2>/model_999.pt --robot G1
 # Evaluate RMA through a TorchScript export: phase 2 reads only policy and history, so it also runs on the strips and course
 uv run oamt-eval export <phase2>/model_999.pt  # writes <phase2>/exported/model_999.pt
 uv run oamt-eval Oamt-Strip-Ice-AnymalD rma=<phase2>/exported/model_999.pt ppo=<ppo>/model_1499.pt --num-envs 4 --episodes-per-env 1
 # Render a policy as a path-traced mp4, the camera following robot 0
 uv run oamt-render Oamt-Strip-Long-Mud-AnymalD <phase2>/exported/model_999.pt logs/renders/long_mud.mp4
-uv run oamt-render Oamt-Bench-Mixed-Tiles-AnymalD <ppo>/model_1499.pt logs/renders/tiles.mp4 --num-envs 800 --physics ovphysx --eye -4 -5 3.5
-# Perceptive G1 on Mixed: the policy also reads a 187-point height map (`perception` group) that sees the soil's carved
+uv run oamt-render Oamt-RoughTiles-AnymalD <ppo>/model_1499.pt logs/renders/tiles.mp4 --num-envs 800 --physics ovphysx --eye -4 -5 3.5
+# Perceptive G1 on rough ground: the policy also reads a 187-point height map (`perception` group) that sees the soil's carved
 # surface on the strips and course; oamt-render draws it (cubes + top-down inset), --no-perception-noise without noise
-uv run oamt-train --task Oamt-Bench-Mixed-Perceptive-G1 --num_envs 4096
+uv run oamt-train --task Oamt-Bench-Rough-Perceptive-G1 --num_envs 4096
 uv run oamt-render Oamt-Strip-Snow-G1 <perceptive>/model_4999.pt logs/renders/snow_perception.mp4 --no-perception-noise
 # 3D-RFT sand on PhysX: calibrate against Newton MPM sand (record on Newton, fit the replay)
 uv run oamt-calibrate record logs/sand/newton_mu0.6.json --friction 0.6
 uv run oamt-calibrate fit assets/sand/newton_g1_mu0.6.json
-# Mixed tiles: fall rate and tracking error per terrain type, stiffness and friction; under each backend, the sim-to-sim check.
-# "slippery mu=0.60" is a control: the eval robot's friction is 0.6 too, so it matches "not slippery".
-uv run oamt-eval Oamt-Bench-Mixed-Tiles-AnymalD ppo=<run>/model_1499.pt --episodes-per-env 1 --physics ovphysx --output logs/tiles/ovphysx.json
-uv run oamt-eval Oamt-Bench-Mixed-Tiles-AnymalD ppo=<run>/model_1499.pt --episodes-per-env 1 --physics newton_mjwarp --output logs/tiles/newton.json
+# Tiles: fall rate and tracking error per terrain type (RoughTiles) or per stiffness and friction (BlockTiles); under each backend, the
+# sim-to-sim check. The floor sets the friction: 0.8 / 0.6 on the rough tiles, as in training, and the block's own on the blocks.
+# Newton takes the dynamic one only, so its 0.8 / 0.6 and 0.6 blocks are the same
+uv run oamt-eval Oamt-BlockTiles-AnymalD ppo=<run>/model_1499.pt --episodes-per-env 1 --physics ovphysx --output logs/tiles/blocks_physx.json
+uv run oamt-eval Oamt-BlockTiles-AnymalD ppo=<run>/model_1499.pt --episodes-per-env 1 --physics newton_mjwarp --output logs/tiles/blocks_newton.json
 ```

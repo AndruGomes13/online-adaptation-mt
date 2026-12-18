@@ -238,6 +238,10 @@ def test_a_training_task_on_the_strip_keeps_its_policy_and_takes_the_strip() -> 
     assert to_dict(flat) == to_dict(
         load_cfg_from_registry("Oamt-Strip-AnymalD", "env_cfg_entry_point")
     )
+    # its friction randomization is PhysX-only, and the strip runs on Newton
+    task = strip_task("Oamt-Bench-Rough-RandFriction-AnymalD")
+    randomized = cast(StripEnvCfg, load_cfg_from_registry(task, "env_cfg_entry_point"))
+    assert to_dict(randomized.events) == to_dict(cfg.events)
 
 
 def test_play_mode_works_on_the_strip_and_course() -> None:

@@ -240,7 +240,7 @@ These stay on their branches. What to know when they are picked up, so the port 
 pyproject.toml  uv.lock  .python-version  ruff.toml  ty.toml  .pre-commit-config.yaml
 src/oamt/
   tasks/      anymal_d/  mdp.py                     gym registrations, task variants (common, rwm, bench, rma), MDP terms
-  terrain/    tiles.py  strip.py  mixed.py          compliant tiles, strip pit, mixed importer
+  terrain/    tiles.py  strip.py  mixed.py          compliant tiles, strip pit, mixed importer (since replaced: `changes.md`)
   sand/       rft3d.py  rft_action.py  mpm.py  calibration.py
   rwm/        UPSTREAM.md  cfg.py
               envs/manager_based_mbrl_env.py  envs/anymal_d_manager_based_mbrl_env.py

@@ -28,7 +28,7 @@ from oamt.tasks.g1 import bench as g1
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
 
-ARENA_FALL_HEIGHT = 0.2  # [m] the Mixed ANYmal-D walks backward crouched down to 0.31 m
+ARENA_FALL_HEIGHT = 0.2  # [m] of base above the floor
 
 
 @configclass
@@ -208,7 +208,7 @@ class ArenaWorldModelEnvCfg(ArenaEnvCfg):
 
 
 @configclass
-class G1ArenaEnvCfg(Arena, g1.G1BenchEnvCfg):
+class G1ArenaEnvCfg(Arena, g1.G1BenchRoughEnvCfg):
     """The G1's benchmark task in the arena; it walks forward only."""
 
     arena: ArenaCfg = ArenaCfg(direction=(0.0, 0.0))

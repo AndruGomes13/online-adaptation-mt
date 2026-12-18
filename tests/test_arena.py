@@ -17,7 +17,7 @@ from oamt.arena.profiles import PROFILES, exact_track
 from oamt.strip.layout import PITS
 from oamt.strip.scene import GROUNDS
 from oamt.tasks import mdp as oamt_mdp
-from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg
+from oamt.tasks.anymal_d.bench import BenchRoughEnvCfg
 
 
 def _steer(target: tuple[float, float], direction: float) -> list[float]:
@@ -114,13 +114,13 @@ def _weights(rewards: object) -> dict[str, float]:
     }
 
 
-def test_the_world_model_arena_records_and_rewards_what_mixed_trains_with() -> None:
-    arena, mixed = arena_env_cfg("ice", world_model=True), BenchMixedEnvCfg()
-    assert _weights(arena.rewards) == _weights(mixed.rewards)
+def test_the_world_model_arena_records_and_rewards_what_rough_trains_with() -> None:
+    arena, rough = arena_env_cfg("ice", world_model=True), BenchRoughEnvCfg()
+    assert _weights(arena.rewards) == _weights(rough.rewards)
     for group in ("state", "goal", "labels"):
         assert (
             _terms(getattr(arena.observations, group)).keys()
-            == _terms(getattr(mixed.observations, group)).keys()
+            == _terms(getattr(rough.observations, group)).keys()
         )
     group = arena.observations.labels  # ty: ignore[missing-attribute]
     labels = {

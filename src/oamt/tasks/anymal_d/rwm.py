@@ -1,7 +1,7 @@
-"""The ANYmal-D RWM tasks: flat (plain PPO, phase 1, phase 2, RWM-U offline) and on the Mixed benchmark terrain.
+"""The ANYmal-D RWM tasks: flat (plain PPO, phase 1, phase 2, RWM-U offline) and on the rough benchmark terrain.
 
 Phase 1 is PPO with the world model fitted alongside, phase 2 PPO in imagination, and RWM-U offline phase 2 on a
-recorded dataset. On Mixed, RWM and RWM-U (an ensemble whose disagreement penalizes phase 2) both run online.
+recorded dataset. On rough ground, RWM and RWM-U (an ensemble whose disagreement penalizes phase 2) both run online.
 
 Upstream: robotic_world_model `tasks/velocity/config/anymal_d/` (1a603a1).
 """
@@ -23,7 +23,7 @@ from oamt.rwm.cfg import (
     RslRlRecurrentWorldModelCfg,
     VelocityTrackingTaskCfg,
 )
-from oamt.tasks.anymal_d.bench import BenchMixedEnvCfg, BenchMixedPPORunnerCfg
+from oamt.tasks.anymal_d.bench import BenchRoughEnvCfg, BenchRoughPPORunnerCfg
 from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
 
 
@@ -193,7 +193,7 @@ class AnymalDFlatOfflineRunnerCfg(AnymalDFlatImaginationRunnerCfg):
 
 
 @configclass
-class BenchMixedRwmEnvCfg(BenchMixedEnvCfg):
+class BenchRoughRwmEnvCfg(BenchRoughEnvCfg):
     def __post_init__(self) -> None:
         super().__post_init__()
         # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
@@ -201,7 +201,7 @@ class BenchMixedRwmEnvCfg(BenchMixedEnvCfg):
 
 
 @configclass
-class BenchMixedRwmImaginationEnvCfg(BenchMixedRwmEnvCfg):
+class BenchRoughRwmImaginationEnvCfg(BenchRoughRwmEnvCfg):
     """One real env per terrain column: Isaac Lab puts env i in column floor(i / (num_envs / num_cols))."""
 
     def __post_init__(self) -> None:
@@ -211,39 +211,41 @@ class BenchMixedRwmImaginationEnvCfg(BenchMixedRwmEnvCfg):
         self.scene.num_envs = generator.num_cols
 
 
-# The std of 128k recorded steps of the Mixed PPO policy, rounded; same layout as STATE_STD. The terrain widens the
-# projected gravity 4-8x, joint positions 2-5x, roll and pitch rates ~2x, HAA and HFE velocities 2x and 1.3x and
-# efforts ~1.7x, and narrows the yaw rate (0.5 -> 0.35); the means stay STATE_MEAN's (offsets < 0.7 std).
-MIXED_STATE_STD = (
-    [0.5, 0.5, 0.15, 0.6, 0.5, 0.35, 0.15, 0.15, 0.15]
-    + [0.4] * 4
-    + [0.75] * 4
-    + [0.7] * 4
-    + [2.0] * 8
-    + [2.5] * 4
+# The std of 128k recorded steps of the rough PPO policy (`Oamt-Bench-Rough-AnymalD`), rounded; same layout as
+# STATE_STD. The terrain widens the projected gravity 2-7x, joint positions 2-3x, roll and pitch rates 2x, joint
+# velocities 1.2-1.9x and efforts 1.7x, and narrows the yaw rate (0.5 -> 0.35); the means stay STATE_MEAN's
+# (offsets < 0.4 std).
+ROUGH_STATE_STD = (
+    [0.45, 0.5, 0.13, 0.7, 0.6, 0.35, 0.12, 0.13, 0.07]
+    + [0.35] * 4
+    + [0.5] * 4
+    + [0.45] * 4
+    + [1.9] * 4
+    + [2.3] * 4
+    + [2.9] * 4
     + [25.0] * 12
 )
 
 
 @configclass
-class BenchMixedRwmRunnerCfg(BenchMixedPPORunnerCfg):
-    """Phase 1 on Mixed: the benchmark PPO (networks, iterations, real envs) with the world model fitted alongside."""
+class BenchRoughRwmRunnerCfg(BenchRoughPPORunnerCfg):
+    """Phase 1 on rough ground: the benchmark PPO with the world model fitted alongside."""
 
-    experiment_name = "anymal_d_bench_mixed_rwm"
+    experiment_name = "anymal_d_bench_rough_rwm"
     run_name = "world_model"
-    # TODO: the Mixed PPO's privileged critic groups (see BenchMixedPPORunnerCfg), in phase 1 only: imagination
+    # TODO: privileged critic groups (see BenchRoughRandFrictionPPORunnerCfg), in phase 1 only: imagination
     # feeds the critic the world model's predictions, which hold no terrain.
     obs_groups = RWM_OBS_GROUPS
     algorithm: RslRlMbpoPpoAlgorithmCfg = WORLD_MODEL_ALGORITHM
 
     def __post_init__(self) -> None:
         super().__post_init__()  # ty: ignore[missing-attribute]  # configclass adds it
-        self.algorithm.world_model_cfg.model.state_std = list(MIXED_STATE_STD)
+        self.algorithm.world_model_cfg.model.state_std = list(ROUGH_STATE_STD)
 
 
 @configclass
-class BenchMixedRwmImaginationRunnerCfg(BenchMixedRwmRunnerCfg):
-    """Phase 2 on Mixed, `--checkpoint <phase-1 model.pt>`; the policy starts from scratch."""
+class BenchRoughRwmImaginationRunnerCfg(BenchRoughRwmRunnerCfg):
+    """Phase 2 on rough ground, `--checkpoint <phase-1 model.pt>`; the policy starts from scratch."""
 
     run_name = "imagination"
 
@@ -253,8 +255,8 @@ class BenchMixedRwmImaginationRunnerCfg(BenchMixedRwmRunnerCfg):
 
 
 @configclass
-class BenchMixedRwmURunnerCfg(BenchMixedRwmRunnerCfg):
-    experiment_name = "anymal_d_bench_mixed_rwm_u"
+class BenchRoughRwmURunnerCfg(BenchRoughRwmRunnerCfg):
+    experiment_name = "anymal_d_bench_rough_rwm_u"
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -262,10 +264,10 @@ class BenchMixedRwmURunnerCfg(BenchMixedRwmRunnerCfg):
 
 
 @configclass
-class BenchMixedRwmUImaginationRunnerCfg(BenchMixedRwmImaginationRunnerCfg):
+class BenchRoughRwmUImaginationRunnerCfg(BenchRoughRwmImaginationRunnerCfg):
     """Phase 2 of RWM-U: imagined rewards penalized with the ensemble's disagreement (README's online weight)."""
 
-    experiment_name = "anymal_d_bench_mixed_rwm_u"
+    experiment_name = "anymal_d_bench_rough_rwm_u"
 
     def __post_init__(self) -> None:
         super().__post_init__()

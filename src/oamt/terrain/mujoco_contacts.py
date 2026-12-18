@@ -1,6 +1,6 @@
-"""Newton's MuJoCo solver set up to treat grounds like PhysX: compliant contact and "min" friction.
+"""Newton's MuJoCo solver set up to treat grounds like PhysX: compliant contact, and a floor that decides the friction.
 
-Soft grounds get MuJoCo's force-space contact; low-friction grounds (the ice, slippery tiles) get geom priority.
+Soft grounds get MuJoCo's force-space contact; grounds that decide the friction (the ice, the tiles) get geom priority.
 """
 
 from __future__ import annotations
@@ -11,20 +11,6 @@ import numpy as np
 
 # newton#5766 (MuJoCo force-space damping ratio); flip by hand when the pin carries the fix
 NEWTON_5766_FIXED = False
-
-
-def soft_tiles_like_physx(terrain_prim: str) -> None:
-    """Call once the env exists; the soft tiles of `terrain_prim` (see `soft_shapes_like_physx`)."""
-    soft_shapes_like_physx(rf"^{re.escape(terrain_prim)}/soft_")
-
-
-def slippery_tiles_like_physx(terrain_prim: str) -> None:
-    """Call once the env exists; the slippery tiles of `terrain_prim` get geom priority, a no-op without any.
-
-    Their friction then decides the contact, where PhysX's "min" takes the lower of the tile's and the robot's: the
-    same while the robot's friction is the higher one.
-    """
-    prioritize_shapes(rf"^{re.escape(terrain_prim)}/\w+_slippery(/|$)", required=False)
 
 
 def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
@@ -68,11 +54,11 @@ def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
     prioritize_shapes(pattern)
 
 
-def prioritize_shapes(pattern: str, required: bool = True) -> None:
+def prioritize_shapes(pattern: str) -> None:
     """Give the shapes whose label matches `pattern` geom priority, so their friction and contact parameters win.
 
     Without it MuJoCo takes the larger friction of the two shapes, so a low-friction ground has none of its own.
-    With no match it raises if `required`, else does nothing.
+    With no match it raises.
     """
     from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
     from newton import ModelFlags  # noqa: PLC0415
@@ -82,8 +68,6 @@ def prioritize_shapes(pattern: str, required: bool = True) -> None:
         raise RuntimeError("The Newton solver does not exist yet.")
     shapes = [i for i, label in enumerate(model.shape_label) if re.search(pattern, label)]
     if not shapes:
-        if not required:
-            return
         raise RuntimeError(f"Found no shapes matching {pattern!r}.")
     priority = solver.mjw_model.geom_priority.numpy()
     geom_to_shape = solver.mjc_geom_to_newton_shape.numpy()  # (world, geom) -> shape

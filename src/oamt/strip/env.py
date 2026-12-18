@@ -237,6 +237,8 @@ class Walk(_VelocityEnvCfg):
         if body is not None:
             add_perception(self, body)
         events = self.events
+        # Isaac Lab's fixed friction: no randomization in evaluation, and `robot_friction` is PhysX-only
+        events.physics_material = EventsCfg().physics_material
         events.add_base_mass = events.base_com = None
         events.base_external_force_torque = events.push_robot = None
         events.reset_base.params["pose_range"] = {"y": (-0.05, 0.05), "yaw": (-0.05, 0.05)}
@@ -272,7 +274,7 @@ class StripEnvCfg(Strip, BenchFlatEnvCfg):
 
 
 @configclass
-class G1StripEnvCfg(Strip, g1.G1BenchEnvCfg):
+class G1StripEnvCfg(Strip, g1.G1BenchRoughEnvCfg):
     """The G1's benchmark task on the strip."""
 
 
