@@ -38,6 +38,8 @@ def read(path: Path) -> list[dict[str, object]]:
                   "mean_force_err_n", "mean_push_n", "cmd_speed"):  # fmt: skip
             row[k] = float(r[k]) if r.get(k) not in (None, "") else math.nan
         row["fell"] = int(r["fell"])
+        row["episode"] = int(r["episode"])
+        row["replica"] = int(r["replica"]) if r.get("replica") else int(r["env"])
         rows.append(row)
     return rows
 
@@ -91,34 +93,48 @@ def summarize(rows: list[dict[str, object]], horizon: float) -> dict[str, object
     }  # fmt: skip
 
 
-def violations(cells: dict[float, list[dict[str, object]]]) -> dict[str, int]:
-    """Pairs eps_i < eps_j in one cell group; falls and margin violations, raw and significant."""
-    out = defaultdict(int)
+def mcnemar_p(worse: int, better: int) -> float:
+    """One-sided exact McNemar: P(at least `worse` of the discordant pairs go the larger eps's bad way) under 1/2."""
+    n = worse + better
+    return sum(math.comb(n, k) for k in range(worse, n + 1)) / 2**n if n else 1.0
+
+
+def bh(pvalues: list[float], q: float = 0.05) -> list[bool]:
+    """Benjamini-Hochberg rejections at FDR q."""
+    order = sorted(range(len(pvalues)), key=lambda i: pvalues[i])
+    cutoff = 0
+    for rank, i in enumerate(order, 1):
+        if pvalues[i] <= q * rank / len(pvalues):
+            cutoff = rank
+    keep = set(order[:cutoff])
+    return [i in keep for i in range(len(pvalues))]
+
+
+def violations(cells: dict[float, list[dict[str, object]]]) -> list[dict[str, object]]:
+    """Every pair eps_i < eps_j in one cell group, falls paired by (replica, episode): the same tile and repeat.
+
+    Per pair: the fall rates, the one-sided exact McNemar p that eps_j falls more, and whether the margin's 10%
+    quantile is lower at eps_j.
+    """
+    out = []
     for a, b in combinations(sorted(cells), 2):
-        ra, rb = cells[a], cells[b]
-        ka, kb = sum(int(r["fell"]) for r in ra), sum(int(r["fell"]) for r in rb)
-        out["pairs"] += 1
-        if kb / len(rb) > ka / len(ra):
-            out["fall_raw"] += 1
-            if one_sided_p(kb, len(rb), ka, len(ra)) < 0.05:
-                out["fall_sig"] += 1
-        ma = np.quantile([float(r["min_margin"]) for r in ra], 0.1)
-        mb = np.quantile([float(r["min_margin"]) for r in rb], 0.1)
-        if mb < ma:
-            out["margin_raw"] += 1
-            # bootstrap: share of resamples where the larger eps's quantile is lower
-            rng = np.random.default_rng(0)
-            xa = np.asarray([float(r["min_margin"]) for r in ra])
-            xb = np.asarray([float(r["min_margin"]) for r in rb])
-            lower = np.mean(
-                [
-                    np.quantile(rng.choice(xb, len(xb)), 0.1)
-                    < np.quantile(rng.choice(xa, len(xa)), 0.1)
-                    for _ in range(400)
-                ]
-            )
-            if lower > 0.95:
-                out["margin_sig"] += 1
+        ra = {(r["replica"], r["episode"]): r for r in cells[a]}
+        rb = {(r["replica"], r["episode"]): r for r in cells[b]}
+        keys = sorted(set(ra) & set(rb))
+        if not keys:
+            continue
+        worse = sum(1 for k in keys if int(rb[k]["fell"]) > int(ra[k]["fell"]))
+        better = sum(1 for k in keys if int(rb[k]["fell"]) < int(ra[k]["fell"]))
+        fa = sum(int(ra[k]["fell"]) for k in keys) / len(keys)
+        fb = sum(int(rb[k]["fell"]) for k in keys) / len(keys)
+        ma = np.quantile([float(ra[k]["min_margin"]) for k in keys], 0.1)
+        mb = np.quantile([float(rb[k]["min_margin"]) for k in keys], 0.1)
+        out.append(
+            {
+                "eps_lo": a, "eps_hi": b, "n": len(keys), "fall_lo": fa, "fall_hi": fb,
+                "fall_worse": fb > fa, "p": mcnemar_p(worse, better), "margin_worse": bool(mb < ma),
+            }
+        )  # fmt: skip
     return out
 
 
@@ -143,6 +159,7 @@ def main(argv: list[str]) -> None:
     out.mkdir(parents=True, exist_ok=True)
     table: list[dict[str, object]] = []
     mono_rows: list[dict[str, object]] = []
+    pair_rows: list[dict[str, object]] = []
     grounds = []
     for ground, path in inputs:
         rows = read(path)
@@ -164,9 +181,10 @@ def main(argv: list[str]) -> None:
         # monotonicity: the conditioned policy over eps, the fixed family over their eps
         fixed = sorted({str(r["policy"]) for r in rows if str(r["policy"]) != cond})
         terrains = sorted({str(r["terrain"]) for r in rows})
+        splits = ["all", *([t for t in terrains if t != "-"] if len(terrains) > 1 else [])]
         for family, members in (("conditioned", [cond]), ("fixed", fixed)):
-            for split in ["all", *([t for t in terrains if t != "-"] if len(terrains) > 1 else [])]:
-                total = defaultdict(int)
+            for split in splits:
+                pairs = []
                 for level in sorted({float(r["level"]) for r in rows}):
                     by_eps: dict[float, list[dict[str, object]]] = defaultdict(list)
                     for r in rows:
@@ -176,26 +194,39 @@ def main(argv: list[str]) -> None:
                             and split in ("all", r["terrain"])
                         ):
                             by_eps[float(r["eps"])].append(r)
-                    if len(by_eps) < 2:
-                        continue
-                    v = violations(by_eps)
-                    mono_rows.append(
-                        {"ground": ground, "family": family, "terrain": split, "level": level, **v}
-                    )
-                    for k, x in v.items():
-                        total[k] += x
-                if total["pairs"]:
-                    mono_rows.append(
+                    if len(by_eps) >= 2:
+                        pairs += [p | {"level": level} for p in violations(by_eps)]
+                if not pairs:
+                    continue
+                # a pair with both rates at 0 (or both at 1) cannot show a violation
+                informative = [
+                    p
+                    for p in pairs
+                    if not (p["fall_lo"] == p["fall_hi"] and p["fall_lo"] in (0.0, 1.0))
+                ]
+                rejected = bh([float(p["p"]) for p in pairs])
+                for p, rej in zip(pairs, rejected, strict=True):
+                    pair_rows.append(
                         {
                             "ground": ground,
                             "family": family,
                             "terrain": split,
-                            "level": "all",
-                            **total,
+                            **p,
+                            "bh_reject": rej,
                         }
                     )
+                mono_rows.append(
+                    {
+                        "ground": ground, "family": family, "terrain": split, "pairs": len(pairs),
+                        "informative": len(informative), "fall_worse": sum(p["fall_worse"] for p in pairs),
+                        "fall_worse_p05": sum(float(p["p"]) < 0.05 for p in pairs),
+                        "expected_false_p05": round(0.05 * len(informative), 1),
+                        "fall_worse_bh": sum(rejected), "margin_worse": sum(p["margin_worse"] for p in pairs),
+                    }
+                )  # fmt: skip
     write_csv(out / "summary.csv", table)
     write_csv(out / "monotonicity.csv", mono_rows)
+    write_csv(out / "monotonicity_pairs.csv", pair_rows)
     plot_falls(out, grounds, table, cond)
     plot_pareto(out, [g for g, _, _ in grounds], table, cond)
     report(out, table, mono_rows, cond)
@@ -212,7 +243,25 @@ def write_csv(path: Path, rows: list[dict[str, object]]) -> None:
 
 
 def plot_falls(out: Path, grounds: list, table: list[dict[str, object]], cond: str) -> None:
-    """Fall rate against the true level, one line per eps; the conditioned policy on top, the fixed family below."""
+    """Fall rate and tracking error against the true level; then the conditioned policy's fall-rate heatmap."""
+    for metric, label, name, ylim in (
+        ("fall_rate", "fall rate", "falls_by_level.png", (-0.02, 1.02)),
+        ("track_err", "tracking error, falls as full [m/s]", "tracking_by_level.png", None),
+    ):
+        plot_by_level(out / name, grounds, table, cond, metric, label, ylim)
+    heatmaps(out, grounds, table, cond)
+
+
+def plot_by_level(
+    path: Path,
+    grounds: list,
+    table: list[dict[str, object]],
+    cond: str,
+    metric: str,
+    label: str,
+    ylim: tuple[float, float] | None,
+) -> None:
+    """`metric` against the true level, one line per eps; the conditioned policy on top, the fixed family below."""
     fig, axes = plt.subplots(
         2, len(grounds), figsize=(3.2 * len(grounds), 5.6), sharey=True, squeeze=False
     )
@@ -228,7 +277,7 @@ def plot_falls(out: Path, grounds: list, table: list[dict[str, object]], cond: s
             eps_values = sorted({float(r["eps"]) for r in rows})
             for e in eps_values:
                 pts = sorted(
-                    (float(r["level"]), float(r["fall_rate"])) for r in rows if float(r["eps"]) == e
+                    (float(r["level"]), float(r[metric])) for r in rows if float(r["eps"]) == e
                 )
                 if not pts:
                     continue
@@ -250,12 +299,15 @@ def plot_falls(out: Path, grounds: list, table: list[dict[str, object]], cond: s
             )
             ax.set_xlabel("true push level (share of 200 N)", fontsize=8, color=TEXT)
             if j == 0:
-                ax.set_ylabel("fall rate", fontsize=8, color=TEXT)
-            ax.set_ylim(-0.02, 1.02)
+                ax.set_ylabel(label, fontsize=8, color=TEXT)
+            if ylim is not None:
+                ax.set_ylim(*ylim)
     fig.tight_layout()
-    fig.savefig(out / "falls_by_level.png", dpi=150)
+    fig.savefig(path, dpi=150)
     plt.close(fig)
-    # heatmaps of the conditioned policy
+
+
+def heatmaps(out: Path, grounds: list, table: list[dict[str, object]], cond: str) -> None:
     fig, axes = plt.subplots(1, len(grounds), figsize=(3.0 * len(grounds), 2.9), squeeze=False)
     from matplotlib.colors import LinearSegmentedColormap  # noqa: PLC0415
 
@@ -341,20 +393,20 @@ def report(
     lines = [
         "# Sweep summary",
         "",
-        "## Monotonicity (pairs eps_i < eps_j where eps_j is worse)",
+        "## Monotonicity: pairs eps_i < eps_j at one level where eps_j falls more",
         "",
+        "Falls paired by tile and repeat; one-sided exact McNemar; Benjamini-Hochberg at FDR 0.05 within each row. "
+        "Informative pairs: not both 0% or both 100%. Margin worse: the 10% quantile of the episode minimum margin is "
+        "lower at eps_j.",
+        "",
+        "| ground | family | terrain | pairs | informative | falls worse | p<0.05 (expected by chance) | BH | margin worse |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
-    lines.append(
-        "| ground | family | terrain | pairs | falls worse | falls worse (p<0.05) | margin q10 worse | margin worse (sig) |"
-    )
-    lines.append("|---|---|---|---|---|---|---|---|")
     for r in mono:
-        if r["level"] != "all":
-            continue
-        p = r["pairs"]
         lines.append(
-            f"| {r['ground']} | {r['family']} | {r['terrain']} | {p} | {r.get('fall_raw', 0) / p:.0%} | "
-            f"{r.get('fall_sig', 0) / p:.0%} | {r.get('margin_raw', 0) / p:.0%} | {r.get('margin_sig', 0) / p:.0%} |"
+            f"| {r['ground']} | {r['family']} | {r['terrain']} | {r['pairs']} | {r['informative']} | "
+            f"{r['fall_worse']} | {r['fall_worse_p05']} ({r['expected_false_p05']}) | {r['fall_worse_bh']} | "
+            f"{r['margin_worse']} |"
         )
     lines += [
         "",

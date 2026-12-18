@@ -6,7 +6,9 @@ Both predict P(fall within 1 s | policy observation without eps, observed force,
 samples, trained on 80% of the envs and tested on the rest. The monotone head is
 logit = a(x) - sum_k softplus(b_k(x)) sigmoid((eps - c_k) / 0.1), non-increasing in eps for every x; the plain head is
 an MLP of (x, eps). Reported: test AUC and Brier score; at each test state, the share of eps pairs (on the sweep's
-grid) where the predicted risk rises with eps (0 for the monotone head by construction); and how each head ranks the
+grid) where the predicted risk rises with eps (0 for the monotone head by construction; for the plain head an
+extrapolation, since each state was recorded under one eps); per (eps, level) cell the mean predicted risk against
+the measured rate (calibration); and how each head ranks the
 cells (eps, level) by fall rate: Spearman correlation of its mean predicted risk with the empirical rate of falling
 within 1 s, per level.
 """
@@ -125,7 +127,7 @@ def main(argv: list[str]) -> None:
             )
             rises = (risk[:, 1:] > risk[:, :-1] + 1e-3).float().mean().item()
             # per (level, eps) cell: mean predicted risk vs the empirical rate of falling within 1 s
-            cells = {}
+            cells, calibration = {}, []
             for lv in sorted(set(level[test].tolist())):
                 pred, emp = [], []
                 for g in sorted(set(eps[test].tolist())):
@@ -133,12 +135,25 @@ def main(argv: list[str]) -> None:
                     if m.sum() > 50:
                         pred.append(p[m].mean())
                         emp.append(label[test][m].mean())
+                        calibration.append(
+                            {
+                                "level": lv,
+                                "eps": g,
+                                "predicted": float(pred[-1]),
+                                "measured": float(emp[-1]),
+                            }
+                        )
                 cells[f"{lv:g}"] = spearman(np.array(pred), np.array(emp))
         results[name] = {
             "auc": auc(p, label[test]),
             "brier": float(np.mean((p - label[test]) ** 2)),
-            "eps_pairs_rising": rises,
+            # off the data: each state was recorded under one eps, so this is extrapolation, not a robot finding
+            "eps_pairs_rising_extrapolated": rises,
             "cell_rank_spearman_by_level": cells,
+            "cell_calibration_abs_err": float(
+                np.mean([abs(c["predicted"] - c["measured"]) for c in calibration])
+            ),
+            "cell_calibration": calibration,
         }
     (out / "safety_head.json").write_text(json.dumps(results, indent=2))
     print(json.dumps(results, indent=2))  # noqa: T201

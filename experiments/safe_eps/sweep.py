@@ -37,7 +37,7 @@ from oamt.terrain.rough import column_sub_terrains  # noqa: E402
 
 app = cyclopts.App(help=__doc__)
 FIELDS = [
-    "policy", "eps", "level", "ground", "terrain", "row", "env", "episode", "fell", "ended_by",
+    "policy", "eps", "level", "ground", "terrain", "row", "env", "replica", "episode", "fell", "ended_by",
     "length_s", "return", "lin_err", "yaw_err", "cmd_speed", "min_margin", "max_tilt_deg", "min_height",
     "near_miss_s", "mean_push_n", "mean_force_err_n", "mean_force_hat_n",
 ]  # fmt: skip
@@ -116,7 +116,7 @@ def main(
         if gen is not None and terrain is not None and terrain.terrain_origins is not None:
             num_rows, num_cols = terrain.terrain_origins.shape[:2]
             col = replica % num_cols
-            row = (replica * 7 + block_of * 3) % num_rows
+            row = (replica * 7) % num_rows  # the same tiles for every (policy, eps, level) cell
             terrain.env_origins[:] = terrain.terrain_origins[row, col]
             columns = column_sub_terrains(gen)
             names = [columns[c] for c in col.tolist()]
@@ -195,7 +195,7 @@ def main(
                 out_rows.append(
                     {
                         "policy": label, "eps": e, "level": level, "ground": task, "terrain": names[i],
-                        "row": rows[i], "env": i, "episode": int(finished[i]), "fell": int(fell[i]),
+                        "row": rows[i], "env": i, "replica": i % replicas, "episode": int(finished[i]), "fell": int(fell[i]),
                         "ended_by": "+".join(t for t, f in zip(terms, fired, strict=True) if f[i]),
                         "length_s": steps * dt, "return": acc["ret"][i].item(),
                         "lin_err": acc["lin"][i].item() / moving, "yaw_err": acc["yaw"][i].item() / moving,
