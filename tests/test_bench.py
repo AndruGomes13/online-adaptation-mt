@@ -57,12 +57,14 @@ def test_ppo_and_rma_phase_1_differ_only_in_the_actor(robot: str, variant: str) 
     assert to_dict(load_cfg_from_registry(ppo, "env_cfg_entry_point")) == to_dict(
         load_cfg_from_registry(rma, "env_cfg_entry_point")
     )
-    ppo_groups, rma_groups = (
-        cast(RslRlBaseRunnerCfg, load_cfg_from_registry(task, "rsl_rl_cfg_entry_point")).obs_groups
-        for task in (ppo, rma)
+    ppo_runner, rma_runner = (
+        to_dict(load_cfg_from_registry(task, "rsl_rl_cfg_entry_point")) for task in (ppo, rma)
     )
-    assert ppo_groups["critic"] == rma_groups["critic"]
-    assert ppo_groups["actor"] == ["policy"]
+    assert ppo_runner["obs_groups"]["actor"] == ["policy"]
+    for runner in (ppo_runner, rma_runner):
+        del runner["actor"], runner["experiment_name"]
+    del rma_runner["obs_groups"]["env_factors"]  # the RMA actor's extrinsics input
+    assert ppo_runner == rma_runner
 
 
 @pytest.mark.parametrize("variant", ["Rough-Sym", "Rough-RandFriction-Sym"])

@@ -65,8 +65,8 @@ def run(
 
     The strip and its ground are the task's config: set them with `--overrides env.strip.<field>=<value>` (repeat
     the flag), e.g. `env.strip.ground=sand`. Crossings run in batches of up to `num_envs` parallel envs. A `task`
-    other than a strip task puts its own observations, actions and agent on the strip. `physics` names a backend
-    preset, e.g. `ovphysx`; without it the task's own runs.
+    other than a strip task puts its own observations and actions on the strip; the checkpoint's run gives the actor.
+    `physics` names a backend preset, e.g. `ovphysx`; without it the task's own runs.
     """
     env_task = strip_task(task)
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
