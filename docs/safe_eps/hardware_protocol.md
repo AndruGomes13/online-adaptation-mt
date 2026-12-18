@@ -17,7 +17,7 @@ The handoff lists quadruped demos for "later". None was run: no robot was availa
 | demo | sim rehearsal | result in sim | on hardware, measure |
 |---|---|---|---|
 | mid-run terrain change (foam mat, ramp, low-friction patch) | `ws2_lane` (rigid → soft → μ 0.25 → rigid → 15% ramp → plateau) | no falls for any tuner; conformal's ε relaxes from 1 to 0 by the slippery segment and never rises on soft, slippery or ramp ground, because the observer sees no external force there | ε(t) against the segment, margin, falls. Expect no tightening: ε is a force budget, and terrain is not an external force |
-| payload added or dropped | `payload` (100 N) and `hard_payload` (150 N over pushes) | conformal tightens within 0.1–0.3 s and holds ε at the load (0.49–0.51 for 100 N), then relaxes about 15 s after the drop | the time from load to ε ≥ load/200 N, the ε level held, relaxation after the drop |
+| payload added or dropped | `payload` (100 N) and `hard_payload` (150 N over pushes) | conformal tightens within 0.1–0.3 s and holds ε at the load (0.49–0.51 for 100 N), then relaxes back to 0 about 10 s after the drop | the time from load to ε ≥ load/200 N, the ε level held, relaxation after the drop |
 | shove tests | `push_train`, `hard_push`, and the rare 250 N shoves | conformal re-tightens slowly to intermittent shoves (6–10 s), binary in 1–2.5 s; only a floor or a high ε survives 250 N shoves (in family mode) | shove force (measured pole or impulse), ε before and after, falls, re-tighten time |
 | ε(t) tightening and relaxing back | every trace in `logs/res/an_scen/trace_*.png` | as above | the same plots from logged data |
 
