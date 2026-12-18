@@ -11,7 +11,14 @@ from oamt.grounds.soil import Foot
 from oamt.tasks.bench import blind_on_physx, randomize_friction
 from oamt.tasks.g1.rwm import FOOT, ObservationsCfgRwm
 from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, g1_symmetric_states
-from oamt.tasks.rma import RMA_ACTOR, RMA_OBS_GROUPS, RmaAdaptRunnerCfg, add_history, add_privileged
+from oamt.tasks.rma import (
+    PRIVILEGED_OBS_GROUPS,
+    RMA_ACTOR,
+    RMA_OBS_GROUPS,
+    RmaAdaptRunnerCfg,
+    add_history,
+    add_privileged,
+)
 from oamt.tasks.symmetry import compute_symmetric_states, use_symmetry
 
 BASE = "torso_link"
@@ -39,6 +46,22 @@ class G1BenchRoughRandFrictionEnvCfg(G1BenchRoughEnvCfg):
 
 
 @configclass
+class G1BenchRoughPrivilegedEnvCfg(G1BenchRoughEnvCfg):
+    """`env_factors` and the scan, which the critic and RMA's encoder read."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        add_privileged(self, self.perception_body)
+
+
+@configclass
+class G1BenchRoughRandFrictionPrivilegedEnvCfg(
+    G1BenchRoughPrivilegedEnvCfg, G1BenchRoughRandFrictionEnvCfg
+):
+    """The same with the friction in `env_factors`."""
+
+
+@configclass
 class G1BenchRoughPerceptiveEnvCfg(G1BenchRoughEnvCfg):
     """The blind task plus the `perception` group, the height map around the torso."""
 
@@ -48,16 +71,7 @@ class G1BenchRoughPerceptiveEnvCfg(G1BenchRoughEnvCfg):
 
 
 @configclass
-class G1BenchRoughRmaEnvCfg(G1BenchRoughEnvCfg):
-    """Phase 1: the privileged `env_factors`, with a 15-point height patch, and the critic's 187-point scan."""
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        add_privileged(self, self.perception_body)
-
-
-@configclass
-class G1BenchRoughRmaAdaptEnvCfg(G1BenchRoughRmaEnvCfg):
+class G1BenchRoughRmaAdaptEnvCfg(G1BenchRoughPrivilegedEnvCfg):
     """Phase 2 and evaluation: also `history`."""
 
     def __post_init__(self) -> None:
@@ -66,13 +80,8 @@ class G1BenchRoughRmaAdaptEnvCfg(G1BenchRoughRmaEnvCfg):
 
 
 @configclass
-class G1BenchRoughRandFrictionRmaEnvCfg(G1BenchRoughRmaEnvCfg, G1BenchRoughRandFrictionEnvCfg):
-    """Phase 1 with the friction in `env_factors`."""
-
-
-@configclass
 class G1BenchRoughRandFrictionRmaAdaptEnvCfg(
-    G1BenchRoughRmaAdaptEnvCfg, G1BenchRoughRandFrictionEnvCfg
+    G1BenchRoughRmaAdaptEnvCfg, G1BenchRoughRandFrictionPrivilegedEnvCfg
 ):
     """Phase 2 and evaluation with the friction in `env_factors`."""
 
@@ -92,8 +101,14 @@ class G1BenchRoughSymPPORunnerCfg(G1BenchRoughPPORunnerCfg):
 
 
 @configclass
-class G1BenchRoughRandFrictionPPORunnerCfg(G1BenchRoughPPORunnerCfg):
-    experiment_name = "g1_bench_rough_rand_friction"
+class G1BenchRoughPrivilegedPPORunnerCfg(G1BenchRoughPPORunnerCfg):
+    experiment_name = "g1_bench_rough_privileged"
+    obs_groups = PRIVILEGED_OBS_GROUPS
+
+
+@configclass
+class G1BenchRoughRandFrictionPrivilegedPPORunnerCfg(G1BenchRoughPrivilegedPPORunnerCfg):
+    experiment_name = "g1_bench_rough_rand_friction_privileged"
 
 
 @configclass
@@ -113,7 +128,7 @@ class G1BenchRoughPerceptivePPORunnerCfg(G1BenchRoughPPORunnerCfg):
 
 @configclass
 class G1BenchRoughRmaPPORunnerCfg(G1BenchRoughPPORunnerCfg):
-    """Phase 1 keeps the benchmark PPO setup; only the extrinsics input and the privileged critic differ."""
+    """Phase 1: the benchmark PPO, privileged critic included, with the extrinsics as a further actor input."""
 
     experiment_name = "g1_bench_rough_rma"
     obs_groups = RMA_OBS_GROUPS

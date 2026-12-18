@@ -22,8 +22,8 @@ uv run oamt-rwm offline Oamt-Velocity-Flat-AnymalD-Imagination logs/rwm_data/any
 # G1 (flat, Newton MuJoCo-Warp as upstream): Oamt-Velocity-Flat-G1 (PPO), -G1-WorldModel and -G1-Imagination as above
 uv run oamt-train --task Oamt-Velocity-Flat-G1-WorldModel --num_envs 4096
 uv run oamt-train --task Oamt-Velocity-Flat-G1-Imagination --checkpoint <phase1>/model_1999.pt
-# The base policy: Isaac Lab's rough task, blind and on PhysX, every robot with its friction of 0.8 / 0.6. Rough-RandFriction draws
-# one friction per robot instead (static 0.3-1.2). Both also with -Sym (symmetry augmentation) and for -G1 (5000 iterations)
+# The base policy: Isaac Lab's rough task, the actor blind and the critic privileged (as RMA's), on PhysX, every robot with its friction of 0.8 / 0.6. Rough-RandFriction draws
+# one friction per robot instead (static 0.3-1.2). Both also with -Sym (symmetry augmentation, the critic blind) and for -G1 (5000 iterations)
 uv run oamt-train --task Oamt-Bench-Rough-AnymalD --num_envs 4096 physics=ovphysx
 uv run oamt-train --task Oamt-Bench-Rough-RandFriction-AnymalD --num_envs 4096 physics=ovphysx
 # RWM and RWM-U on the rough terrain, on the benchmark PPO runner (networks, iterations); phase 2 has one real env per terrain column

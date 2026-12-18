@@ -19,6 +19,7 @@ from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCo
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
+from isaaclab.sensors import SensorBaseCfg
 from isaaclab.utils import configclass
 from isaaclab.utils.math import wrap_to_pi
 from isaaclab_tasks.core.velocity.velocity_env_cfg import (
@@ -208,8 +209,11 @@ class Walk(_VelocityEnvCfg):
         assert isinstance(physics, RoughPhysicsCfg)
         physics.default = physics.newton_mjwarp  # the rough preset's MuJoCo-Warp settings
         scene = self.scene
-        # the env's boxes are the ground; the height scanner is unused and couplers reject contact sensors
-        scene.terrain = scene.height_scanner = scene.contact_forces = None
+        # the env's boxes are the ground; the task's sensors are unused and couplers reject contact sensors
+        scene.terrain = None
+        for name, value in list(vars(scene).items()):
+            if isinstance(value, SensorBaseCfg):
+                setattr(scene, name, None)
         # so the collision margin reaches every collider
         scene.robot.spawn.make_uninstanceable = True
 

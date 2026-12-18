@@ -25,16 +25,12 @@ import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
 from isaaclab.utils import to_dict  # noqa: E402
-from isaaclab_rl.rsl_rl import (  # noqa: E402
-    RslRlOnPolicyRunnerCfg,
-    RslRlVecEnvWrapper,
-    check_rsl_rl_version,
-    handle_deprecated_rsl_rl_cfg,
-)
+from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper  # noqa: E402
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
-from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner, git_commit  # noqa: E402
+from oamt.cli._rsl_rl import check_overrides, git_commit  # noqa: E402
+from oamt.cli.eval import load_policy  # noqa: E402
 from oamt.strip.env import StripEnvCfg, strip_task  # noqa: E402
 from oamt.strip.metrics import METRICS, OUTCOMES, aggregate  # noqa: E402
 
@@ -69,8 +65,8 @@ def run(
 
     The strip and its ground are the task's config: set them with `--overrides env.strip.<field>=<value>` (repeat
     the flag), e.g. `env.strip.ground=sand`. Crossings run in batches of up to `num_envs` parallel envs. A `task`
-    other than a strip task puts its own observations, actions and agent on the strip. `physics` names a backend
-    preset, e.g. `ovphysx`; without it the task's own runs.
+    other than a strip task puts its own observations and actions on the strip; the checkpoint's run gives the actor.
+    `physics` names a backend preset, e.g. `ovphysx`; without it the task's own runs.
     """
     env_task = strip_task(task)
     # Explicit overrides: with None the resolver parses sys.argv, which holds cyclopts options.
@@ -83,21 +79,15 @@ def run(
     strip = cast(StripEnvCfg, env_cfg).strip
     crossing_speeds = [speed for speed in speeds for _ in range(repeats)]
     batch = min(num_envs, len(crossing_speeds))
-    agent_cfg = cast(
-        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
-    )
     env_cfg.scene.num_envs = batch
     env_cfg.seed = seed
     env_cfg.sim.device = device
-    agent_cfg.device = device  # the runner is built on this; keep it with the env
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(
             cast(ManagerBasedRLEnv, gym.make(env_task, cfg=env_cfg).unwrapped),
             clip_actions=agent_cfg.clip_actions,
         )
-        runner = create_rsl_rl_runner(env, agent_cfg)
-        runner.load(str(checkpoint), map_location=device)
-        policy = runner.get_inference_policy(device)
+        policy = load_policy(env, str(checkpoint), device)
         records: list[dict[str, object]] = []
         curve_x = cast("StripEnv", env.unwrapped).tracker.curve_x.tolist()
         for b, start in enumerate(range(0, len(crossing_speeds), batch)):

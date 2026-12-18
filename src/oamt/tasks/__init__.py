@@ -53,33 +53,38 @@ for _robot, _module in (("AnymalD", _RWM), ("G1", _G1)):
             },
         )
 
-_VARIANTS = [
-    "Rough",
-    "Rough-Sym",
-    "Rough-Perceptive",
-    "Rough-Rma",
-    "Rough-Rma-Adapt",
-    "Rough-RandFriction",
-    "Rough-RandFriction-Sym",
-    "Rough-RandFriction-Rma",
-    "Rough-RandFriction-Rma-Adapt",
-]
-for _robot, _variant in [
-    ("AnymalD", "Flat"),
-    ("AnymalD", "Flat-Sym"),
-    *((_robot, _variant) for _robot in ("AnymalD", "G1") for _variant in _VARIANTS),
+_VARIANTS = {  # variant: its env and runner configs
+    "Rough": ("RoughPrivileged", "RoughPrivilegedPPORunner"),
+    # the mirrored samples have no mirrored privileged observations, so here the critic reads the policy's
+    "Rough-Sym": ("Rough", "RoughSymPPORunner"),
+    "Rough-Perceptive": ("RoughPerceptive", "RoughPerceptivePPORunner"),
+    "Rough-Rma": ("RoughPrivileged", "RoughRmaPPORunner"),
+    "Rough-Rma-Adapt": ("RoughRmaAdapt", "RoughRmaAdaptRunner"),
+    "Rough-RandFriction": (
+        "RoughRandFrictionPrivileged",
+        "RoughRandFrictionPrivilegedPPORunner",
+    ),
+    "Rough-RandFriction-Sym": ("RoughRandFriction", "RoughRandFrictionSymPPORunner"),
+    "Rough-RandFriction-Rma": ("RoughRandFrictionPrivileged", "RoughRandFrictionRmaPPORunner"),
+    "Rough-RandFriction-Rma-Adapt": (
+        "RoughRandFrictionRmaAdapt",
+        "RoughRandFrictionRmaAdaptRunner",
+    ),
+}
+for _robot, _variant, (_env, _runner) in [
+    ("AnymalD", "Flat", ("Flat", "FlatPPORunner")),
+    ("AnymalD", "Flat-Sym", ("Flat", "FlatSymPPORunner")),
+    *((_robot, *_item) for _robot in ("AnymalD", "G1") for _item in _VARIANTS.items()),
 ]:
     _cfg = f"{_G1_BENCH}:G1Bench" if _robot == "G1" else f"{_BENCH}:Bench"
-    _runner = "Runner" if _variant.endswith("-Adapt") else "PPORunner"
     gym.register(
         id=f"Oamt-Bench-{_variant}-{_robot}",
         entry_point="isaaclab.envs:ManagerBasedRLEnv",
         disable_env_checker=True,
         kwargs={
             "default_agent": "rsl_rl",
-            # the runner adds the symmetry
-            "env_cfg_entry_point": f"{_cfg}{_variant.removesuffix('-Sym').replace('-', '')}EnvCfg",
-            "rsl_rl_cfg_entry_point": f"{_cfg}{_variant.replace('-', '')}{_runner}Cfg",
+            "env_cfg_entry_point": f"{_cfg}{_env}EnvCfg",
+            "rsl_rl_cfg_entry_point": f"{_cfg}{_runner}Cfg",
         },
     )
 

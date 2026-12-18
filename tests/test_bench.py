@@ -5,6 +5,7 @@ from typing import cast
 import gymnasium as gym
 import pytest
 from isaaclab.envs import ManagerBasedRLEnvCfg
+from isaaclab.utils import to_dict
 from isaaclab_rl.rsl_rl import RslRlBaseRunnerCfg
 from isaaclab_tasks.core.velocity.velocity_env_cfg import LocomotionVelocityRoughEnvCfg
 from isaaclab_tasks.utils import load_cfg_from_registry
@@ -47,3 +48,29 @@ def test_rma_encodes_the_friction_only_where_it_varies(robot: str) -> None:
     ]
     assert fixed.observations.env_factors.friction is None  # ty: ignore[missing-attribute]
     assert drawn.observations.env_factors.friction is not None  # ty: ignore[missing-attribute]
+
+
+@pytest.mark.parametrize("variant", ["Rough", "Rough-RandFriction"])
+@pytest.mark.parametrize("robot", ["AnymalD", "G1"])
+def test_ppo_and_rma_phase_1_differ_only_in_the_actor(robot: str, variant: str) -> None:
+    ppo, rma = (f"Oamt-Bench-{variant}{suffix}-{robot}" for suffix in ("", "-Rma"))
+    assert to_dict(load_cfg_from_registry(ppo, "env_cfg_entry_point")) == to_dict(
+        load_cfg_from_registry(rma, "env_cfg_entry_point")
+    )
+    ppo_runner, rma_runner = (
+        to_dict(load_cfg_from_registry(task, "rsl_rl_cfg_entry_point")) for task in (ppo, rma)
+    )
+    assert ppo_runner["obs_groups"]["actor"] == ["policy"]
+    for runner in (ppo_runner, rma_runner):
+        del runner["actor"], runner["experiment_name"]
+    del rma_runner["obs_groups"]["env_factors"]  # the RMA actor's extrinsics input
+    assert ppo_runner == rma_runner
+
+
+@pytest.mark.parametrize("variant", ["Rough-Sym", "Rough-RandFriction-Sym"])
+@pytest.mark.parametrize("robot", ["AnymalD", "G1"])
+def test_symmetry_keeps_the_critic_blind(robot: str, variant: str) -> None:
+    # the symmetry function mirrors only `policy`
+    task = f"Oamt-Bench-{variant}-{robot}"
+    runner = cast(RslRlBaseRunnerCfg, load_cfg_from_registry(task, "rsl_rl_cfg_entry_point"))
+    assert runner.obs_groups["critic"] == ["policy"]

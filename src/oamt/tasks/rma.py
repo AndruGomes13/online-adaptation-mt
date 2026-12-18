@@ -1,4 +1,4 @@
-"""The RMA pieces of any robot's benchmark task: the history, the ground scans and the two runners' models."""
+"""The privileged observations of any robot's benchmark task, and RMA's history and two runners' models."""
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
@@ -66,7 +66,7 @@ def add_ground_scans(cfg: LocomotionVelocityRoughEnvCfg, body: str) -> None:
 
 
 def add_privileged(cfg: LocomotionVelocityRoughEnvCfg, body: str) -> None:
-    """Phase 1's `env_factors` (`body`'s mass and CoM, height patch, friction if random) and the critic's scan."""
+    """The critic's and RMA encoder's `env_factors` (`body`'s mass and CoM, height patch, random friction) and scan."""
     factors = EnvFactorsCfg()
     factors.env_factors.params = {"base_body_name": body}
     if cfg.events.physics_material.func is not oamt_mdp.robot_friction:
@@ -76,11 +76,11 @@ def add_privileged(cfg: LocomotionVelocityRoughEnvCfg, body: str) -> None:
     add_ground_scans(cfg, body)
 
 
-RMA_OBS_GROUPS = {
+PRIVILEGED_OBS_GROUPS = {
     "actor": ["policy"],
     "critic": ["policy", "env_factors", "height_scan"],
-    "env_factors": ["env_factors"],
 }
+RMA_OBS_GROUPS = {**PRIVILEGED_OBS_GROUPS, "env_factors": ["env_factors"]}
 RMA_ACTOR = RslRlRmaActorCfg(
     hidden_dims=[512, 256, 128],
     activation="elu",

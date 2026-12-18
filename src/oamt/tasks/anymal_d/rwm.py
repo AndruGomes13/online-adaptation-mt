@@ -233,7 +233,7 @@ class BenchRoughRwmRunnerCfg(BenchRoughPPORunnerCfg):
 
     experiment_name = "anymal_d_bench_rough_rwm"
     run_name = "world_model"
-    # TODO: privileged critic groups (see BenchRoughRandFrictionPPORunnerCfg), in phase 1 only: imagination
+    # TODO: privileged critic groups (`PRIVILEGED_OBS_GROUPS`), in phase 1 only: imagination
     # feeds the critic the world model's predictions, which hold no terrain.
     obs_groups = RWM_OBS_GROUPS
     algorithm: RslRlMbpoPpoAlgorithmCfg = WORLD_MODEL_ALGORITHM
