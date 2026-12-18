@@ -1,0 +1,109 @@
+"""The momentum observer and the eps tuners, without a simulator (they also run on macOS)."""
+
+import math
+
+import torch
+
+from oamt.safe_eps import tuner as tn
+from oamt.safe_eps.observer import GRAVITY, MomentumObserver, margin
+
+
+def _signals(n: int, force: torch.Tensor, margin_: float = 1.0, reward: float = 0.0) -> tn.Signals:
+    return tn.Signals(
+        force=force,
+        margin=torch.full((n,), margin_),
+        reward=torch.full((n,), reward),
+        slip=torch.zeros(n),
+        speed_cmd=torch.full((n,), 0.7),
+    )
+
+
+def test_the_observer_follows_an_external_force_without_differentiating() -> None:
+    """A 50 kg body standing on contacts that carry its weight, pushed by 100 N: r reaches 100 N in ~5 / K."""
+    mass, dt, gain = 50.0, 0.02, 25.0
+    obs = MomentumObserver(1, mass, gain)
+    velocity = torch.zeros(1, 3)
+    contact = -mass * GRAVITY.unsqueeze(0)  # the ground holds the weight
+    ext = torch.tensor([[100.0, 0.0, 0.0]])
+    obs.reset(slice(None), mass * velocity)
+    for _ in range(int(5 / gain / dt) + 1):
+        velocity = velocity + (contact + mass * GRAVITY + ext) / mass * dt
+        r = obs.update(mass * velocity, contact, dt)
+    assert torch.allclose(r, ext, atol=2.0)
+
+
+def test_margin_is_one_upright_and_zero_at_either_limit() -> None:
+    assert margin(torch.tensor([0.0]), torch.tensor([0.55])).item() == 1.0
+    assert abs(margin(torch.tensor([math.radians(50)]), torch.tensor([0.55])).item()) < 1e-6
+    assert abs(margin(torch.tensor([0.0]), torch.tensor([0.25])).item()) < 1e-6
+
+
+def test_conformal_keeps_the_loss_rate_at_its_target_and_eps_at_the_force_quantile() -> None:
+    """Forces U(0, 0.6): eps settles near their 95% quantile and the long-run loss rate is the 5% target."""
+    torch.manual_seed(0)
+    n, steps = 64, 20000
+    t = tn.Conformal(n, "cpu", tn.Bounds(), tn.ConformalCfg(eta=0.01, near_miss=-1.0, critical=-1.0))
+    losses = 0.0
+    for _ in range(steps):
+        t.step(_signals(n, 0.6 * torch.rand(n)), 0.02)
+        losses += t.loss.mean().item()
+    assert abs(losses / steps - 0.05) < 0.005  # ACI: |rate - target| <= (range + eta) / (eta T) = 0.005
+    assert abs(t.eps.mean().item() - 0.57) < 0.05
+
+
+def test_the_backstop_holds_eps_max_after_a_critical_margin() -> None:
+    t = tn.Conformal(1, "cpu", tn.Bounds(), tn.ConformalCfg())
+    t.level[:] = 0.2
+    assert t.step(_signals(1, torch.zeros(1), margin_=0.1), 0.02).item() == 1.0
+    for _ in range(25):
+        t.step(_signals(1, torch.zeros(1)), 0.02)
+    assert t.eps.item() == 1.0  # still within the 1 s hold
+    for _ in range(30):
+        t.step(_signals(1, torch.zeros(1)), 0.02)
+    assert t.eps.item() < 1.0
+
+
+def test_the_cusum_lets_a_transient_pass_and_a_persistent_change_through() -> None:
+    cfg = tn.RareEventCfg(floor=False)
+    lone = tn.RareEvent(1, "cpu", tn.Bounds(), cfg)
+    lone.level[:] = 0.2
+    lone.step(_signals(1, torch.ones(1)), 0.02)  # one step of force above any budget
+    assert lone.level.item() <= 0.2
+    burst = tn.RareEvent(1, "cpu", tn.Bounds(), cfg)
+    burst.level[:] = 0.2
+    for _ in range(25):
+        burst.step(_signals(1, torch.full((1,), 0.9)), 0.02)
+    assert burst.level.item() > 0.4
+
+
+def test_the_floor_decays_only_with_clean_time_in_the_same_state_bin() -> None:
+    cfg = tn.RareEventCfg(detector=False, floor_tau_s=5.0)
+    t = tn.RareEvent(1, "cpu", tn.Bounds(), cfg)
+    t.level[:] = 0.0
+    t.step(_signals(1, torch.zeros(1), margin_=0.1), 0.02)  # severe: floor at eps_max everywhere
+    slow = _signals(1, torch.zeros(1))
+    slow.speed_cmd[:] = 0.1  # another speed bin than the one walked below
+    fast = _signals(1, torch.zeros(1))
+    for _ in range(int(20 / 0.02)):  # 20 s clean at 0.7 m/s
+        t.step(fast, 0.02)
+    assert t.floor(fast).item() < 0.05
+    assert t.floor(slow).item() > 0.95  # never walked slowly since: the floor stays
+
+
+def test_the_bandit_settles_on_the_best_arm() -> None:
+    t = tn.Bandit(8, "cpu", tn.Bounds(), tn.BanditCfg(window_s=0.2, c=0.3))
+    for _ in range(3000):
+        reward = 1.0 - (t.eps - 0.25).abs()  # best at 0.25
+        s = _signals(8, torch.zeros(8))
+        s.reward = reward
+        t.step(s, 0.02)
+    assert (t.mean.argmax(1) == 1).all()
+
+
+def test_probing_relaxes_faster_than_the_passive_tuner_when_clean() -> None:
+    passive = tn.Conformal(1, "cpu", tn.Bounds(), tn.ConformalCfg())
+    probing = tn.Probing(1, "cpu", tn.Bounds(), tn.ProbingCfg())
+    for _ in range(int(10 / 0.02)):
+        passive.step(_signals(1, torch.zeros(1)), 0.02)
+        probing.step(_signals(1, torch.zeros(1)), 0.02)
+    assert probing.level.item() < passive.level.item() - 0.1

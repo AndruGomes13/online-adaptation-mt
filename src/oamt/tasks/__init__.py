@@ -232,7 +232,7 @@ for _id, _cfg in [
     ("Oamt-Eps-Rough-AnymalD", f"{_EPS}:EpsRoughEnvCfg"),
     *(
         (f"Oamt-Eps-Eval-{_ground}-AnymalD", f"{_EPS}:EpsEval{_ground}EnvCfg")
-        for _ground in ("Flat", "Rough", "Slippery", "Heavy", "Soft")
+        for _ground in ("Flat", "Rough", "Slippery", "Heavy", "Soft", "Lane")
     ),
 ]:
     gym.register(

@@ -5,7 +5,7 @@ eps in the policy observation (so in the critic's too) and the push's force in t
 Lab's own velocity pushes go, so eps = 0 means no disturbance at all. A fixed-eps baseline is the same task with
 `env.commands.eps.eps_range=[e,e]`.
 
-Evaluation tasks keep eps and the level apart (both set by the caller), never redraw eps within an episode, fix the
+Evaluation tasks run the blind base (the actor is the same; no height scanners), keep eps and the level apart (both set by the caller), never redraw eps within an episode, fix the
 robot's mass (the observer's nominal) and let the floor decide the friction, as the tiles do.
 """
 
@@ -21,8 +21,9 @@ from isaaclab.utils import configclass
 from isaaclab_tasks.core.velocity import mdp
 
 from oamt.safe_eps.disturbance import EpsilonCommand, EpsilonCommandCfg
+from oamt.safe_eps.lane import LaneTerrainImporterCfg
 from oamt.tasks.anymal_d.bench import (
-    BenchRoughPrivilegedEnvCfg,
+    BenchRoughEnvCfg,
     BenchRoughRandFrictionPrivilegedEnvCfg,
     BenchRoughRandFrictionPrivilegedPPORunnerCfg,
 )
@@ -103,7 +104,7 @@ class EpsPPORunnerCfg(BenchRoughRandFrictionPrivilegedPPORunnerCfg):
 
 
 @configclass
-class EpsEvalRoughEnvCfg(BenchRoughPrivilegedEnvCfg):
+class EpsEvalRoughEnvCfg(BenchRoughEnvCfg):
     """Isaac Lab's rough terrain, robots on every level and type (`terrain.terrain_types` / `terrain_levels`)."""
 
     def __post_init__(self) -> None:
@@ -118,7 +119,7 @@ class EpsEvalRoughEnvCfg(BenchRoughPrivilegedEnvCfg):
 
 
 @configclass
-class EpsEvalFlatEnvCfg(BenchRoughPrivilegedEnvCfg):
+class EpsEvalFlatEnvCfg(BenchRoughEnvCfg):
     floor: tuple[float, float] = ISAAC_FRICTION
 
     def __post_init__(self) -> None:
@@ -162,6 +163,18 @@ class EpsEvalSoftEnvCfg(EpsEvalFlatEnvCfg):
             stiffness=[5.0e3],
             damping=[150.0],
             friction=[ISAAC_FRICTION],
+        )
+
+
+@configclass
+class EpsEvalLaneEnvCfg(EpsEvalFlatEnvCfg):
+    """The regime lane (`oamt.safe_eps.lane`): rigid, soft, slippery, rigid, ramp, plateau along +x."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        terrain = cast(TerrainImporterCfg, self.scene.terrain)
+        self.scene.terrain = LaneTerrainImporterCfg(
+            prim_path=terrain.prim_path, physics_material=terrain.physics_material
         )
 
 

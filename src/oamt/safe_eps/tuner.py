@@ -191,7 +191,8 @@ class RareEvent(Conformal):
         if not self.cfg.floor:
             return self.level
         rows = torch.arange(len(self.bin), device=self.bin.device)
-        floor = self.bounds.eps_max * torch.exp(-self.clean[rows, self.bin] / self.cfg.floor_tau_s)
+        clean = self.clean[rows, self.state_bin(s)]
+        floor = self.bounds.eps_max * torch.exp(-clean / self.cfg.floor_tau_s)
         return torch.maximum(self.level, floor)
 
     def reset(self, ids: torch.Tensor) -> None:
