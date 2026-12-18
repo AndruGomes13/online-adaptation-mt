@@ -40,6 +40,11 @@ def push_force(env: ManagerBasedRLEnv) -> torch.Tensor:
     return term.applied_force_w / term.cfg.max_force
 
 
+def add_push_after_grounds(env: ManagerBasedRLEnv, env_ids: torch.Tensor | None) -> None:
+    """Interval event after the grounds' (which reset the base's wrench, then add their forces): add the push."""
+    cast(EpsilonCommand, env.command_manager.get_term("eps")).write_wrench(add=True)
+
+
 def add_eps(cfg: LocomotionVelocityRoughEnvCfg) -> None:
     """The eps command and its pushes, eps last in the policy observation, the push in `env_factors` if present."""
     cfg.commands.eps = EpsilonCommandCfg()  # ty: ignore[unresolved-attribute]  # the commands cfg takes any term
@@ -51,6 +56,15 @@ def add_eps(cfg: LocomotionVelocityRoughEnvCfg) -> None:
         factors.disturbance = ObsTerm(func=push_force)
     cfg.events.push_robot = None
     cfg.events.base_external_force_torque = None
+    if getattr(cfg.events, "grounds", None) is not None:
+        # the grounds run every step after the commands, resetting the wrench first; this term comes after them
+        cfg.commands.eps.write_wrench = False  # ty: ignore[unresolved-attribute]
+        cfg.events.eps_push = EventTerm(  # ty: ignore[unresolved-attribute]
+            func=add_push_after_grounds,
+            mode="interval",
+            interval_range_s=(0.0, 0.0),
+            is_global_time=True,
+        )
     sensor = cfg.scene.contact_forces
     if sensor is not None:  # the observer averages a control step's contact forces
         sensor.history_length = max(sensor.history_length, cfg.decimation)

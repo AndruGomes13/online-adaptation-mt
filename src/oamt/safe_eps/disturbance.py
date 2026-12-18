@@ -105,7 +105,16 @@ class EpsilonCommand(CommandTerm):
         self.gap -= dt * idle
         if (start := (idle & (self.gap <= 0.0)).nonzero().flatten()).numel():
             self._start(start)
-        self.robot.permanent_wrench_composer.set_forces_and_torques_index(
+        if self.cfg.write_wrench:
+            self.write_wrench(add=False)
+
+    def write_wrench(self, add: bool) -> None:
+        """The push on the base's permanent wrench: set (replacing it) or added to what is there."""
+        composer = self.robot.permanent_wrench_composer
+        write = (
+            composer.add_forces_and_torques_index if add else composer.set_forces_and_torques_index
+        )
+        write(
             forces=self.applied_force_w.unsqueeze(1),
             torques=torch.zeros_like(self.applied_force_w).unsqueeze(1),
             body_ids=self.body_ids,
@@ -142,6 +151,8 @@ class EpsilonCommandCfg(CommandTermCfg):
     body_name: str = "base"
     eps_range: tuple[float, float] = (0.0, 1.0)
     level_is_eps: bool = True  # in training; else the level stays 0 unless set
+    # off where the grounds rewrite the wrench every step: `add_push_after_grounds` adds the push after them
+    write_wrench: bool = True
     max_force: float = 200.0  # [N] at eps = 1, about 0.4 of the ANYmal-D's weight
     rate: float = 0.5  # [1/s] of pushes starting, while none is on
     kind_probs: tuple[float, float, float] = (0.5, 0.35, 0.15)  # shove, gust, load
