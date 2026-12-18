@@ -498,6 +498,15 @@ The lane gives the same picture (13.0 / 9.1 / 5.0 s). Probing speeds up relaxati
 
 **Foot slip warns late and only sometimes.** The ε = 1 policy grips stiffly on μ 0.25 and often falls with little slip beforehand. Full protection where the ε ordering breaks would need a ground estimate before stepping on (perception, or friction estimation from probing steps).
 
+**Would knowing the ground fix it? An oracle bound** (by the review; `peer_checks/ws6/ws6j_*`). The same tuner was gated with the lane's true friction: ε is capped at 0 wherever μ < 0.5 at x + d. Here d = +0.5 m stands for perception, 0 for a perfect estimator at contact, and −0.5 m for an estimator about 0.7 s late. Newton pair, level-0.3 pushes, 24 robots, falls / COT:
+
+| | no gate | d = +0.5 m | d = 0 | d = −0.5 m | fixed ε = 0 | fixed ε = 1 |
+|---|---|---|---|---|---|---|
+| slippery first | 11, 0.74 | 2, 0.87 | 3, 1.47 | 1, 1.51 | 2, 1.23 | 12, 0.75 |
+| soft first | 10, 0.73 | 2, 1.05 | 2, 1.43 | 2, 1.33 | 0, 1.03 | 10, 0.77 |
+
+Knowing the ground's friction, from 0.5 m ahead to 0.5 m late, cuts falls to the safe policy's own level (1–3/24 against 10–12 without). Looking ahead does it at the lowest energy. **The open problem is the ground detector, not the tuner.** This is an oracle bound: no estimator was trained.
+
 ## What was not done, and why
 
 - **Hardware.** No robot was available. `hardware_protocol.md` maps each demo of the handoff to its sim rehearsal and gives a procedure. The deployment loop (exported actor plus tuner) runs at 0.04 ms per step on an M3 Pro.
