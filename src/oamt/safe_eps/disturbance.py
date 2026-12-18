@@ -210,6 +210,7 @@ class EpsilonCommandCfg(CommandTermCfg):
     gust_s: tuple[float, float] = (1.0, 3.0)
     load_s: tuple[float, float] = (2.0, 6.0)
     magnitude: tuple[float, float] = (0.5, 1.0)  # share of level x max_force
-    adversarial: bool = (
-        False  # pushes at the full level, sideways along the base's sway (a rule, not learned)
-    )
+    # pushes at the full level, sideways along the base's sway (a rule, not learned)
+    adversarial: bool = False
+    # a learned adversary's weights (`adversary.py`); empty: none
+    adversary_path: str = ""
