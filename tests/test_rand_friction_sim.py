@@ -80,7 +80,7 @@ def test_rma_reads_the_friction_the_solver_has(robot: str, history_dim: int) -> 
             cast(torch.Tensor, obs[group]) for group in ("env_factors", "height_scan", "history")
         )
         view = env.scene["robot"].root_view
-        kind = ovphysx_tt.SHAPE_FRICTION_AND_RESTITUTION  # ty: ignore[possibly-missing-attribute]
+        kind = ovphysx_tt.SHAPE_FRICTION_AND_RESTITUTION
         materials = wp.to_torch(view.get_attribute(kind))
         mu = materials[..., :2].to(env.device, copy=True)
         env.close()

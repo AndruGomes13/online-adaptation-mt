@@ -28,8 +28,8 @@ from isaaclab.assets import AssetBaseCfg  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg  # noqa: E402
 from isaaclab.managers import ObservationTermCfg  # noqa: E402
 from isaaclab.utils.math import quat_apply_yaw  # noqa: E402
+from isaaclab.visualizers import VisualizerCfg, WindowCfg  # noqa: E402
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper  # noqa: E402
-from isaaclab_visualizers.newton import NewtonRTXVisualizerCfg  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.arena.env import Arena, ArenaVelocityCommand  # noqa: E402
@@ -48,7 +48,7 @@ from oamt.strip.scene import GROUNDS  # noqa: E402
 from oamt.tasks.perception import HEIGHT_OFFSET, height_map, perception_term  # noqa: E402
 
 if TYPE_CHECKING:
-    from isaaclab_visualizers.newton import NewtonRTXVisualizer
+    from isaaclab_visualizers.newton import NewtonGLVisualizer
 
 app = cyclopts.App(help=__doc__)
 EVERY = 2  # env steps per frame: 25 fps at the 50 Hz policy step
@@ -112,7 +112,7 @@ def perceived_points(
 
 
 def _log_perception(
-    visualizer: "NewtonRTXVisualizer", xyz: torch.Tensor, clipped: torch.Tensor
+    visualizer: "NewtonGLVisualizer", xyz: torch.Tensor, clipped: torch.Tensor
 ) -> None:
     """Stage the perceived points as two meshes of cubes: read in range, and clipped."""
     for name, mask, color in (("seen", ~clipped, SEEN), ("clipped", clipped, CLIPPED)):
@@ -122,7 +122,7 @@ def _log_perception(
 
 
 def _log_cubes(
-    visualizer: "NewtonRTXVisualizer",
+    visualizer: "NewtonGLVisualizer",
     name: str,
     centers: torch.Tensor,
     edge: float,
@@ -142,7 +142,7 @@ def _log_cubes(
 
 def arena_goals(
     env: ManagerBasedRLEnv, follow: int
-) -> Callable[["NewtonRTXVisualizer"], None] | None:
+) -> Callable[["NewtonGLVisualizer"], None] | None:
     """A function staging robot `follow`'s goals in the arena for the next frame, or None outside the arena.
 
     Built at the episode's start: a profile's exact track starts from where the robot stands then.
@@ -159,7 +159,7 @@ def arena_goals(
         trail = world(points[:: round(TRAIL_EVERY / SPACING)], 0.02)
         goals = world(paths.points[path[0], paths.stop[path[0]].unique()], 0.05)
 
-        def log_path(visualizer: "NewtonRTXVisualizer") -> None:
+        def log_path(visualizer: "NewtonGLVisualizer") -> None:
             _log_cubes(visualizer, "goal_trail", trail, 0.03, TRAIL)
             _log_cubes(visualizer, "goal_corners", goals, 0.1, GOAL)
             ahead = aim(paths, path, command.index[follow : follow + 1], command.cfg.lookahead)
@@ -168,7 +168,7 @@ def arena_goals(
         return log_path
     if isinstance(command, ArenaVelocityCommand):
 
-        def log_target(visualizer: "NewtonRTXVisualizer") -> None:
+        def log_target(visualizer: "NewtonGLVisualizer") -> None:
             target = world(command.target[follow : follow + 1], 0.1)
             _log_cubes(visualizer, "goal_target", target, 0.15, GOAL)
 
@@ -181,7 +181,7 @@ def arena_goals(
         track = torch.tensor(exact_track(profile, x, y, heading, TRAIL_EVERY), device=origin.device)
         trail = world(track, 0.02)
 
-        def log_track(visualizer: "NewtonRTXVisualizer") -> None:
+        def log_track(visualizer: "NewtonGLVisualizer") -> None:
             _log_cubes(visualizer, "goal_trail", trail, 0.03, TRAIL)
 
         return log_track
@@ -265,7 +265,7 @@ def _add_water(env_cfg: ManagerBasedRLEnvCfg) -> None:
 
 
 def _log_soils(
-    visualizer: "NewtonRTXVisualizer", fields: list[SoilField], env: ManagerBasedRLEnv
+    visualizer: "NewtonGLVisualizer", fields: list[SoilField], env: ManagerBasedRLEnv
 ) -> None:
     """Stage every soil field's current surface, one mesh per env, for the next frame `visualizer` renders."""
     for field in fields:
@@ -324,8 +324,10 @@ def main(
     env_cfg, agent_cfg = task_cfgs(task, physics, device, overrides)
     env_cfg.scene.num_envs = num_envs
     env_cfg.seed = 42  # as oamt-eval
-    env_cfg.sim.visualizer_cfgs = NewtonRTXVisualizerCfg(
-        headless=True, window_width=1280, window_height=720, focal_length=18.0
+    env_cfg.sim.visualizer_cfgs = VisualizerCfg(
+        headless=True,
+        window=WindowCfg(size=(1280, 720)),
+        focal_length=18.0,
     )
     _add_water(env_cfg)
     group = getattr(env_cfg.observations, "perception", None)
@@ -338,7 +340,7 @@ def main(
         )
         base = cast(ManagerBasedRLEnv, env.unwrapped)
         pi = load_policy(env, policy, device)
-        visualizer = cast("NewtonRTXVisualizer", base.sim.visualizers[0])
+        visualizer = cast("NewtonGLVisualizer", base.sim.visualizers[0])
         # started by the wrapper's reset
         fields = [r for r in started_grounds(base) if isinstance(r, SoilField)]
         # only for a policy that reads it: the strip and course build the group for any policy
@@ -373,7 +375,6 @@ def main(
                         _log_perception(visualizer, xyz, clipped)
                         seen = (perceived, values, clipped)
                     frame = visualizer.render_rgb_array()
-                    assert frame is not None
                     if seen is not None:
                         frame = inset(frame, *seen)
                     writer.append_data(frame)

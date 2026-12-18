@@ -23,19 +23,15 @@ import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg  # noqa: E402
 from isaaclab.utils.io import load_yaml  # noqa: E402
-from isaaclab_rl.rsl_rl import (  # noqa: E402
-    RslRlOnPolicyRunnerCfg,
-    RslRlVecEnvWrapper,
-    check_rsl_rl_version,
-    handle_deprecated_rsl_rl_cfg,
-)
+from isaaclab_rl.entrypoints.backends.runner_rsl_rl import create_rsl_rl_runner  # noqa: E402
+from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper  # noqa: E402
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
 from rsl_rl.models import MLPModel  # noqa: E402
 from rsl_rl.utils import resolve_class  # noqa: E402
 from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
-from oamt.cli._rsl_rl import check_overrides, create_rsl_rl_runner, git_commit  # noqa: E402
+from oamt.cli._rsl_rl import check_overrides, git_commit  # noqa: E402
 from oamt.stats import bootstrap_interval  # noqa: E402
 
 REWARD = "Episode_Reward/"
@@ -227,10 +223,7 @@ def task_cfgs(
         overrides=[*([f"physics={physics}"] if physics is not None else []), *overrides],
     )
     check_overrides(env_cfg, agent_cfg, overrides)
-    # Isaac Lab 3.0.0 writes rsl_rl 5 model configs; this rewrites them for the installed rsl_rl 6.
-    agent_cfg = cast(
-        RslRlOnPolicyRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
-    )
+    agent_cfg = cast(RslRlOnPolicyRunnerCfg, agent_cfg)
     env_cfg.sim.device = device
     agent_cfg.device = device  # the runner is built on this; keep it with the env
     return env_cfg, agent_cfg
@@ -351,7 +344,7 @@ def export(
     out = checkpoint.parent / "exported" / checkpoint.name
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)))
-        runner = create_rsl_rl_runner(env, agent_cfg)
+        runner = create_rsl_rl_runner(env, agent_cfg, inference=True)
         runner.load(str(checkpoint), map_location=device)
         runner.export_policy_to_jit(str(out.parent), out.name)
         env.close()

@@ -135,7 +135,7 @@ def test_phase2_learns_and_round_trips(tmp_path: Path) -> None:
         ToyEnv(), _phase2_cfg(), log_dir=str(tmp_path / "adapt"), device="cpu"
     )
     runner.load(str(base_path))
-    assert runner.current_learning_iteration == 0  # a phase-1 checkpoint fills the teacher only
+    assert runner.current_learning_iteration is None  # a phase-1 checkpoint fills the teacher only
     runner.learn(30)
     student = runner.alg.student.eval()
     assert isinstance(student, RMAStudent)

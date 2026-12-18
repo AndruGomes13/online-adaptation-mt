@@ -3,10 +3,13 @@
 Upstream: robotic_world_model `tasks/velocity/config/anymal_d/flat_env_cfg.py` (1a603a1).
 """
 
+from typing import cast
+
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
+from isaaclab.sim import UsdFileCfg
 from isaaclab.utils import configclass
 from isaaclab_tasks.core.velocity import mdp
 from isaaclab_tasks.core.velocity.velocity_env_cfg import (
@@ -34,6 +37,11 @@ def _joints() -> SceneEntityCfg:
 
 def _contacts(body_names: list[str]) -> SceneEntityCfg:
     return SceneEntityCfg("contact_forces", body_names=list(body_names), preserve_order=True)
+
+
+def full_colliders(cfg: LocomotionVelocityRoughEnvCfg) -> None:
+    """Thighs and shanks collide too: Isaac Lab's tasks pick `minimal` (feet and base)."""
+    cast(UsdFileCfg, cfg.scene.robot.spawn).variants = {"Colliders": "full"}
 
 
 def pin_joint_order(cfg: LocomotionVelocityRoughEnvCfg) -> None:

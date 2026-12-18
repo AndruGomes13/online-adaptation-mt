@@ -1,6 +1,6 @@
 """The flat G1 RWM tasks: plain PPO, phase 1, phase 2 and RWM-U offline (as for ANYmal-D).
 
-Isaac Lab's G1 flat task as it is, on its default backend (Newton MuJoCo-Warp), as upstream trains it.
+Isaac Lab's G1 flat task on its default backend (Newton MuJoCo-Warp), as upstream trains it, with four substeps.
 Upstream: robotic_world_model `tasks/velocity/config/g1/` (1a603a1).
 """
 
@@ -14,7 +14,11 @@ from isaaclab.utils.string import resolve_matching_names_values
 from isaaclab_rl.rsl_rl import RslRlMLPModelCfg
 from isaaclab_tasks.core.velocity import mdp
 from isaaclab_tasks.core.velocity.config.g1.flat_env_cfg import G1FlatEnvCfg as IsaacLabG1FlatEnvCfg
-from isaaclab_tasks.core.velocity.velocity_env_cfg import ObservationsCfg
+from isaaclab_tasks.core.velocity.velocity_env_cfg import (
+    LocomotionVelocityRoughEnvCfg,
+    ObservationsCfg,
+    RoughPhysicsCfg,
+)
 
 from oamt.grounds.soil import Foot
 from oamt.rwm.cfg import (
@@ -31,6 +35,13 @@ FEET = ".*_ankle_roll_link"
 FOOT = Foot(FEET, half_size=(0.1016, 0.0327), offset=(0.0359, 0.0, -0.0344))
 
 
+def stable_hands_on_newton(cfg: LocomotionVelocityRoughEnvCfg) -> None:
+    """Four MuJoCo-Warp substeps (1.25 ms): at two, the fingers' PD (kd 10 on 14 g links) diverges and the G1 falls."""
+    physics = cfg.sim.physics
+    assert isinstance(physics, RoughPhysicsCfg)
+    physics.newton_mjwarp.num_substeps = 4
+
+
 @configclass
 class G1FlatEnvCfg(IsaacLabG1FlatEnvCfg):
     foot: Foot = FOOT
@@ -40,6 +51,7 @@ class G1FlatEnvCfg(IsaacLabG1FlatEnvCfg):
         # one joint and body order, the state layout below, under every backend
         self.scene.robot.joint_ordering = "physx"
         self.scene.robot.body_ordering = "physx"
+        stable_hands_on_newton(self)
 
 
 @configclass
@@ -95,6 +107,7 @@ class G1FlatWorldModelEnvCfg(G1FlatEnvCfg):
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        self.observations.policy.height_scan = None  # flat: the scene has no height scanner
         # the world model learns from the observations before a reset (MBPOPPO.process_env_step)
         self.compute_final_obs = True
 

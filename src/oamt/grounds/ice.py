@@ -9,7 +9,7 @@ from isaaclab.sim.spawners.materials import (
     RigidBodyMaterialFragment,
     UsdPhysicsRigidBodyMaterialCfg,
 )
-from isaaclab_physx.sim.spawners.materials import PhysxMaterialCfg
+from isaaclab_ov.sim.spawners.materials import PhysxMaterialCfg
 
 from oamt.grounds.base import GroundCfg, Runtime, add_slab, on_newton, require_flat_floor
 from oamt.grounds.patch import Patch

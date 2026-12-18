@@ -186,7 +186,7 @@ class WalkEventsCfg(EventsCfg):
     reset_sand_history = EventTerm(func=reset_sand_history, mode="reset")
     # every env step; the env sets its params
     grounds = EventTerm(
-        func=GroundsTerm,  # ty: ignore[invalid-argument-type]  # a class term, typed as a function
+        func=GroundsTerm,
         mode="interval",
         interval_range_s=(0.0, 0.0),
         is_global_time=True,

@@ -3,7 +3,8 @@
 Online adaptation of legged-robot policies with learned world models, on Isaac Lab 3 (PhysX and Newton from one task config).
 
 ```bash
-uv sync                      # Python 3.12, Isaac Lab 3.0.0 (kitless PhysX), rsl_rl 6
+git submodule update --init  # Isaac Lab main, in third_party/IsaacLab
+uv sync                      # Python 3.12, Isaac Lab main (kitless PhysX, Newton 1.9), rsl_rl 6.1
 uv run pre-commit install
 export OMNI_KIT_ACCEPT_EULA=YES
 uv run oamt-train --task Oamt-Velocity-Flat-AnymalD --num_envs 4096 --max_iterations 2000

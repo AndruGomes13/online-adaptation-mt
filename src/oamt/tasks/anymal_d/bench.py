@@ -11,7 +11,13 @@ from isaaclab_tasks.core.velocity.config.anymal_d.rough_env_cfg import AnymalDRo
 from isaaclab_tasks.core.velocity.mdp.symmetry import anymal
 
 from oamt.grounds.soil import Foot
-from oamt.tasks.anymal_d.common import FOOT, ObservationsCfgRwm, RewardsCfgTrain, pin_joint_order
+from oamt.tasks.anymal_d.common import (
+    FOOT,
+    ObservationsCfgRwm,
+    RewardsCfgTrain,
+    full_colliders,
+    pin_joint_order,
+)
 from oamt.tasks.bench import blind_on_physx, randomize_friction
 from oamt.tasks.perception import PERCEPTIVE_OBS_GROUPS, add_perception, anymal_symmetric_states
 from oamt.tasks.rma import (
@@ -38,6 +44,7 @@ class BenchRoughEnvCfg(AnymalDRoughEnvCfg):
         super().__post_init__()
         blind_on_physx(self)
         pin_joint_order(self)
+        full_colliders(self)
         # Isaac Lab's symmetry function mirrors in the robot's joint order: PhysX's, which is `JOINT_NAMES`
         self.scene.robot.joint_ordering = "physx"
 

@@ -5,22 +5,18 @@ Upstream: robotic_world_model `eval_newton/src/eval_newton/sand.py` (newton-eval
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import isaaclab.sim as sim_utils
-import newton
 import numpy as np
 import torch
-import warp as wp
 from isaaclab.assets import RigidObjectCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sim import SimulationCfg
 from isaaclab.sim.schemas import CollisionFragment
 from isaaclab.sim.spawners.materials import RigidBodyMaterialFragment
 from isaaclab.utils import replace
-from isaaclab_contrib.coupling import CouplerEntryCfg, CouplerProxyCfg, CouplerProxyMappingCfg
 from isaaclab_newton.assets import MPMObjectCfg
 from isaaclab_newton.physics import (
     MJWarpSolverCfg,
@@ -28,13 +24,17 @@ from isaaclab_newton.physics import (
     NewtonCfg,
     NewtonCollisionPipelineCfg,
 )
+from isaaclab_newton.physics.coupling import (
+    CouplerEntryCfg,
+    CouplerProxyCfg,
+    CouplerProxyMappingCfg,
+)
 from isaaclab_newton.sim.schemas import NewtonCollisionCfg
 from isaaclab_newton.sim.spawners.mpm import MPMGridCfg, MPMParticleMaterialCfg, MPMPointsCfg
 
-# 3.0.0 has no public lattice API; this is the grid spawner's own
+# Isaac Lab has no public lattice API; this is the grid spawner's own
 from isaaclab_newton.sim.spawners.mpm.mpm import _generate_grid_particles  # noqa: PLC2701
-from isaaclab_physx.sim.schemas import PhysxCollisionCfg
-from newton.solvers import SolverImplicitMPM
+from isaaclab_ov.sim.schemas import PhysxCollisionCfg
 
 PARTICLES_PER_AXIS = 2  # per voxel and axis (8 per voxel)
 MAX_SAND_SPEED = 50.0  # [m/s] a faster particle means the MPM simulation of its env has blown up
@@ -52,36 +52,6 @@ SAND_NAME = "sand"  # the scene entity the sand is spawned as
 PHYSX_CONTACT_BAND = 0.002
 
 Vec3 = tuple[float, float, float]
-
-
-_validate_reset = SolverImplicitMPM._validate_reset_warmstart_fields  # noqa: SLF001
-
-
-def _validate_reset_on_shared_grid(
-    self: SolverImplicitMPM, world_mask: wp.array[wp.bool] | None
-) -> tuple[object, ...]:
-    """Newton's check, letting a shared grid reset some worlds when its stress warm start is on the particles.
-
-    The check refuses any grid-backed warm start, but a particle warm start never reads its grid stress field back.
-    """
-    if self._stress_warmstart in ("grid", "smoothed"):
-        return _validate_reset(self, world_mask)
-    data = self._last_step_data
-    stress, data.ws_stress_field = data.ws_stress_field, None
-    try:
-        return _validate_reset(self, world_mask)
-    finally:
-        data.ws_stress_field = stress
-
-
-# Drop once newton#6017 is released. Checked against these versions' source: another may read the field back
-if newton.__version__ in ("1.6.1", "1.9.0"):
-    SolverImplicitMPM._validate_reset_warmstart_fields = _validate_reset_on_shared_grid  # noqa: SLF001
-else:
-    warnings.warn(
-        f"Newton {newton.__version__}: MPM sand on a shared grid cannot reset single envs",
-        stacklevel=1,
-    )
 
 
 @dataclass(frozen=True)
@@ -185,13 +155,11 @@ def add_sand(
             voxel_size=sand.voxel_size,
             max_iterations=MPM_MAX_ITERATIONS,
             collider_basis="pic27",
-            # per-env resets on a shared grid need the particle warm start and `_validate_reset_on_shared_grid`
-            separate_worlds=False,
-            warmstart_mode="particles",
+            separate_worlds=True,  # one grid per env, so `reset_sand_history` can reset single envs
         ),
         all_particles=True,
         include_child_joints=False,
-        substeps=1,  # with more, Newton 1.6.1 feeds back only 1 / substeps of the load (newton#5517)
+        substeps=1,  # with more, Newton feeds back only 1 / substeps of the load (newton#5517, fixed after 1.9.0)
         in_place=True,
     )
     proxy = CouplerProxyMappingCfg(
@@ -205,7 +173,7 @@ def add_sand(
         solver_cfg=CouplerProxyCfg(
             entries=[rigid_entry, mpm_entry], proxies=[proxy], iterations=COUPLING_ITERATIONS
         ),
-        collision_cfg=NewtonCollisionPipelineCfg(soft_contact_max=0),
+        collision_cfg=NewtonCollisionPipelineCfg(soft_contact_max=0, max_triangle_pairs=1_000_000),
         soft_contact_cfg=rigid.soft_contact_cfg,
         default_shape_cfg=rigid.default_shape_cfg,
         num_substeps=1,

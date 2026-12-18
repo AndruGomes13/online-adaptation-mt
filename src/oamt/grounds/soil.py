@@ -32,7 +32,9 @@ from oamt.grounds.base import (
 )
 from oamt.grounds.patch import Patch
 from oamt.grounds.soil_kernels import carve, rise
+from oamt.newton_sim import newton_backend
 from oamt.terrain.heightmap import bilinear
+from oamt.terrain.mujoco_contacts import prioritize_shapes
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedEnvCfg
@@ -137,11 +139,8 @@ class SoilField(Runtime):
     """The soil surface of every env, kept in the height fields' elevations: carved under the feet, risen back."""
 
     def __init__(self, env: ManagerBasedEnv, patch: Patch, cfg: SoilCfg) -> None:
-        from isaaclab_newton.physics import NewtonManager  # noqa: PLC0415
-
-        from oamt.terrain.mujoco_contacts import prioritize_shapes  # noqa: PLC0415
-
-        model = NewtonManager.get_model()
+        model = newton_backend().model
+        assert model is not None  # typed optional: NewtonBackend.close() clears it
         assert model.heightfield_elevations is not None and model.heightfield_data is not None
         assert model.shape_heightfield_index is not None
         label = f"{patch.name}_soil"

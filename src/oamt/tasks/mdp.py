@@ -115,8 +115,7 @@ class robot_friction(ManagerTermBase):  # noqa: N801  # Isaac Lab names term cla
 
         self.static.uniform_(*static_friction_range)
         self.dynamic.uniform_(*dynamic_friction_range).clamp_(max=self.static)
-        # guarded upstream for older ovphysx wheels, so possibly missing to the type checker
-        kind = ovphysx_tt.SHAPE_FRICTION_AND_RESTITUTION  # ty: ignore[possibly-missing-attribute]
+        kind = ovphysx_tt.SHAPE_FRICTION_AND_RESTITUTION
         # (envs, shapes, [static, dynamic, restitution])
         materials = wp.to_torch(self.robot.root_view.get_attribute(kind))
         materials[..., 0] = self.static.to(materials.device).unsqueeze(-1)
