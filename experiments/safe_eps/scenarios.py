@@ -421,7 +421,8 @@ def main(
                 if step == 0:  # each robot starts on the member its first eps selects
                     fam_k = target
                 lower = fam_eps[(fam_k - 1).clamp(min=0)]
-                down = (target < fam_k) & (term.eps <= lower - 0.05)
+                # member 0 (eps 0) is reachable once the tuner's eps reaches 0 (found by the independent review)
+                down = (target < fam_k) & (term.eps <= (lower - 0.05).clamp(min=0.0))
                 fam_k = torch.where((target > fam_k) | down, target, fam_k)
                 k = fam_k
                 term.eps[:] = torch.where(tuned, fam_eps[k], term.eps)
