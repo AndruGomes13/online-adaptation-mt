@@ -47,7 +47,7 @@ class Scenario:
     schedule: list[tuple[float, float, float]] = field(default_factory=lambda: [(0.0, 0.0, 0.0)])
     lane: bool = False  # walk the regime lane instead of flat ground
     rare_rate: float = 0.0  # [1/s] Poisson rate of injected severe shoves
-    rare_force: float = 1.0  # share of max force
+    rare_force: float = 1.25  # share of max force: past the whole budget (a severe event)
     rare_s: float = 0.3  # [s]
     false_rate: float = 0.0  # [1/s] of fake observer spikes (no force)
     false_s: float = 0.1  # [s]
@@ -102,6 +102,7 @@ TUNER_SETS: dict[str, dict[str, object]] = {
         "rare_full": tn.RareEventCfg(),
         "rare_no_floor": tn.RareEventCfg(floor=False),
         "rare_no_detector": tn.RareEventCfg(detector=False),
+        "rare_persist": tn.RareEventCfg(severe_force_s=0.25),
         "oracle": tn.OracleCfg(),
     },
     "ws5": {
@@ -290,7 +291,7 @@ def main(
             k: z()
             for k in (
                 "steps", "eps", "lin", "rew", "exceed", "obs_loss", "near", "backstop", "over_cons",
-                "calm_s", "false_tight", "osc", "lvl",
+                "calm_s", "false_tight", "osc", "lvl", "exceed_big",
             )
         }  # fmt: skip
         alive = torch.ones(n, dtype=torch.bool, device=dev)
@@ -311,6 +312,8 @@ def main(
         traces: list[dict[str, object]] = []
         trace_mask = (ar % replicas) < 2
         x0 = robot.data.root_pos_w.torch[:, 0].clone()
+        x_last = torch.full((n,), START, device=dev)
+        t_relax = torch.full((n,), math.nan, device=dev)  # first time eps <= need + 0.1
 
         def close_events(ids: torch.Tensor) -> None:
             for i in ids.tolist():
@@ -422,7 +425,9 @@ def main(
                 backstop[idx] = t_.backstop
             term.set_eps(new_eps)
             # metrics of the step just taken, judged against the eps applied during it
-            exceed = true_f.norm(dim=1) > applied * f_max + 1e-3
+            # above the budget by more than the tuner's 2 N deadband, and by more than 20 N
+            exceed = true_f.norm(dim=1) > (applied + 0.01) * f_max
+            exceed_big = true_f.norm(dim=1) > (applied + 0.1) * f_max
             obs_loss = (force_obs > applied + 0.01) | (signals.margin < 0.5)
             calm = (need_now == 0) & (t > 5.0)
             g = going.float()
@@ -432,6 +437,10 @@ def main(
             acc["lin"] += g * (cmd[:, :2] - data.root_lin_vel_b.torch[:, :2]).norm(dim=1)
             acc["rew"] += g * rewards
             acc["exceed"] += g * exceed
+            acc["exceed_big"] += g * exceed_big
+            relaxed = going & t_relax.isnan() & (applied <= need_now + 0.1)
+            t_relax = torch.where(relaxed, t, t_relax)
+            x_last = torch.where(going, data.root_pos_w.torch[:, 0] - x0 + START, x_last)
             acc["obs_loss"] += g * obs_loss
             acc["near"] += g * (signals.margin < 0.5)
             acc["backstop"] += g * backstop
@@ -484,7 +493,7 @@ def main(
                 close_events(ended.nonzero().flatten())
             alive &= ~ended
             step += 1
-        x_end = robot.data.root_pos_w.torch[:, 0] - x0 + START
+        x_end = x_last
         env.close()
 
     output.mkdir(parents=True, exist_ok=True)
@@ -499,6 +508,8 @@ def main(
                 "steps": int(steps), "mean_eps": acc["eps"][i].item() / steps,
                 "mean_need": acc["lvl"][i].item() / steps, "lin_err": acc["lin"][i].item() / steps,
                 "reward_rate": acc["rew"][i].item() / (steps * dt), "exceed_rate": acc["exceed"][i].item() / steps,
+                "exceed_big_rate": acc["exceed_big"][i].item() / steps,
+                "t_relax": t_relax[i].item(),
                 "obs_loss_rate": acc["obs_loss"][i].item() / steps, "near_miss_rate": acc["near"][i].item() / steps,
                 "backstop_rate": acc["backstop"][i].item() / steps,
                 "over_conservative_s": acc["over_cons"][i].item(), "calm_s": acc["calm_s"][i].item(),

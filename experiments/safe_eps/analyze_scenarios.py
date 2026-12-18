@@ -70,6 +70,7 @@ def summarize(
         "mean_eps": float(np.sum(w * [f(r["mean_eps"]) for r in runs])),
         "mean_need": float(np.sum(w * [f(r["mean_need"]) for r in runs])),
         "exceed_rate": float(np.sum(w * [f(r["exceed_rate"]) for r in runs])),
+        "exceed_big_rate": float(np.sum(w * [f(r.get("exceed_big_rate", "nan")) for r in runs])),
         "obs_loss_rate": float(np.sum(w * [f(r["obs_loss_rate"]) for r in runs])),
         "near_miss_rate": float(np.sum(w * [f(r["near_miss_rate"]) for r in runs])),
         "backstop_rate": float(np.sum(w * [f(r["backstop_rate"]) for r in runs])),
@@ -84,6 +85,9 @@ def summarize(
         if len(ret) and not np.all(np.isnan(ret))
         else math.nan,
         "retighten_never": float(np.mean(np.isnan(ret))) if len(ret) else math.nan,
+        "t_relax_med_s": float(np.nanmedian([f(r.get("t_relax", "nan")) for r in runs]))
+        if any(not math.isnan(f(r.get("t_relax", "nan"))) for r in runs)
+        else math.nan,
         "events": len(sched),
         "inj_events": len(inj),
         "inj_peak_eps": float(np.mean([f(e["peak_eps"]) for e in inj])) if inj else math.nan,
@@ -143,11 +147,11 @@ def write(path: Path, rows: list[dict[str, object]]) -> None:
 def report(path: Path, table: list[dict[str, object]]) -> None:
     cols = [
         ("fall_rate", "falls", ".2f"), ("track_err", "track err", ".3f"), ("mean_eps", "mean ε", ".2f"),
-        ("mean_need", "need", ".2f"), ("exceed_rate", "F>ε", ".3f"), ("obs_loss_rate", "loss", ".3f"),
+        ("mean_need", "need", ".2f"), ("exceed_rate", "F>ε", ".3f"), ("exceed_big_rate", "F>ε+20N", ".3f"), ("obs_loss_rate", "loss", ".3f"),
         ("near_miss_rate", "near miss", ".3f"), ("backstop_rate", "backstop", ".3f"),
         ("false_tight_per_min", "false tight/min", ".2f"), ("osc_per_min", "osc/min", ".2f"),
         ("over_cons_share", "over-cons", ".2f"), ("retighten_med_s", "retighten s", ".2f"),
-        ("retighten_never", "never", ".2f"), ("inj_peak_eps", "inj peak ε", ".2f"),
+        ("retighten_never", "never", ".2f"), ("t_relax_med_s", "relax s", ".1f"), ("inj_peak_eps", "inj peak ε", ".2f"),
         ("regret_track", "regret track", "+.3f"), ("regret_falls", "regret falls", "+.2f"),
     ]  # fmt: skip
     lines = ["# Scenario results", ""]

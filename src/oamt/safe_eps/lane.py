@@ -23,7 +23,7 @@ REGIMES: list[Segment] = [
     ("slippery", 8.0, 0.0, 0.0, 0.25, 0.0),
     ("rigid2", 6.0, 0.0, 0.0, 0.8, 0.0),
     ("ramp", 6.0, 0.0, 0.0, 0.8, 0.9),  # 15% grade
-    ("plateau", 12.0, 0.0, 0.0, 0.8, 0.0),
+    ("plateau", 30.0, 0.0, 0.0, 0.8, 0.0),  # long enough that no robot reaches the end in 70 s
 ]
 START = 1.0  # [m] the robots' x at the start, on the first segment
 
