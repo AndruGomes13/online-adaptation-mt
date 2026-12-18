@@ -556,6 +556,17 @@ With no pushes everyone has 0 falls, and the gate's COT is 0.56, the same as ung
 - **For this pair the gate is an energy win:** ε = 1 is costly under pushes, and the gate puts ε = 0 on the slippery segment (COT 0.66–0.67 against 1.04–1.27 ungated).
 - **The reversal's size depends on the task:** μ 0.2 with random commands against μ 0.25 walking straight takes the seed-43 pair's ε = 1 from 0.90 falls to under 0.05.
 
+**The detector on an unseen lane layout** (seed-42 Newton pair, eval seed 3, detector unchanged; `peer_checks/ws6/ws6k_variant`, `lane_variant.py`). The layout: rigid 8 m → μ 0.2 for 5 m → rigid 4 m → a stiffer soft block (k 1e4) for 6 m → μ 0.3 for 5 m → plateau. Falls out of 24, almost all on the μ 0.2 patch, with COT:
+
+| | fixed ε = 0 | fixed ε = 1 | hybrid + probing, no gate | friction oracle | learned gate |
+|---|---|---|---|---|---|
+| no pushes | 21, 3.68 | 17, 0.77 | 19, 0.89 | 14, 3.76 | **12**, 3.77 |
+| level-0.3 pushes | 16, 3.25 | 22, 0.89 | 23, 0.91 | 14, 3.34 | **10**, 3.54 |
+
+- **μ 0.2 over 5 m is past both policies:** even fixed ε = 0 mostly falls.
+- **The learned gate transfers** to a new friction, a stiffer soft block and a new order, and it has the fewest falls of any tuner, ahead of both fixed policies and the oracle.
+- **It cannot make safe a ground that no member of the family can walk.** The COT of about 3.5 on the ε = 0 runs comes from sliding on μ 0.2, not from the gait.
+
 ## What was not done, and why
 
 - **Hardware.** No robot was available. `hardware_protocol.md` maps each demo of the handoff to its sim rehearsal and gives a procedure. The deployment loop (exported actor plus tuner) runs at 0.04 ms per step on an M3 Pro.
