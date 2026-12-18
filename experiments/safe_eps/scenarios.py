@@ -75,6 +75,13 @@ SCENARIOS = {
     # Workstream 4
     "relax": Scenario(90.0, [(0.0, 0.25, 0.0)]),
     "relax_lane": Scenario(70.0, [(0.0, 0.25, 0.0)], lane=True),
+    # hard: long stretches at the top of the budget and past it, a heavy payload
+    "hard_steps": Scenario(
+        80.0,
+        [(0.0, 0.0, 0.0), (15.0, 1.0, 0.0), (35.0, 0.0, 0.0), (50.0, 1.25, 0.0), (60.0, 0.0, 0.0)],
+    ),
+    "hard_push": Scenario(60.0, [(0.0, 0.0, 0.0), (10.0, 0.75, 0.0), (40.0, 0.0, 0.0)]),
+    "hard_payload": Scenario(60.0, [(0.0, 0.25, 0.0), (15.0, 0.25, 150.0), (40.0, 0.25, 0.0)]),
 }
 
 CONFORMAL = tn.ConformalCfg()
@@ -97,6 +104,15 @@ TUNER_SETS: dict[str, dict[str, object]] = {
         "rare_no_detector": tn.RareEventCfg(detector=False),
         "oracle": tn.OracleCfg(),
     },
+    "ws5": {
+        **{f"fixed{e:.2f}": e for e in (0.0, 0.25, 0.5, 0.75, 1.0)},
+        "conformal": CONFORMAL,
+        "conformal_fast": tn.ConformalCfg(eta=0.05),
+        "rare_full": tn.RareEventCfg(),
+        "binary": tn.BinaryCfg(),
+        "bandit": tn.BanditCfg(),
+        "oracle": tn.OracleCfg(),
+    },
     "ws4": {
         "conformal": CONFORMAL,
         "probing": tn.ProbingCfg(),
@@ -110,6 +126,7 @@ SET_SCENARIOS = {
     "ws3": ["rare_60", "rare_20", "rare_8", "false_alarm", "adversarial", "regime"],
     "ws4": ["relax"],
     "ws4_lane": ["relax_lane"],
+    "ws5": ["hard_steps", "hard_push", "hard_payload"],
 }
 
 
@@ -146,6 +163,7 @@ def main(
     set_: str = "ws2",
     scenarios: tuple[str, ...] = (),
     extra: tuple[str, ...] = (),
+    family: tuple[str, ...] = (),
     replicas: int = 24,
     force_noise: float = 0.0,
     seed: int = 0,
@@ -160,6 +178,8 @@ def main(
         set_: Tuner set and its scenarios: ws2, ws2_lane (ws2's tuners), ws3, ws4, ws4_lane.
         scenarios: Instead of the set's scenarios.
         extra: `label=path@eps`: another policy reading a fixed eps, run on the same scenarios.
+        family: `label=path@eps`, one per trained eps: then the tuners drive this family instead of `policy`, each
+            step acting with the member of the smallest eps at or above the tuner's (the budget then applied).
         replicas: Robots per (scenario, tuner).
         force_noise: [N] std of Gaussian noise on the measured contact force, per axis and step.
         seed: Seed.
@@ -210,6 +230,12 @@ def main(
         )[block_of]
         term.eps_fixed = torch.where(fixed_extra.isnan(), torch.ones_like(fixed_extra), fixed_extra)
         term.level_fixed = torch.zeros(n, device=dev)
+        tuned = fixed_extra.isnan()  # envs whose eps a tuner sets
+        members = sorted(
+            (float(e.rpartition("@")[2]), e.split("=", 1)[1].rpartition("@")[0]) for e in family
+        )
+        fam_eps = torch.tensor([e for e, _ in members], device=dev)
+        fam_policies = [load_policy(env, p, device) for _, p in members]
         paths = sorted({b[2] for b in blocks})
         loaded = {p: load_policy(env, p, device) for p in paths}
         policy_masks = [
@@ -351,10 +377,21 @@ def main(
                 if isinstance(t_, tn.Oracle):
                     t_.level = need[idx]
             # act
-            obs["policy"][:, -1] = term.eps
             actions = torch.zeros(n, base.action_manager.total_action_dim, device=dev)
+            if members:
+                # the family member at or above the tuner's eps: its eps is the budget applied
+                k = torch.searchsorted(fam_eps, term.eps - 1e-6).clamp(max=len(members) - 1)
+                term.eps[:] = torch.where(tuned, fam_eps[k], term.eps)
+            obs["policy"][:, -1] = term.eps
             for p, mask in policy_masks:
-                actions[mask] = loaded[p](obs[mask])
+                if members:
+                    mask = mask & ~tuned
+                if mask.any():
+                    actions[mask] = loaded[p](obs[mask])
+            for j, member in enumerate(fam_policies):
+                mask = tuned & (k == j) if members else torch.zeros_like(tuned)
+                if mask.any():
+                    actions[mask] = member(obs[mask])
             true_f = term.applied_force_w.clone()
             cmd = cmd_term.command.clone()
             obs, rewards, dones, extras = env.step(actions)
