@@ -542,6 +542,20 @@ Newton pair, eval seed 2 (unseen), falls / COT:
 - **At μ 0.35 nobody falls,** so the reversal only appears below about μ 0.3.
 - **Caveat:** the detector was trained and tested on one lane geometry, one soft block and one policy pair. Generalizing it would need more varied data.
 
+**The detector on an unseen policy pair** (the seed-43 Newton pair, eval seed 2; `peer_checks/ws6/ws6k_s43_*`). Level-0.3 pushes, falls / COT:
+
+| | fixed ε = 0 | fixed ε = 1 | hybrid + probing, no gate | friction oracle | learned gate |
+|---|---|---|---|---|---|
+| soft first | 0, 0.56 | 1, 1.11 | 2, 1.04 | 0, 0.62 | 0, 0.66 |
+| slippery first | 0, 0.58 | 0, 1.39 | 0, 1.27 | 1, 0.64 | 1, 0.67 |
+
+With no pushes everyone has 0 falls, and the gate's COT is 0.56, the same as ungated.
+
+- **On this lane (μ 0.25, walking straight at 0.7 m/s) this pair's ε = 1 policy hardly falls,** although on slippery PhysX (μ 0.2, random commands) it falls 0.90. So this test cannot show fall prevention.
+- **The detector transfers to an unseen policy pair** without false-alarm cost or added falls (0–1/24).
+- **For this pair the gate is an energy win:** ε = 1 is costly under pushes, and the gate puts ε = 0 on the slippery segment (COT 0.66–0.67 against 1.04–1.27 ungated).
+- **The reversal's size depends on the task:** μ 0.2 with random commands against μ 0.25 walking straight takes the seed-43 pair's ε = 1 from 0.90 falls to under 0.05.
+
 ## What was not done, and why
 
 - **Hardware.** No robot was available. `hardware_protocol.md` maps each demo of the handoff to its sim rehearsal and gives a procedure. The deployment loop (exported actor plus tuner) runs at 0.04 ms per step on an M3 Pro.
