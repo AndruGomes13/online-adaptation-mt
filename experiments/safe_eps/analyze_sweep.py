@@ -110,6 +110,32 @@ def bh(pvalues: list[float], q: float = 0.05) -> list[bool]:
     return [i in keep for i in range(len(pvalues))]
 
 
+def trend(groups: list[list[tuple[float, int]]]) -> dict[str, float]:
+    """Cochran-Armitage test of falls against eps, stratified (summed over strata, here the levels).
+
+    Each stratum is a list of (eps, fell). z < 0: falls decrease as eps grows (the ordering holds); z > 0: they
+    increase. `slope`: the stratum-weighted least-squares change of the fall rate from eps 0 to 1.
+    """
+    num = var = sxy = sxx = 0.0
+    for g in groups:
+        if len(g) < 2:
+            continue
+        x = np.array([e for e, _ in g])
+        y = np.array([f for _, f in g], dtype=float)
+        p = y.mean()
+        xc = x - x.mean()
+        num += float((xc * y).sum())
+        var += float(p * (1 - p) * (xc**2).sum())
+        sxy += float((xc * (y - p)).sum())
+        sxx += float((xc**2).sum())
+    z = num / math.sqrt(var) if var > 0 else 0.0
+    return {
+        "z": z,
+        "p_two_sided": math.erfc(abs(z) / math.sqrt(2)),
+        "slope": sxy / sxx if sxx else 0.0,
+    }
+
+
 def violations(cells: dict[float, list[dict[str, object]]]) -> list[dict[str, object]]:
     """Every pair eps_i < eps_j in one cell group, falls paired by (replica, episode): the same tile and repeat.
 
@@ -205,6 +231,27 @@ def main(argv: list[str]) -> None:
                     if not (p["fall_lo"] == p["fall_hi"] and p["fall_lo"] in (0.0, 1.0))
                 ]
                 rejected = bh([float(p["p"]) for p in pairs])
+                strata = []
+                for level in sorted({float(r["level"]) for r in rows}):
+                    strata.append(
+                        [
+                            (float(r["eps"]), int(r["fell"]))
+                            for r in rows
+                            if str(r["policy"]) in members
+                            and float(r["level"]) == level
+                            and split in ("all", r["terrain"])
+                        ]
+                    )
+                tr = trend(strata)
+                hard = trend(
+                    [
+                        g
+                        for g, level in zip(
+                            strata, sorted({float(r["level"]) for r in rows}), strict=True
+                        )
+                        if level >= 0.75
+                    ]
+                )
                 for p, rej in zip(pairs, rejected, strict=True):
                     pair_rows.append(
                         {
@@ -222,6 +269,8 @@ def main(argv: list[str]) -> None:
                         "fall_worse_p05": sum(float(p["p"]) < 0.05 for p in pairs),
                         "expected_false_p05": round(0.05 * len(informative), 1),
                         "fall_worse_bh": sum(rejected), "margin_worse": sum(p["margin_worse"] for p in pairs),
+                        "trend_z": round(tr["z"], 2), "trend_p": tr["p_two_sided"], "trend_slope": round(tr["slope"], 3),
+                        "trend_hard_z": round(hard["z"], 2), "trend_hard_slope": round(hard["slope"], 3),
                     }
                 )  # fmt: skip
     write_csv(out / "summary.csv", table)
@@ -399,14 +448,19 @@ def report(
         "Informative pairs: not both 0% or both 100%. Margin worse: the 10% quantile of the episode minimum margin is "
         "lower at eps_j.",
         "",
-        "| ground | family | terrain | pairs | informative | falls worse | p<0.05 (expected by chance) | BH | margin worse |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "Trend: stratified Cochran-Armitage over all eps (strata = levels); z < 0 means fewer falls at larger eps; slope "
+        "= change of the fall rate from eps 0 to 1; 'hard' = levels 0.75 and up only.",
+        "",
+        "| ground | family | terrain | pairs | informative | falls worse | p<0.05 (expected by chance) | BH | margin worse "
+        "| trend z | trend p | slope | hard z | hard slope |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in mono:
         lines.append(
             f"| {r['ground']} | {r['family']} | {r['terrain']} | {r['pairs']} | {r['informative']} | "
             f"{r['fall_worse']} | {r['fall_worse_p05']} ({r['expected_false_p05']}) | {r['fall_worse_bh']} | "
-            f"{r['margin_worse']} |"
+            f"{r['margin_worse']} | {r['trend_z']} | {r['trend_p']:.3f} | {r['trend_slope']:+.3f} | "
+            f"{r['trend_hard_z']} | {r['trend_hard_slope']:+.3f} |"
         )
     lines += [
         "",

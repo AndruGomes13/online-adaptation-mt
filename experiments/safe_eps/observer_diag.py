@@ -1,5 +1,6 @@
-"""Why the momentum observer drifts after ~60 s: robots walk 100 s undisturbed; per second, the observer's residual per
-axis, the momentum and its finite-difference rate, the measured contact force, the weight, and the base position.
+"""Why the momentum observer drifted after ~60 s (fixed: the sensor timestamps, see `tasks.for_evaluation`).
+
+Robots walk 100 s undisturbed; per second, the observer's residual per axis, the momentum and its finite-difference rate, the measured contact force, the weight, and the base position.
 
     uv run experiments/safe_eps/observer_diag.py <cond ckpt> out.csv [--speed 0.7]
 """
