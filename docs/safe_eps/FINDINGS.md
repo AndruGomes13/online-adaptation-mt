@@ -172,7 +172,7 @@ The error is mostly lag at push onsets, because the observer's time constant is 
   - analysis: `logs/res/an_scen/scenarios.md`;
   - ε(t) traces: `logs/res/an_scen/trace_<set>_<scenario>.png`. The clearest one is `trace_ws5_family_hard_steps.png`.
 
-**The guarantee holds as stated.** Across all 40 (scenario, conformal-variant) cells, the observed loss rate stays at or under 4.8%. The bound allows up to 5% + (1 + η)/(ηT), which is 6.7% for 60 s runs. The *true* exceedance (force above the budget by more than 2 N) runs 0–4%. Above the budget by more than 20 N it runs 0–3.8%. Most of it sits at push onsets, before ε can rise. A shove shorter than the observer lag plus a few control steps is always outside the budget, unless ε was already high.
+**The guarantee holds as stated.** Across all 114 (scenario, tuner) cells of the conformal family (conformal, fast, force-only, the rare-event variants, probing), the observed loss rate stays at or under 4.8%. `conformal_slack` is left out: its own loss has a 30 N deadband, so this metric does not apply to it. The bound allows up to 5% + (1 + η)/(ηT), which is 6.7% for 60 s runs. The *true* exceedance (force above the budget by more than 2 N) reaches at most 4.8%, and at most 4.4% by more than 20 N. Most of it sits at push onsets, before ε can rise. A shove shorter than the observer lag plus a few control steps is always outside the budget, unless ε was already high.
 
 **Pooled falls** (Wilson 95% intervals):
 
