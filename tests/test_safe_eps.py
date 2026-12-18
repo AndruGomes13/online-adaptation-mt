@@ -147,6 +147,17 @@ def test_a_fall_scores_its_arm_below_every_other() -> None:
     assert t.mean[0, arm] < t.mean[0].max()
 
 
+def test_repeated_falls_keep_the_scores_finite() -> None:
+    t = tn.Bandit(1, "cpu", tn.Bounds(), tn.BanditCfg(window_s=0.1))
+    for _ in range(5 * 5):
+        s = _signals(1, torch.zeros(1))
+        s.reward = 0.02 - 0.01 * t.eps
+        t.step(s, 0.02)
+    for _ in range(50):
+        t.reset(torch.tensor([0]))
+    assert t.mean.isfinite().all() and t.ucb(torch.tensor([0])).isfinite().all()
+
+
 def test_probing_relaxes_faster_than_the_passive_tuner_when_clean() -> None:
     passive = tn.Conformal(1, "cpu", tn.Bounds(), tn.ConformalCfg())
     probing = tn.Probing(1, "cpu", tn.Bounds(), tn.ProbingCfg())

@@ -358,10 +358,11 @@ class Bandit(Tuner):
         order = torch.arange(len(self.cfg.arms), device=count.device).float()
         return torch.where(count == 0, 1e9 + order, self.mean[rows] + bonus)
 
-    def score(self, rows: torch.Tensor, value: torch.Tensor) -> None:
+    def score(self, rows: torch.Tensor, value: torch.Tensor, fell: bool = False) -> None:
         arm = self.arm[rows]
-        self.low[rows] = torch.minimum(self.low[rows], value)
-        self.high[rows] = torch.maximum(self.high[rows], value)
+        if not fell:  # the range comes from fall-free windows only, so fall scores cannot compound
+            self.low[rows] = torch.minimum(self.low[rows], value)
+            self.high[rows] = torch.maximum(self.high[rows], value)
         c = self.count[rows, arm] + 1
         delta = value - self.mean[rows, arm]
         self.count[rows, arm] = c
@@ -388,7 +389,7 @@ class Bandit(Tuner):
         spread = (self.high[ids] - self.low[ids]).nan_to_num(0.0, posinf=0.0, neginf=0.0)
         fallback = self.acc[ids] / (self.cfg.window_s / getattr(self, "dt", 0.02)) - 1.0
         value = torch.where(self.low[ids].isfinite(), self.low[ids] - spread - 1e-6, fallback)
-        self.score(ids, value)
+        self.score(ids, value, fell=True)
         self.eps[ids] = self.arms[self.arm[ids]]
 
 
