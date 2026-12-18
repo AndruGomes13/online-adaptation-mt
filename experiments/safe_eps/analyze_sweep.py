@@ -278,6 +278,7 @@ def main(argv: list[str]) -> None:
     write_csv(out / "monotonicity_pairs.csv", pair_rows)
     plot_falls(out, grounds, table, cond)
     plot_pareto(out, [g for g, _, _ in grounds], table, cond)
+    plot_trend(out, mono_rows)
     report(out, table, mono_rows, cond)
 
 
@@ -310,49 +311,84 @@ def plot_by_level(
     label: str,
     ylim: tuple[float, float] | None,
 ) -> None:
-    """`metric` against the true level, one line per eps; the conditioned policy on top, the fixed family below."""
+    """`metric` against the true level, one line per eps: per ground, the conditioned policy above the fixed family."""
+    cols = min(5, len(grounds))
+    blocks = math.ceil(len(grounds) / cols)
     fig, axes = plt.subplots(
-        2, len(grounds), figsize=(3.2 * len(grounds), 5.6), sharey=True, squeeze=False
+        2 * blocks, cols, figsize=(3.0 * cols, 2.5 * 2 * blocks), sharey=True, squeeze=False
     )
+    for ax in axes.flat:
+        ax.set_visible(False)
     for j, (ground, _, _) in enumerate(grounds):
         for i, family in enumerate(("conditioned", "fixed")):
-            ax = axes[i, j]
+            ax = axes[2 * (j // cols) + i, j % cols]
+            ax.set_visible(True)
             style(ax)
             rows = [
                 r
                 for r in table
                 if r["ground"] == ground and ((r["policy"] == cond) == (family == "conditioned"))
             ]
-            eps_values = sorted({float(r["eps"]) for r in rows})
-            for e in eps_values:
+            for e in sorted({float(r["eps"]) for r in rows}):
                 pts = sorted(
                     (float(r["level"]), float(r[metric])) for r in rows if float(r["eps"]) == e
                 )
-                if not pts:
-                    continue
                 color = BLUES[min(int(round(e * 4)), 4)]
-                ax.plot(*zip(*pts, strict=True), color=color, linewidth=2, marker="o", markersize=4)
-                ax.annotate(
-                    f"ε={e:g}",
-                    pts[-1],
-                    textcoords="offset points",
-                    xytext=(4, 0),
-                    fontsize=7,
-                    color=TEXT,
-                    va="center",
-                )
-            ax.set_title(
-                f"{ground}: {'ε-conditioned' if family == 'conditioned' else 'fixed-ε policies'}",
-                fontsize=9,
-                color=TEXT,
-            )
-            ax.set_xlabel("true push level (share of 200 N)", fontsize=8, color=TEXT)
-            if j == 0:
-                ax.set_ylabel(label, fontsize=8, color=TEXT)
+                ax.plot(
+                    *zip(*pts, strict=True), color=color, linewidth=2, marker="o", markersize=3.5,
+                    label=f"ε = {e:g}",
+                )  # fmt: skip
+            name = "ε-conditioned" if family == "conditioned" else "fixed-ε policies"
+            ax.set_title(f"{ground}: {name}", fontsize=8.5, color=TEXT)
+            if i == 1:
+                ax.set_xlabel("true push level (× 200 N)", fontsize=7.5, color=TEXT)
+            if j % cols == 0:
+                ax.set_ylabel(label, fontsize=7.5, color=TEXT)
             if ylim is not None:
                 ax.set_ylim(*ylim)
-    fig.tight_layout()
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=len(labels), fontsize=8, frameon=False)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
     fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def plot_trend(out: Path, mono: list[dict[str, object]]) -> None:
+    """Per ground, the fall-rate change from eps 0 to 1 (Cochran-Armitage slope): conditioned against fixed."""
+    rows = [r for r in mono if r["terrain"] == "all"]
+    grounds = list(dict.fromkeys(str(r["ground"]) for r in rows))
+    fig, ax = plt.subplots(figsize=(7.5, 3.2))
+    style(ax)
+    width = 0.38
+    for k, (family, color) in enumerate((("conditioned", BLUES[3]), ("fixed", ORANGE))):
+        vals = [
+            next(
+                (
+                    float(r["trend_slope"])
+                    for r in rows
+                    if r["ground"] == g and r["family"] == family
+                ),
+                0.0,
+            )
+            for g in grounds
+        ]
+        xs = [i + (k - 0.5) * width for i in range(len(grounds))]
+        ax.bar(
+            xs,
+            vals,
+            width=width - 0.04,
+            color=color,
+            label=f"{family}-ε" if family == "fixed" else "ε-conditioned",
+        )
+    ax.axhline(0, color=TEXT, linewidth=0.8)
+    ax.set_xticks(range(len(grounds)), grounds, rotation=30, ha="right", fontsize=7.5)
+    ax.set_ylabel("Δ fall rate, ε 0 → 1", fontsize=8, color=TEXT)
+    ax.set_title(
+        "Larger ε, fewer falls? (below 0 = yes; all levels pooled)", fontsize=9, color=TEXT
+    )
+    ax.legend(fontsize=7.5, frameon=False)
+    fig.tight_layout()
+    fig.savefig(out / "trend.png", dpi=150)
     plt.close(fig)
 
 
