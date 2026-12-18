@@ -344,7 +344,7 @@ def main(
                 ev_t0 = torch.where(opened, t, ev_t0)
                 ev_need = torch.where(opened, need_now, ev_need)
                 ev_hit = torch.where(opened, torch.full_like(ev_hit, math.nan), ev_hit)
-                ev_peak = torch.where(opened, eps, ev_peak)
+                ev_peak = torch.where(opened, term.eps, ev_peak)
                 ev_kind = torch.where(opened, (injecting & (need_now > need + 0.1)).long(), ev_kind)
             need_prev = need_now
             for t_, idx, _ in tuners:
