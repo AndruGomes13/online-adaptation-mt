@@ -385,7 +385,7 @@ def main(
             term.set_eps(new_eps)
             # metrics of the step just taken, judged against the eps applied during it
             exceed = true_f.norm(dim=1) > applied * f_max + 1e-3
-            obs_loss = (force_obs > applied) | (signals.margin < 0.5)
+            obs_loss = (force_obs > applied + 0.01) | (signals.margin < 0.5)
             calm = (need_now == 0) & (t > 5.0)
             g = going.float()
             acc["steps"] += g

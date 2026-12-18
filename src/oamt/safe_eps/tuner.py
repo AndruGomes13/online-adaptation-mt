@@ -75,7 +75,7 @@ class ConformalCfg:
     near_miss: float = 0.5  # margin below this is a loss
     critical: float = 0.25  # margin below this plays the backstop
     hold_s: float = 1.0  # [s] the backstop plays eps_max this long
-    force_slack: float = 0.0  # loss when force > eps + slack (the observer's noise)
+    force_slack: float = 0.01  # loss when force > eps + slack: 2 N, above the observer's noise in sim
 
 
 class Conformal(Tuner):

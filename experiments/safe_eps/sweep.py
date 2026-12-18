@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import csv
 import math
+from collections import defaultdict
 from pathlib import Path
 from typing import cast
 
 import cyclopts
+import numpy as np
 import torch
 import warp as wp
 
@@ -59,6 +61,7 @@ def main(
     episodes: int = 2,
     episode_s: float = 20.0,
     near_miss: float = 0.5,
+    record: Path | None = None,
     seed: int = 0,
     physics: str | None = None,
     device: str = "cuda:0",
@@ -76,6 +79,8 @@ def main(
         episodes: Episodes counted per env.
         episode_s: Episode length [s].
         near_miss: Margin below which a step counts as a near miss.
+        record: `.npz` of every 5th step's policy observation, observed force, eps, level, env, episode and time, for
+            the safety head (`safety_head.py`); joined to the CSV's episodes by (env, episode).
         seed: Env and torch seed.
         physics: Backend preset, e.g. `ovphysx` or `newton_mjwarp`.
         device: Simulation device.
@@ -139,7 +144,23 @@ def main(
         finished = torch.zeros(n, dtype=torch.long, device=base.device)
         terms = base.termination_manager.active_terms
         out_rows: list[dict[str, object]] = []
+        samples: dict[str, list[torch.Tensor]] = defaultdict(list)
+        step = 0
         while (live := finished < episodes).any():
+            if record is not None and step % 5 == 0:
+                keep = live.nonzero().flatten()
+                samples["obs"].append(obs["policy"][keep].half().cpu())
+                samples["force"].append(
+                    (signals.force_hat[keep].norm(dim=1) / term.cfg.max_force).cpu()
+                    if step
+                    else torch.zeros(len(keep))
+                )
+                samples["eps"].append(term.eps[keep].cpu())
+                samples["level"].append(term.level[keep].cpu())
+                samples["env"].append(keep.cpu())
+                samples["episode"].append(finished[keep].cpu())
+                samples["t"].append((base.episode_length_buf[keep].float() * dt).cpu())
+            step += 1
             actions = torch.zeros(n, base.action_manager.total_action_dim, device=base.device)
             for path, mask in groups:
                 actions[mask] = loaded[path](obs[mask])
@@ -193,6 +214,9 @@ def main(
             max_tilt[done_ids] = 0.0
             min_height[done_ids] = math.inf
         env.close()
+    if record is not None:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(record, **{k: torch.cat(v).numpy() for k, v in samples.items()})
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", newline="") as f:
         f.write(
