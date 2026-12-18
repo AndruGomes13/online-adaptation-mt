@@ -99,7 +99,7 @@ Among the four policies trained *with* pushes, the order is perfect on slippery 
 
 - **Second seed (seed 43, all five):** ε = 1 falls less than ε = 0 on all 10 grounds. The seed-43 ε = 0 policy is *not* unusually good on ice (49/96 falls against 38/96 for ε = 1), but the seed-43 family is still unordered on ice (ρ −0.3): its middle members fall most there.
 - **Ice on another solver** (independent rerun of the seed-42 policies): on Kamino, which uses exact Coulomb friction, the family is ordered (z −2.5, ε = 1 the best ice policy). With eval seed 1 on MuJoCo-Warp, the "31% vs 0% with no pushes" became 1/16 vs 1/16. So the flat trend on MuJoCo-Warp ice was the solver's sliding-feet artifact together with that one ε = 0 run.
-- **Low friction is the exception in both seeds.** On slippery PhysX (μ 0.2), neither seed's family is ordered (ρ −0.4, −0.3). On MuJoCo-Warp ice neither is either (0.0, −0.3), though Kamino orders the seed-42 family. On slippery PhysX this cannot be the MuJoCo artifact.
+- **Low friction is the exception in both seeds.** On slippery PhysX (μ 0.2), neither seed's family is ordered (ρ −0.4, −0.3), and this cannot be the MuJoCo artifact. On ice, both PhysX-trained families are ordered end to end on Kamino (trend z −2.5 and −2.4, ε = 1 the safest; seed 43: 0.44 / 0.52 / 0.55 / 0.39 / 0.32), but with a hump at ε 0.25–0.5 in both seeds; MuJoCo-Warp blurs it further (ρ 0.0, −0.3). The Newton-trained ε = 1 policy, by contrast, reverses on every solver (see Sim-to-sim).
 
 **Conditioned policy** (ε varies within one network, so a per-episode trend test is appropriate). Change in fall rate from ε = 0 to 1, pooled over levels 0–1.25, with z in brackets:
 
