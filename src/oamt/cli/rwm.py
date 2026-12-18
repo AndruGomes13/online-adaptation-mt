@@ -19,7 +19,7 @@ import gymnasium as gym  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.envs import ManagerBasedRLEnv  # noqa: E402
 from isaaclab.utils.seed import configure_seed  # noqa: E402
-from isaaclab_rl.entrypoints.backends.runner_rsl_rl import create_rsl_rl_runner, rsl_rl_load_cfg  # noqa: E402
+from isaaclab_rl.entrypoints.backends.runner_rsl_rl import create_rsl_rl_runner  # noqa: E402
 from isaaclab_rl.entrypoints.common import dump_train_configs  # noqa: E402
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper  # noqa: E402
 from isaaclab_tasks.utils import resolve_task_config  # noqa: E402
@@ -181,6 +181,7 @@ def offline(
     runner = create_rsl_rl_runner(env, agent_cfg, log_dir=log_dir)
     runner.add_git_repo_to_log(__file__)
     if checkpoint is not None:
-        runner.load(str(checkpoint), load_cfg=rsl_rl_load_cfg(runner, False), map_location=device)
+        load_cfg = {**runner.alg.get_default_load_cfg(), "optimizer": False}
+        runner.load(str(checkpoint), load_cfg=load_cfg, map_location=device)
     dump_train_configs(log_dir, env_cfg, agent_cfg)
     runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)

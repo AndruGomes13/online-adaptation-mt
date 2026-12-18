@@ -1,6 +1,6 @@
 """The flat G1 RWM tasks: plain PPO, phase 1, phase 2 and RWM-U offline (as for ANYmal-D).
 
-Isaac Lab's G1 flat task as it is, on its default backend (Newton MuJoCo-Warp), as upstream trains it.
+Isaac Lab's G1 flat task on its default backend (Newton MuJoCo-Warp), as upstream trains it, with four substeps.
 Upstream: robotic_world_model `tasks/velocity/config/g1/` (1a603a1).
 """
 
@@ -36,11 +36,7 @@ FOOT = Foot(FEET, half_size=(0.1016, 0.0327), offset=(0.0359, 0.0, -0.0344))
 
 
 def stable_hands_on_newton(cfg: LocomotionVelocityRoughEnvCfg) -> None:
-    """Four MuJoCo-Warp substeps (1.25 ms): at Isaac Lab's two, MuJoCo-Warp 4.1 lets the hands' fingers diverge.
-
-    Their PD (kd 10 on 14 g links) held at 2.5 ms on MuJoCo-Warp 3.12; on 4.1 finger speeds reach thousands of rad/s
-    within a second of walking and the G1 falls.
-    """
+    """Four MuJoCo-Warp substeps (1.25 ms): at two, the fingers' PD (kd 10 on 14 g links) diverges and the G1 falls."""
     physics = cfg.sim.physics
     assert isinstance(physics, RoughPhysicsCfg)
     physics.newton_mjwarp.num_substeps = 4

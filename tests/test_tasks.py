@@ -30,7 +30,7 @@ def test_every_task_logs_under_the_name_our_runner_config_declares() -> None:
     for task in TASKS:
         cfg = cast(RslRlBaseRunnerCfg, load_cfg_from_registry(task, "rsl_rl_cfg_entry_point"))
         # configclass turns every default into a factory
-        declared = {f.name: f.default_factory for f in fields(cfg)}["experiment_name"]()
+        declared = next(f for f in fields(cfg) if f.name == "experiment_name").default_factory()
         if type(cfg).__module__.startswith("oamt.") and cfg.experiment_name != declared:
             wrong[task] = cfg.experiment_name
     assert wrong == {}

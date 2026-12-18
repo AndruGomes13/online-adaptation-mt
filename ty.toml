@@ -15,7 +15,7 @@ extra-paths = [
 
 [src]
 include = ["src", "tests"]
-# Upstream rsl_rl_rwm text kept diff-able, untyped as upstream (src/oamt/rwm/UPSTREAM.md).
+# Upstream rsl_rl_rwm text kept diff-able, untyped as upstream (src/oamt/rwm/__init__.py).
 exclude = [
   "src/oamt/rwm/**",
 ]

@@ -68,6 +68,5 @@ required-version = ">=0.13"
 # To test a Newton fork: override-dependencies = ["newton[sim] @ git+https://github.com/AndruGomes13/newton@<sha>"]
 
 [tool.uv.sources]
-# Isaac Lab main with Newton 1.9.0 (submodule): no release supports Newton >= 1.8 yet, and Isaac Lab only runs from a
-# source checkout or its own wheels
+# Isaac Lab main (submodule): no release supports Newton >= 1.8 yet (docs/upgrading.md)
 isaaclab-dev = {path = "third_party/IsaacLab", editable = true}

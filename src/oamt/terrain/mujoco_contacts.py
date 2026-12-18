@@ -33,6 +33,7 @@ def slippery_shapes_like_physx(pattern: str) -> None:
     """
     prioritize_shapes(pattern)
     model = newton_backend().model
+    assert model is not None
     gains = model.shape_material_kf.numpy()
     gains[_matching(model, pattern)] = SLIPPERY_FRICTION_GAIN
     model.shape_material_kf.assign(gains)
@@ -54,6 +55,7 @@ def soft_shapes_like_physx(pattern: str, required: bool = False) -> None:
 
     backend = newton_backend()
     model = backend.model
+    assert model is not None
     soft, robots = _matching(model, pattern), _matching(model, "/Robot/")
     if not robots:
         raise RuntimeError("Found no robot shapes.")
@@ -86,6 +88,7 @@ def prioritize_shapes(pattern: str) -> None:
 
     backend = newton_backend()
     model, solver = backend.model, backend.solver
+    assert model is not None
     if solver is None:
         raise RuntimeError("The Newton solver does not exist yet.")
     shapes = _matching(model, pattern)

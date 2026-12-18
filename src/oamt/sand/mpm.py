@@ -155,7 +155,7 @@ def add_sand(
             voxel_size=sand.voxel_size,
             max_iterations=MPM_MAX_ITERATIONS,
             collider_basis="pic27",
-            separate_worlds=True,  # Newton 1.6.1 weakened the sand of packed worlds; 1.9 does not
+            separate_worlds=True,  # one grid per env, so `reset_sand_history` can reset single envs
         ),
         all_particles=True,
         include_child_joints=False,
@@ -173,7 +173,7 @@ def add_sand(
         solver_cfg=CouplerProxyCfg(
             entries=[rigid_entry, mpm_entry], proxies=[proxy], iterations=COUPLING_ITERATIONS
         ),
-        collision_cfg=NewtonCollisionPipelineCfg(soft_contact_max=0),
+        collision_cfg=NewtonCollisionPipelineCfg(soft_contact_max=0, max_triangle_pairs=1_000_000),
         soft_contact_cfg=rigid.soft_contact_cfg,
         default_shape_cfg=rigid.default_shape_cfg,
         num_substeps=1,

@@ -40,7 +40,7 @@ def _contacts(body_names: list[str]) -> SceneEntityCfg:
 
 
 def full_colliders(cfg: LocomotionVelocityRoughEnvCfg) -> None:
-    """Thighs and shanks collide too, as on Isaac Lab 3.0: Isaac Lab main's tasks pick `minimal` (feet and base)."""
+    """Thighs and shanks collide too: Isaac Lab's tasks pick `minimal` (feet and base)."""
     cast(UsdFileCfg, cfg.scene.robot.spawn).variants = {"Colliders": "full"}
 
 
