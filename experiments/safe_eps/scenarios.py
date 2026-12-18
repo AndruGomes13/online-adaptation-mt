@@ -386,6 +386,8 @@ def main(
                 # the family member at or above the tuner's eps, its eps the budget applied; up at once, down only
                 # when the tuner's eps is 0.05 below the lower member, so a jittering eps does not chatter
                 target = torch.searchsorted(fam_eps, term.eps - 1e-6).clamp(max=len(members) - 1)
+                if step == 0:  # each robot starts on the member its first eps selects
+                    fam_k = target
                 lower = fam_eps[(fam_k - 1).clamp(min=0)]
                 down = (target < fam_k) & (term.eps <= lower - 0.05)
                 fam_k = torch.where((target > fam_k) | down, target, fam_k)
