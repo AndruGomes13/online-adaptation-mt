@@ -104,9 +104,10 @@ def main(
                 falls += (dones.bool() & ~extras["time_outs"].bool()).float()
                 command = base.command_manager.get_command("base_velocity")
                 err += (command[:, :2] - robot.data.root_lin_vel_b.torch[:, :2]).norm(dim=1)
-            per_member = lambda x: (
-                torch.zeros(members, device=dev).index_add_(0, member, x) / envs_per_member
-            )
+
+            def per_member(x: torch.Tensor) -> torch.Tensor:
+                return torch.zeros(members, device=dev).index_add_(0, member, x) / envs_per_member
+
             fitness = per_member(falls) * 60.0 / rollout_s + per_member(err) / steps
             # centred ranks, then the antithetic gradient
             ranks = torch.empty_like(fitness)
