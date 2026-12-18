@@ -42,6 +42,8 @@ An independent session reviewed the tuner code, the metrics and this write-up, r
 9. **Probing (D)** relaxes 1.4–2.6× faster for +0.2 points of observed loss. It is feasible, though not tested where energy is measured.
 10. **Observer and an Isaac Lab bug.** On PhysX the momentum observer tracks the injected force with correlation 0.99, or 0.91 with 30 N of contact-force noise. On Newton it is badly noisy: 23% of samples exceed 60 N with no force. There a bare trigger switch collapses to ε = 1, while the persistent hybrid keeps about 20% of the energy at 0 falls. Isaac Lab's float32 sensor timestamps skip contact-sensor updates after about 60 s of episode time; the fix is `update_period = 0`.
 
+11. **ε as a friction-randomization range** (the handoff's alternative): separately trained policies are ordered on ice (falls 0.50 → 0.06–0.12) at no energy cost, so there is little to relax. The conditioned policy's knob is inverted on ice (falls 0.12 at ε = 0, 0.44–0.50 at ε = 1, two solvers, two eval seeds).
+
 **Bottom line.** The premise holds, but not in the form the handoff proposed. The gain is energy, not safety or tracking. Only a family of separately trained policies has a knob worth tuning. The tuner that works is a conformal level plus a fast, persistent over-force trigger; conformal alone is too slow, and a bare switch has no guarantee and suffers under observer noise. The single conditioned network has no knob to tune, yet run at any fixed ε it is about as cheap as the family under the binary switch and falls almost as little. In a paper, the strongest, best-supported contributions would be the C results (separately trained policies versus a conditioned network, the low-friction exception, the cost of conservatism) and the negative B result (memory adds nothing over a fast trigger).
 
 ## Workstream 0: novelty check
@@ -210,6 +212,35 @@ Fall rate over all levels; the hard levels' ε = 0 → ε = 1 in brackets:
 | heavy | 0.24 (0.69 → 0.56) | 0.04 (0.30 → 0.01) | 0.13 (0.44 → 0.26) | **0.31** (0.76 → 0.65) |
 
 The conclusions stand at equal training: each robot is most exposed to the adversary trained on it, the retrained robot's worst case is worse than the original's on all five grounds, and ε barely orders safety against an adversary trained on the policy itself. One training seed for each robot and adversary.
+
+### ε as a domain-randomization range (the handoff's alternative budget)
+
+Run by the independent review; task module and data in `peer_checks/dr/`.
+
+- **The budget:** ε scales the robot's friction range. ε = 0 is Isaac Lab's fixed 0.8 / 0.6; ε = 1 is static 0.2–1.2 and dynamic 0.2–1.0.
+- **Pushes:** there is no force budget; Isaac Lab's own velocity pushes are kept.
+- **Policies:** conditioned, fixed ε = 0 and fixed ε = 1; PhysX, 1,500 iterations, seed 42.
+- **Evaluation:** 20 robots × 2 episodes (8 in the arenas), no pushes unless noted.
+
+Fall rate with no pushes:
+
+| ground | fixed ε = 0 → ε = 1 | conditioned at ε = 0 / 0.25 / 0.5 / 0.75 / 1 |
+|---|---|---|
+| slippery μ 0.2 | 0.12 → 0.03 | 0.05 / 0 / 0.03 / 0 / 0.05 |
+| rough | 0.15 → 0.03 | 0.03 / 0.05 / 0.08 / 0.05 / 0.08 |
+| MuJoCo-Warp ice | 0.50 → 0.12 | 0.12 / 0 / 0.31 / 0.19 / 0.44 |
+| Kamino ice | 0.50 → 0.06 | 0.12 / 0.12 / 0.06 / 0.25 / 0.50 |
+| flat | 0 → 0 | 0 everywhere |
+
+With a second eval seed on ice (conditioned, 24 × 2), ε = 0 against ε = 1: MuJoCo-Warp 9/48 vs 19/48, Kamino 6/48 vs 11/48. Pooled over both seeds: 11/64 vs 26/64 and 8/64 vs 19/64. Under force pushes at level 0.5, which these policies never trained on, everyone falls 0.44–0.88 on ice.
+
+**Cost** (flat, no pushes, joint energy per metre, fixed ε = 0 vs ε = 1): 296 vs 313 at 0.5 m/s, 426 vs 396 at 1 m/s, 461 vs 430 at 1.5 m/s, 483 vs 396 turning. Tracking error: 0.09 vs 0.12 at 1 m/s, 0.15 vs 0.22 at 1.5 m/s. No falls.
+
+What this shows:
+
+- **For separately trained policies, the friction-range ε orders safety where it should** (ice 0.50 → 0.06–0.12), and it costs a little tracking but no energy. That is unlike the force ε, which costs up to 72% power. **This budget's conservatism is nearly free, so there is little to win by relaxing it online.**
+- **The conditioned friction-range policy has an *inverted* knob on ice:** it falls more when told ε = 1, on both solvers and both eval seeds (one training seed). Already at ε = 0 it is about as safe on ice as the fixed ε = 1 policy, because training over all ε taught it the whole friction range whatever the input says.
+- **This is a second instance of the conditioned knob failing,** after the force ε's compressed knob: one network trained over ε gives a weak knob at best, and here an inverted one.
 
 ## Cost of ε (what conservatism costs without disturbance)
 
