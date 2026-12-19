@@ -107,6 +107,8 @@ class ReplayBuffer:
         self.step = 0
         self._num_steps_tensor = torch.zeros((), dtype=torch.long, device=device)
         self._step_tensor = torch.zeros((), dtype=torch.long, device=device)
+        self._anchor_counts: torch.Tensor | None = None
+        self._anchors_dirty = True
         self.transitions: TensorDict | None = None
         self._flat_transitions: TensorDict | None = None
         self.observations: TensorDict | None = None
@@ -177,6 +179,7 @@ class ReplayBuffer:
         """Advance the host-side write cursor after :meth:`write_transition`."""
         self.step = (self.step + 1) % self.num_slots
         self.num_steps = min(self.num_steps + 1, self.num_slots)
+        self._anchors_dirty = True
 
     def clear(self) -> None:
         """Discard stored transitions while retaining allocated memory."""
@@ -184,6 +187,8 @@ class ReplayBuffer:
         self.step = 0
         self._num_steps_tensor.zero_()
         self._step_tensor.zero_()
+        self._anchor_counts = None
+        self._anchors_dirty = True
 
     def latest_indices(self, num_steps: int) -> torch.Tensor:
         """Return the slots of the latest ``num_steps`` transitions, oldest first."""
@@ -217,6 +222,23 @@ class ReplayBuffer:
             next_observations=flat["next_observations"][last],
             terminated=flat["terminated"][last],
         )
+
+    def _valid_anchor_counts(self) -> torch.Tensor | None:
+        """Use uniform sampling for clean replay and cache valid starts when it contains gaps."""
+        if self._anchors_dirty:
+            self._anchor_counts = None
+            invalid = self.transitions.get("invalid")
+            if invalid is not None and invalid[: self.num_steps].any():
+                self._anchor_counts = self.compute_complete_window_counts(1)
+            self._anchors_dirty = False
+        return self._anchor_counts
+
+    def has_valid_transitions(self) -> bool:
+        """Whether replay has a transition that can start a model rollout."""
+        if self.num_steps == 0:
+            return False
+        counts = self._valid_anchor_counts()
+        return counts is None or bool(counts[-1])
 
     def sample_sequence(
         self,
@@ -264,6 +286,11 @@ class ReplayBuffer:
         valid_starts = (cumulative_ends[last_age] == cumulative_ends[ages]) & (
             ages[:, None] + length <= self._num_steps_tensor
         )
+        invalid = self.transitions.get("invalid")
+        if invalid is not None:
+            invalid_prefix = torch.nn.functional.pad(invalid[slots].long().cumsum(0), (0, 0, 1, 0))
+            end_age = (ages + length).clamp(max=self.num_slots)
+            valid_starts &= invalid_prefix[end_age] == invalid_prefix[ages]
         return valid_starts.T.flatten().cumsum(0)
 
     def _sample_indices(
@@ -279,11 +306,19 @@ class ReplayBuffer:
             raise RuntimeError("Cannot sample empty replay.")
 
         num_steps = self._num_steps_tensor
-        anchor_steps = (
-            (torch.rand(batch_size, device=self.device) * num_steps).long().clamp(max=num_steps - 1)
-        )
-        env_ids = torch.randint(self.num_envs, (batch_size,), device=self.device)
         oldest_slot = (self._step_tensor - num_steps) % self.num_slots
+        counts = self._valid_anchor_counts()
+        if counts is None:
+            anchor_steps = (
+                (torch.rand(batch_size, device=self.device) * num_steps)
+                .long()
+                .clamp(max=num_steps - 1)
+            )
+            env_ids = torch.randint(self.num_envs, (batch_size,), device=self.device)
+        else:
+            anchors = self._sample_complete_windows(batch_size, 1, counts).squeeze(1)
+            env_ids = anchors % self.num_envs
+            anchor_steps = (anchors // self.num_envs - oldest_slot) % self.num_slots
 
         if length == 1:
             indices = (((oldest_slot + anchor_steps) % self.num_slots) * self.num_envs + env_ids)[
@@ -300,6 +335,8 @@ class ReplayBuffer:
             window_ends = self._flat_transitions["dones"][indices[:, :-1]]
             if "window_break" in self._flat_transitions:
                 window_ends = window_ends | self._flat_transitions["window_break"][indices[:, :-1]]
+            if "invalid" in self._flat_transitions:
+                window_ends = window_ends | self._flat_transitions["invalid"][indices[:, 1:]]
             valid[:, 1:] &= torch.cumprod((~window_ends).long(), dim=1).bool()
             last_valid_offset = valid.sum(1, keepdim=True) - 1
             indices = indices.gather(1, torch.minimum(offsets, last_valid_offset))
@@ -311,6 +348,8 @@ class ReplayBuffer:
             history_slots = (oldest_slot + history_ages.clamp(min=0)) % self.num_slots
             history_indices = history_slots * self.num_envs + env_ids[:, None]
             history_dones = self._flat_transitions["dones"][history_indices]
+            if "invalid" in self._flat_transitions:
+                history_dones = history_dones | self._flat_transitions["invalid"][history_indices]
             history_valid = (history_ages >= 0) & torch.cumprod(
                 (~history_dones).flip(1).long(), dim=1
             ).flip(1).bool()
