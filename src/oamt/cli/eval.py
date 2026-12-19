@@ -329,19 +329,21 @@ def export(
     physics: str | None = None,
     device: str = "cuda:0",
     overrides: tuple[str, ...] = (),
+    output: Path | None = None,
 ) -> None:
-    """Write `checkpoint`'s policy as TorchScript to `<run>/exported/<checkpoint name>`, built by its run's task.
+    """Write a TorchScript policy built by the checkpoint's training task.
 
     Args:
         checkpoint: Training checkpoint (`model_N.pt`).
         physics: Backend preset name; the task's own by default.
         device: Simulation device.
         overrides: Extra `key=value` config overrides; repeat the flag.
+        output: TorchScript file, defaulting to `<run>/exported/<checkpoint name>`.
     """
     task = json.loads((checkpoint.parent / "run.json").read_text())["task"]
     env_cfg, agent_cfg = task_cfgs(task, physics, device, overrides)
     env_cfg.scene.num_envs = 1
-    out = checkpoint.parent / "exported" / checkpoint.name
+    out = output or checkpoint.parent / "exported" / checkpoint.name
     with launch_simulation(env_cfg, {"device": device}):
         env = RslRlVecEnvWrapper(cast(ManagerBasedRLEnv, gym.make(task, cfg=env_cfg)))
         runner = create_rsl_rl_runner(env, agent_cfg, inference=True)

@@ -6,9 +6,8 @@ Run: `uv run experiments/benchmark.py ppo=<run>/model_1499.pt rma=<phase-2 run>/
 label given several times (one checkpoint per training seed) is one method, its seeds pooled.
 
 The tiles on both simulators separate the simulator change from the new grounds. Each condition is one `oamt-eval`
-process, saved as `<out>/<condition>.json`, and a condition whose file exists is skipped, so a crashed run resumes.
-A file made with other policies or another seed stops the run. `<out>` defaults to a hash of the conditions, policies
-and seed, not of the code: pass a new `--out` after a code change.
+process saved as `<out>/<condition>.json`. Completed results are reused when the checkpoint contents, evaluation
+arguments and repository revision match. The default output directory incorporates those inputs.
 """
 
 import hashlib
@@ -19,12 +18,14 @@ import sys
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 import cyclopts
 import gymnasium as gym
 from gymnasium.envs.registration import load_env_creator
 
+from oamt.cli._rsl_rl import git_commit  # noqa: PLC2701
 from oamt.course.env import OUTCOMES as COURSE_OUTCOMES
 from oamt.stats import bootstrap_interval
 from oamt.strip.layout import PITS
@@ -66,30 +67,54 @@ def conditions(robot: Robot) -> dict[str, tuple[str, list[str]]]:
 app = cyclopts.App(help=__doc__)
 
 
-def _policy(label: str, path: str) -> str:
-    """`label=path` as `oamt-eval` takes it; an RMA checkpoint becomes its export."""
-    checkpoint = Path(path).resolve()
-    run = checkpoint.parent
-    # phase 2 saves no `actor`; phase 1's reads `env_factors`, which no strip or course has
-    if "oamt.rma" not in (run / "params" / "agent.yaml").read_text():
-        return f"{label}={checkpoint}"
-    exported = run / "exported" / checkpoint.name
-    if not exported.exists():
-        subprocess.run([*EVAL, "export", str(checkpoint)], check=True)
-    return f"{label}={exported}"
+def _digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def _policies(specs: Sequence[str]) -> list[str]:
-    """`label=path` specs for `oamt-eval`; a label given several times becomes `label/0`, `label/1`, ..."""
+def _policy_files(checkpoint: Path) -> dict[str, str]:
+    """Fingerprint the checkpoint and the metadata used to load or export it."""
+    files = {}
+    for filename in ("params/agent.yaml", "run.json", checkpoint.name):
+        path = checkpoint.parent / filename
+        if path == checkpoint or path.exists():
+            with path.open("rb") as source:
+                files[filename] = hashlib.file_digest(source, "sha256").hexdigest()
+    return files
+
+
+def _runnable(checkpoint: Path, identity: str, exports: Path, reuse: bool) -> Path:
+    config = checkpoint.parent / "params" / "agent.yaml"
+    if not config.exists() or "oamt.rma" not in config.read_text():
+        return checkpoint
+    exported = exports / f"{identity}.pt"
+    if not reuse or not exported.exists():
+        exports.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=exports) as temporary:
+            pending = Path(temporary) / exported.name
+            subprocess.run([*EVAL, "export", str(checkpoint), "--output", str(pending)], check=True)
+            pending.replace(exported)
+    return exported
+
+
+def _policies(specs: Sequence[str]) -> dict[str, Path]:
+    """A label given several times becomes `label/0`, `label/1`, and so on."""
     seeds = defaultdict(list)
     for spec in specs:
         label, path = spec.split("=", 1)
-        seeds[label].append(path)
-    return [
-        _policy(label if len(paths) == 1 else f"{label}/{i}", path)
+        seeds[label].append(Path(path).expanduser().resolve())
+    return {
+        label if len(paths) == 1 else f"{label}/{i}": path
         for label, paths in seeds.items()
         for i, path in enumerate(paths)
-    ]
+    }
+
+
+def _reusable(path: Path, signature: str, reuse: bool) -> bool:
+    if not path.exists():
+        return False
+    if json.loads(path.read_text()).get("benchmark_signature") != signature:
+        raise SystemExit(f"{path} has different benchmark inputs; pass another --out")
+    return reuse
 
 
 @app.default
@@ -108,21 +133,48 @@ def main(
         seed: Evaluation seed (`oamt-eval --seed`).
         out: Results directory.
     """
-    specs, runs = _policies(policies), conditions(robot)
-    spelled = json.dumps({"conditions": runs, "policies": specs, "seed": seed}, sort_keys=True)
-    out = out or Path("logs/benchmark") / hashlib.sha1(spelled.encode()).hexdigest()[:8]
+    checkpoints, runs = _policies(policies), conditions(robot)
+    revision = git_commit()
+    reuse = not revision.endswith("-dirty")
+    identities = {
+        path: _digest((revision, str(path), _policy_files(path)))
+        for path in dict.fromkeys(checkpoints.values())
+    }
+    policy_ids = [(label, identities[path]) for label, path in checkpoints.items()]
+    out = out or Path("logs/benchmark") / _digest((runs, policy_ids, seed, revision))[:12]
+    out.mkdir(parents=True, exist_ok=True)
+    specs = None
     for name, (task, args) in runs.items():
-        path = out / f"{name}.json"
-        if path.exists():
-            done = json.loads(path.read_text())
-            ran = [f"{k}={r['checkpoint']}" for k, r in done["results"].items()]
-            if done["seed"] != seed or ran != specs:
-                raise SystemExit(f"{path} holds other policies or another seed; pass another --out")
-            continue
-        # gravel's scene takes superlinearly long to build, so its policies run one after another
+        # Gravel's scene takes superlinearly long to build, so run its policies sequentially.
         batch = [] if name.endswith("gravel") else ["--batch"]
-        cmd = [*EVAL, task, *specs, *args, *batch, "--seed", str(seed), "--output", str(path)]
-        subprocess.run(cmd, check=True)
+        signature = _digest((task, args, batch, policy_ids, seed, revision))
+        path = out / f"{name}.json"
+        if _reusable(path, signature, reuse):
+            continue
+        if specs is None:
+            runnable = {
+                p: _runnable(p, identity, out / "exports", reuse)
+                for p, identity in identities.items()
+            }
+            specs = [f"{label}={runnable[p]}" for label, p in checkpoints.items()]
+        with TemporaryDirectory(dir=out) as temporary:
+            pending = Path(temporary) / path.name
+            cmd = [
+                *EVAL,
+                task,
+                *specs,
+                *args,
+                *batch,
+                "--seed",
+                str(seed),
+                "--output",
+                str(pending),
+            ]
+            subprocess.run(cmd, check=True)
+            result = json.loads(pending.read_text())
+            result["benchmark_signature"] = signature
+            pending.write_text(json.dumps(result, indent=2))
+            pending.replace(path)
     summarize(out)
 
 
