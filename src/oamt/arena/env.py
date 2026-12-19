@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 import torch
 from isaaclab.envs import mdp
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
+from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationTermCfg, SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils import configclass, replace
@@ -28,6 +29,7 @@ from oamt.tasks.g1 import bench as g1
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
 
+PUSH_INTERVAL = 2.0  # [s]
 ARENA_FALL_HEIGHT = 0.2  # [m] of base above the floor
 
 
@@ -42,6 +44,10 @@ class ArenaCfg:
     direction: tuple[float, float] = (-math.pi, math.pi)  # [rad] of walking in the base frame
     yaw: tuple[float, float] = (-math.pi, math.pi)  # [rad] the robot spawns facing
     max_time: float = 20.0  # [s]
+    # of the ice, making it a rigid slab of any friction; None: the ground's own
+    friction: float | None = None
+    # [m/s] largest velocity step in x and in y, every `PUSH_INTERVAL`; the training's is 0.5
+    push: float = 0.0
 
     @property
     def depth(self) -> float:
@@ -176,6 +182,16 @@ class Arena(Walk):
 @configclass
 class ArenaEnvCfg(Arena, BenchFlatEnvCfg):
     """The flat benchmark task in the arena."""
+
+
+def push_robot(push: float) -> EventTerm:
+    """A random step of up to `push` [m/s] in the base's world x and y velocity, every `PUSH_INTERVAL`."""
+    return EventTerm(
+        func=mdp.push_by_setting_velocity,
+        mode="interval",
+        interval_range_s=(PUSH_INTERVAL, PUSH_INTERVAL),
+        params={"velocity_range": {"x": (-push, push), "y": (-push, push)}},
+    )
 
 
 @configclass

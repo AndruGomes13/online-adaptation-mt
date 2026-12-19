@@ -14,7 +14,7 @@ from isaaclab_newton.sim.spawners.mpm import MPMPointsCfg
 from oamt.grounds.sand import MPMSandCfg
 from oamt.sand.mpm import FALLEN_Z, MAX_SAND_SPEED, sand_diverged, sand_spawner_cfg
 from oamt.strip.layout import StripLayout
-from oamt.strip.metrics import CURVE, CrossingTracker
+from oamt.strip.metrics import CURVE, CURVE_X, CrossingTracker
 from oamt.strip.scene import GROUNDS, Ground, add_strip, pit_z
 
 LAYOUT = StripLayout(
@@ -184,7 +184,8 @@ def test_a_restarted_crossing_starts_afresh_and_leaves_the_others() -> None:
     tracker.start(torch.tensor([0]), torch.tensor([1.0]), torch.tensor([2.0]))
     restarted, ongoing = tracker.records()
     fresh = {**_tracker(LAYOUT, pit_z=None, n=1).records()[0], "speed": 1.0}
-    assert restarted.pop(CURVE) == pytest.approx(fresh.pop(CURVE), nan_ok=True)
+    for curve in (CURVE, CURVE_X):
+        assert restarted.pop(curve) == pytest.approx(fresh.pop(curve), nan_ok=True)
     assert restarted == pytest.approx(fresh, nan_ok=True)  # every field back to its start
     assert ongoing["pit_progress_m"] == pytest.approx(1.0)  # untouched
     tracker.update(

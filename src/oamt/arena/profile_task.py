@@ -13,11 +13,13 @@ from typing import TYPE_CHECKING, cast
 import torch
 from isaaclab.envs.mdp.commands import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
+from isaaclab.sensors import ContactSensorCfg
 from isaaclab.utils import configclass, replace
 from isaaclab_tasks.core.velocity.velocity_env_cfg import TerminationsCfg
 
 from oamt.arena.env import Arena
 from oamt.arena.profiles import PROFILES, Outcome, ProfileSet
+from oamt.grounds.soil import foot_of
 from oamt.strip.env import use_physx
 from oamt.tasks.anymal_d.bench import BenchFlatEnvCfg
 from oamt.tasks.g1 import bench as g1
@@ -106,6 +108,9 @@ def profiles_env_cfg(ground: str, robot: str = "AnymalD") -> ArenaProfiles:
     """
     cfg = {"AnymalD": ArenaProfilesEnvCfg, "G1": G1ArenaProfilesEnvCfg}[robot]()
     cfg.arena.ground = ground
+    # `Walk` drops the contact sensors; one on the feet measures their slip (`oamt.effort.FootSlip`)
+    feet = f"{{ENV_REGEX_NS}}/Robot/{foot_of(cfg).bodies}"
+    cfg.scene.contact_forces = ContactSensorCfg(prim_path=feet)
     command = cast(ArenaProfileCommandCfg, cfg.commands.base_velocity)
     if robot == "G1":
         command.profiles = [name for name in PROFILES if name not in ("backward", "sideways")]
