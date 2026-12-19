@@ -8,6 +8,7 @@ The handoff's workstreams on this repo's ANYmal-D stack. ε ∈ [0, 1] is a phys
 | `FINDINGS.md` | all results, one section per workstream |
 | `ws3_analysis.md` | Workstream 3: which long-run bound survives the rare-event mechanism and probing |
 | `hardware_protocol.md` | the handoff's hardware demos: procedure, and the sim scenario that rehearses each |
+| `hardware_plan.md` | a hardware validation plan: order, sample sizes, pass criteria, what would overturn each result |
 
 ## Code
 

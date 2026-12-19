@@ -600,7 +600,7 @@ With no pushes everyone has 0 falls, and the gate's COT is 0.56, the same as ung
 
 ## What was not done, and why
 
-- **Hardware.** No robot was available. `hardware_protocol.md` maps each demo of the handoff to its sim rehearsal and gives a procedure. The deployment loop (exported actor plus tuner) runs at 0.04 ms per step on an M3 Pro.
+- **Hardware.** No robot was available. `hardware_protocol.md` maps each demo of the handoff to its sim rehearsal and gives a procedure. `hardware_plan.md` (by the independent review) gives the validation order, sample sizes per cell from the simulated effect sizes, pass criteria, and what result would overturn each conclusion. The deployment loop (exported actor plus tuner) runs at 0.04 ms per step on an M3 Pro.
 - **A full RARL loop.** One ES-adversary round was run (see "A learned adversary"); many alternating rounds were not.
 - **More than two training seeds,** and second seeds for the adversarial, fixed-friction and learned-adversary variants.
 - **Energy for probing (D).** Workstream 4 ran before energy was logged.

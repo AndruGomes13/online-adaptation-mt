@@ -1,5 +1,7 @@
 # Hardware demos: protocol and what the simulation already rehearses
 
+See also `hardware_plan.md`: the validation order, sample sizes and pass criteria.
+
 The handoff lists quadruped demos for "later". None was run: no robot was available to this work. This file states what each demo needs and which sim scenario rehearses it, so a hardware session can start from it.
 
 ## What carries over
