@@ -45,21 +45,22 @@ class TilesEnv(ManagerBasedRLEnv):
 
     def step(self, action: torch.Tensor) -> VecEnvStepReturn:
         self.extras["episodes"] = []  # filled by this step's resets
-        out = super().step(action)
-        # envs reset this step hold their reset state, not a step of either episode
-        going = ~self.reset_buf
+        # Measure the state and command the action was chosen for, including on a terminating step.
         data = self.scene["robot"].data
         command = self.command_manager.get_command("base_velocity")
-        self._lin_err += going * (data.root_lin_vel_b.torch[:, :2] - command[:, :2]).norm(dim=1)
-        self._yaw_err += going * (data.root_ang_vel_b.torch[:, 2] - command[:, 2]).abs()
-        self._steps += going
-        return out
+        lin_err = (data.root_lin_vel_b.torch[:, :2] - command[:, :2]).norm(dim=1)
+        yaw_err = (data.root_ang_vel_b.torch[:, 2] - command[:, 2]).abs()
+        measured = lin_err.isfinite() & yaw_err.isfinite()
+        self._lin_err += torch.where(measured, lin_err, 0.0)
+        self._yaw_err += torch.where(measured, yaw_err, 0.0)
+        self._steps += measured
+        return super().step(action)
 
     def _reset_idx(self, env_ids: torch.Tensor | slice) -> None:
         ids = torch.arange(self.num_envs, device=self.device)[env_ids]
         ended = ids[self.episode_length_buf[ids] > 0]  # the first reset ends no episode
         lengths = (self.episode_length_buf[ended] * self.step_dt).tolist()
-        steps = self._steps[ended].clamp(min=1.0)
+        steps = self._steps[ended]
         lin, yaw = (self._lin_err[ended] / steps).tolist(), (self._yaw_err[ended] / steps).tolist()
         fell = self.termination_manager.terminated[ended].tolist()
         commands = self.cfg.tile_commands
@@ -83,16 +84,15 @@ class TilesEnv(ManagerBasedRLEnv):
 
     @staticmethod
     def episode_log(records: list[dict[str, object]]) -> dict[str, float]:
-        """Per tile group and over "all": the fall rate and the tracking errors of upright robots."""
+        """Per tile group and over "all": the fall rate and tracking errors averaged over episodes with measurements."""
         groups: defaultdict[str, list[dict[str, object]]] = defaultdict(list)
         for r in records:
             for name in (*cast(list[str], r["groups"]), "all"):
                 groups[name].append(r)
         log = {}
         for name, group in groups.items():
-            upright = [r for r in group if not r["fell"]]
-            log[f"Tiles/{name}/fell"] = 1.0 - len(upright) / len(group)
+            log[f"Tiles/{name}/fell"] = sum(bool(r["fell"]) for r in group) / len(group)
             for key in ("lin_vel_err", "yaw_rate_err"):
-                values = [cast(float, r[key]) for r in upright]
+                values = [v for r in group if math.isfinite(v := cast(float, r[key]))]
                 log[f"Tiles/{name}/{key}"] = sum(values) / len(values) if values else math.nan
         return log

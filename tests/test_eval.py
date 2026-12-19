@@ -112,8 +112,8 @@ def test_rollout_counts_each_envs_first_episodes_only() -> None:
     assert result["mean_return"] == pytest.approx(9.0)
     assert result["mean_episode_length_s"] == pytest.approx(1.5)
     assert result["fall_rate"] == 0.0
-    # each env's counted steps, 2 + i % 3 per episode, at command error i % 3
-    assert result["ang_vel_z_tracking_error_radps"] == pytest.approx((1 * 6 + 2 * 8) / 18)
+    # Each episode counts once even though longer episodes have a higher error.
+    assert result["ang_vel_z_tracking_error_radps"] == pytest.approx(1.0)
     metrics = cast("dict[str, float]", result["episode_metrics"])
     assert metrics["Fake/return"] == pytest.approx(9.0)
     # steps 6 and 8 log the restarted 2-step envs' episodes (return 6) along with the counted ones
@@ -121,6 +121,35 @@ def test_rollout_counts_each_envs_first_episodes_only() -> None:
         (6 * 2 + 9 * 2 + 9 * 4 + 7.5 * 2 + 9 * 2) / 12
     )
     assert metrics["Termination/time_out"] == 1.0
+
+
+def test_rollout_separates_falls_and_divergence_and_averages_failed_episodes() -> None:
+    env = _FakeEnv(3)
+    base = env.unwrapped
+    step = env.step
+    base.termination_manager.active_terms = ["time_out", "fell", "diverged"]
+    outcomes = {
+        "fell": torch.tensor([True, True, False]),
+        "diverged": torch.tensor([True, False, False]),
+    }
+    base.termination_manager.get_term = lambda name: (
+        base.extras["time_outs"] if name == "time_out" else outcomes[name]
+    )
+    base.scene["robot"].data.root_lin_vel_b.torch[0] = torch.nan
+
+    def step_with_failures(
+        actions: torch.Tensor,
+    ) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict[str, object]]:
+        obs, rewards, dones, extras = step(actions)
+        extras["time_outs"] = cast(torch.Tensor, extras["time_outs"]) & ~outcomes["fell"]
+        return obs, rewards, dones, extras
+
+    env.step = step_with_failures
+    result = rollout(env, [_Constant(1.0)], episodes_per_env=1)[0]
+    assert result["failure_rate"] == pytest.approx(2 / 3)
+    assert result["fall_rate"] == result["divergence_rate"] == pytest.approx(1 / 3)
+    assert result["lin_vel_xy_tracking_error_mps"] == pytest.approx(1.5 * math.sqrt(2))
+    assert result["ang_vel_z_tracking_error_radps"] == pytest.approx(1.5)
 
 
 class _Student(torch.nn.Module):

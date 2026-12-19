@@ -255,7 +255,7 @@ def summarize(out: Path) -> None:
             for name in TILES
             for key, title, digits in (
                 ("fell", "fell", 2),
-                ("lin_vel_err", "lin err [m/s] (robots that did not fall)", 3),
+                ("lin_vel_err", "lin err [m/s] (mean over episodes)", 3),
             )
         ),
         *(
@@ -264,7 +264,7 @@ def summarize(out: Path) -> None:
                 {c: _column(ests, f"Crossing/{outcome}") for c, ests in strips.items()},
                 2,
             )
-            for outcome in ("crossed", "fell")
+            for outcome in ("crossed", "fell", "diverged")
         ),
         _table(
             "Course: share of episodes ended by, pits cleared, progress [m]",
@@ -281,6 +281,7 @@ def summarize(out: Path) -> None:
             for key, title in (
                 ("done", "done"),
                 ("fell", "fell"),
+                ("diverged", "diverged"),
                 ("left", "left the arena"),
                 ("time_ratio", "time over nominal (runs done)"),
                 ("cross_track_m", "cross-track on straights [m]"),
@@ -295,11 +296,13 @@ def summarize(out: Path) -> None:
                 3,
             )
             for key, title in (
+                ("done", "done"),
+                ("fell", "fell"),
+                ("diverged", "diverged"),
+                ("left", "left the arena"),
                 ("speed_error_mps", "planar velocity error, mean over segments [m/s]"),
                 ("yaw_rate_error_radps", "size of the yaw rate error, mean over segments [rad/s]"),
                 ("response_s", "response time, mean over segments [s]"),
-                ("fell", "fell"),
-                ("left", "left the arena"),
             )
         ),
     ]

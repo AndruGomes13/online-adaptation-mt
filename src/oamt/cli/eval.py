@@ -92,7 +92,8 @@ def rollout(
     """Roll out until every env has finished `episodes_per_env` episodes; only those count.
 
     Policy k acts on envs [k n, (k + 1) n), n = num_envs / len(policies); its results and records (env indices from
-    its block's start) are that block's.
+    its block's start) are that block's. Tracking errors average finite samples within each episode, then average
+    the episode means equally. Falls use the explicit fall term when available. Divergence is counted separately.
     """
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
@@ -109,14 +110,18 @@ def rollout(
     obs = env.get_observations()
     ep_return = torch.zeros(num_envs, device=base.device)
     ep_length = torch.zeros(num_envs, device=base.device)
-    ended: list[torch.Tensor] = []  # env index, return and length of each counted episode
-    terms = base.termination_manager.active_terms
+    ended: list[
+        torch.Tensor
+    ] = []  # env index, return, length and tracking errors of each counted episode
+    termination = base.termination_manager
+    terms = termination.active_terms
     # per env, over counted episodes; terms firing together each count, so the shares may sum past 1
     falls = torch.zeros(num_envs, device=base.device)
+    failures = torch.zeros_like(falls)
+    divergences = torch.zeros_like(falls)
     ended_by = torch.zeros(len(terms), num_envs, device=base.device)
-    lin_err = torch.zeros(num_envs, dtype=torch.float64, device=base.device)
-    ang_err = torch.zeros(num_envs, dtype=torch.float64, device=base.device)
-    samples = torch.zeros(num_envs, device=base.device)
+    tracking_error = torch.zeros(num_envs, 2, device=base.device)
+    samples = torch.zeros_like(tracking_error)
     episodes = [EpisodeMeans() for _ in policies]
     # one record per counted episode, from envs that report them
     records: list[list[dict[str, object]]] = [[] for _ in policies]
@@ -125,9 +130,16 @@ def rollout(
     base._reset_idx = reset_by_block  # ty: ignore[invalid-assignment]  # noqa: SLF001
     while (live := finished < episodes_per_env).any():  # live: in a counted episode
         command = base.command_manager.get_command("base_velocity")
-        lin_err += live * torch.norm(command[:, :2] - robot.data.root_lin_vel_b.torch[:, :2], dim=1)
-        ang_err += live * torch.abs(command[:, 2] - robot.data.root_ang_vel_b.torch[:, 2])
-        samples += live
+        errors = torch.stack(
+            (
+                torch.norm(command[:, :2] - robot.data.root_lin_vel_b.torch[:, :2], dim=1),
+                torch.abs(command[:, 2] - robot.data.root_ang_vel_b.torch[:, 2]),
+            ),
+            dim=1,
+        )
+        measured = live[:, None] & errors.isfinite()
+        tracking_error += torch.where(measured, errors, 0.0)
+        samples += measured
         logs.clear()
         actions = [policy(obs[k * n : (k + 1) * n]) for k, policy in enumerate(policies)]
         obs, rewards, dones, extras = env.step(torch.cat(actions))
@@ -140,12 +152,24 @@ def rollout(
             continue
         ids = done_ids[finished[done_ids] < episodes_per_env]
         finished[done_ids] += 1
-        falls[ids] += (~extras["time_outs"][ids]).float()
+        failed = ~extras["time_outs"][ids]
+        diverged = (
+            termination.get_term("diverged")[ids]
+            if "diverged" in terms
+            else torch.zeros_like(failed)
+        )
+        fell = termination.get_term("fell")[ids] if "fell" in terms else failed
+        failures[ids] += failed.float()
+        divergences[ids] += diverged.float()
+        falls[ids] += (fell & ~diverged).float()
         for t, term in enumerate(terms):
-            ended_by[t, ids] += base.termination_manager.get_term(term)[ids].float()
-        ended.append(torch.stack([ids.float(), ep_return[ids], ep_length[ids]], dim=1))
+            ended_by[t, ids] += termination.get_term(term)[ids].float()
+        totals = torch.stack([ids.float(), ep_return[ids], ep_length[ids]], dim=1)
+        ended.append(torch.cat((totals, tracking_error[ids] / samples[ids]), dim=1))
         ep_return[done_ids] = 0.0
         ep_length[done_ids] = 0.0
+        tracking_error[done_ids] = 0.0
+        samples[done_ids] = 0.0
         for k, log in logs.items():
             if counted := int((ids // n == k).sum().item()):
                 # the log averages over all of the block's resets this step: its few uncounted ones are in it too
@@ -167,7 +191,7 @@ def rollout(
         reported = bool(mine) and episode_log is not None
         # an env that reports its episodes has its entries taken from those
         means = episodes[k].means() | (episode_log(mine) if reported else {})
-        steps = samples[s].sum().item()
+        lin_error, yaw_error = block[:, 3:].nanmean(dim=0).tolist()
         results.append(
             {
                 "num_episodes": count,
@@ -175,8 +199,10 @@ def rollout(
                 "std_return": returns.std().item() if count > 1 else 0.0,
                 "mean_episode_length_s": lengths.mean().item() * base.step_dt,
                 "fall_rate": falls[s].sum().item() / count,
-                "lin_vel_xy_tracking_error_mps": lin_err[s].sum().item() / steps,
-                "ang_vel_z_tracking_error_radps": ang_err[s].sum().item() / steps,
+                "failure_rate": failures[s].sum().item() / count,
+                "divergence_rate": divergences[s].sum().item() / count,
+                "lin_vel_xy_tracking_error_mps": lin_error,
+                "ang_vel_z_tracking_error_radps": yaw_error,
                 "episode_reward_terms": {
                     key.removeprefix(REWARD): v
                     for key, v in means.items()
@@ -285,11 +311,15 @@ def main(
         }
         env.close()
 
-    header = f"{'policy':<16}{'return':>10}{'fall rate':>11}{'ep len [s]':>12}{'v_xy err':>10}{'w_z err':>10}"
+    header = (
+        f"{'policy':<16}{'return':>10}{'failure':>9}{'fell':>9}{'diverged':>10}"
+        f"{'ep len [s]':>12}{'v_xy err':>10}{'w_z err':>10}"
+    )
     lines = [header, "-" * len(header)]
     for label, r in results.items():
         lines.append(
-            f"{label:<16}{r['mean_return']:>10.2f}{r['fall_rate']:>11.3f}{r['mean_episode_length_s']:>12.2f}"
+            f"{label:<16}{r['mean_return']:>10.2f}{r['failure_rate']:>9.3f}{r['fall_rate']:>9.3f}"
+            f"{r['divergence_rate']:>10.3f}{r['mean_episode_length_s']:>12.2f}"
             f"{r['lin_vel_xy_tracking_error_mps']:>10.3f}{r['ang_vel_z_tracking_error_radps']:>10.3f}"
         )
     lines.append("")
