@@ -1,7 +1,9 @@
 """Checks on where the RWM port meets Isaac Lab: the world model learns from its reset-only `final_obs` dict."""
 
 import copy
+from typing import cast
 
+import pytest
 import torch
 from isaaclab_rl.entrypoints.backends.runner_rsl_rl import rsl_rl_load_cfg
 from rsl_rl.env import VecEnv
@@ -10,6 +12,7 @@ from tensordict import TensorDict
 
 from oamt.rwm.algorithms.mbpo_ppo import MBPOPPO
 from oamt.rwm.env.differentiable_task import DifferentiableTask, EuclideanStateRepresentation, State
+from oamt.rwm.storage.replay_buffer import ReplayBuffer
 
 EPISODE_LENGTH = 5
 
@@ -157,6 +160,70 @@ def test_world_model_learns_labels_from_the_observations_before_a_reset() -> Non
     # each episode ends with its label set; nothing else carries it, so a stale or post-reset obs would show
     assert torch.equal(stored["labels"][..., 0].bool(), stored["dones"])
     assert stored["dones"].any() and not stored["window_break"].any()
+
+
+def test_nonfinite_terminal_states_stay_out_of_world_model_updates() -> None:
+    class DivergingEnv(ResetOnlyFinalObsEnv):
+        def step(
+            self, actions: torch.Tensor
+        ) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict[str, object]]:
+            obs, rewards, dones, extras = super().step(actions)
+            if dones.any():
+                final_obs = cast(dict[str, torch.Tensor], extras["final_obs"])
+                final_obs["state"][dones.bool()] = torch.nan
+            return obs, rewards, dones, extras
+
+    torch.manual_seed(0)
+    # The runner's default is to abort on nonfinite outputs before updating. Exercise replay with that guard off.
+    runner = OnPolicyRunner(DivergingEnv(), _cfg() | {"check_for_nan": False})
+    runner.learn(2)
+    assert isinstance(runner.alg, MBPOPPO)
+    dynamics = runner.alg.dynamics
+    replay = dynamics.storage
+    assert replay.transitions is not None
+    stored = replay.transitions[: replay.num_steps]
+    assert stored["invalid"].any() and torch.equal(stored["invalid"], stored["dones"])
+    assert stored["labels"][stored["invalid"]].eq(1).all()
+    window, valid = replay.sample_sequence(128, ("next_state",), length=3, history_length=2)
+    assert valid[:, 2].all() and window["next_state"].isfinite().all()
+    assert all(parameter.isfinite().all() for parameter in dynamics.world_model.parameters())
+
+    dynamics.clear()
+    final = runner.env.get_observations()
+    final["state"].fill_(torch.inf)
+    transition = final.select("state", "goal").clone()
+    transition["context"] = transition["goal"]
+    transition["actions"] = torch.zeros(4, 1)
+    dynamics.observe(transition, final, final, torch.ones(4, dtype=torch.bool))
+    dynamics.advance()
+    assert not dynamics.ready
+    with pytest.raises(RuntimeError, match="without a valid transition"):
+        dynamics.storage.sample_sequence(1, ("state",))
+
+
+def test_replay_windows_stop_at_invalid_steps_in_both_directions() -> None:
+    replay = ReplayBuffer(num_envs=1, capacity=6)
+    for i in range(8):  # exercise slot wrap-around too
+        invalid = i == 4
+        replay.add_transition(
+            TensorDict(
+                {
+                    "state": torch.tensor([torch.nan if invalid else float(i)]),
+                    "dones": torch.tensor([False]),
+                    "invalid": torch.tensor([invalid]),
+                },
+                batch_size=[1],
+            )
+        )
+    windows, valid = replay.sample_sequence(256, ("state",), length=3, history_length=2)
+    states = windows["state"]
+    assert states.isfinite().all() and valid[:, 2].all()
+    assert (states.masked_fill(~valid, 0).amax(1) < 4).any()
+    assert (states.masked_fill(~valid, torch.inf).amin(1) > 4).any()
+    assert not ((valid & (states < 4)).any(1) & (valid & (states > 4)).any(1)).any()
+    counts = replay.compute_complete_window_counts(3)
+    windows, _ = replay.sample_sequence(10, ("state",), length=3, complete_window_counts=counts)
+    assert windows["state"].eq(torch.arange(5, 8)).all()
 
 
 def test_a_checkpoint_gives_its_world_model_to_a_fresh_policy() -> None:
