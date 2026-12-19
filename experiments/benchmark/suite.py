@@ -38,7 +38,8 @@ def overrides(**fields: object) -> tuple[str, ...]:
 
 def conditions(robot: str) -> dict[str, Condition]:
     """Every condition by name, for `robot` (`AnymalD` or `G1`)."""
-    tiles, strip = f"Oamt-RoughTiles-{robot}", f"Oamt-Strip-{robot}"
+    tiles, blocks = f"Oamt-RoughTiles-{robot}", f"Oamt-BlockTiles-{robot}"
+    strip = f"Oamt-Strip-{robot}"
     speeds = "--overrides=env.commands.base_velocity.speeds="
     # 32 crossings at each of 3 speeds
     short = ("--num-envs=96", f"{speeds}[0.5,0.75,1.0]")
@@ -46,6 +47,9 @@ def conditions(robot: str) -> dict[str, Condition]:
         # the baseline: the rough terrain the policies train on, on both simulators
         "tiles_physx": Condition("tiles", "rough", tiles, ("--physics=ovphysx",)),
         "tiles_newton": Condition("tiles", "rough", tiles, ("--physics=newton_mjwarp",)),
+        # flat blocks of every stiffness and friction
+        "blocks_physx": Condition("tiles", "blocks", blocks, ("--physics=ovphysx",)),
+        "blocks_newton": Condition("tiles", "blocks", blocks, ("--physics=newton_mjwarp",)),
         "course": Condition("course", "mixed", f"Oamt-Course-{robot}", ("--num-envs=64",)),
         "strip_flat": Condition(
             "strip", "flat", strip, (*short, *overrides(**MATERIAL_STRIP, ground="flat"))

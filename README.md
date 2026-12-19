@@ -36,8 +36,9 @@ uv run oamt-train --task Oamt-Bench-Rough-RwmU-Imagination-AnymalD --checkpoint 
 uv run oamt-strip run <run>/model_1499.pt out.json --overrides env.strip.ground=sand --overrides env.strip.pit_depth=0.2
 uv run experiments/strip_suite.py <run>/model_1499.pt ppo_flat
 uv run experiments/material_suite.py <run>/model_1499.pt ppo_flat
-# The benchmark: rough tiles and blocks (PhysX and Newton), material and long strips, course, arena; RMA through its export
-uv run experiments/benchmark.py ppo=<ppo>/model_1499.pt rma=<rma phase 2>/model_999.pt rwm=<rwm phase 2>/model_1499.pt
+# The benchmark: every eval env for the policies of a manifest, then its tables and figures (experiments/benchmark/README.md)
+uv run experiments/benchmark/run.py policies.yaml
+uv run experiments/benchmark/plot.py logs/benchmark/v3
 # One task per material, its material-suite strip: Oamt-Strip-{Gravel,Foam,MemoryFoam,Ice,Water,Snow,Mud}-AnymalD
 uv run oamt-eval Oamt-Strip-Snow-AnymalD dev=<run>/model_1499.pt --num-envs 4 --episodes-per-env 1
 # All policies in one rollout, 96 envs each (the task's per-env setup must repeat every 96 envs)
@@ -72,8 +73,9 @@ uv run oamt-train --task Oamt-Bench-Rough-RandFriction-Rma-Adapt-AnymalD --num_e
 # RMA for the G1, 5000 iterations as Isaac Lab trains it
 uv run oamt-train --task Oamt-Bench-Rough-RandFriction-Rma-G1 --num_envs 4096
 uv run oamt-train --task Oamt-Bench-Rough-RandFriction-Rma-Adapt-G1 --num_envs 4096 --checkpoint <phase1>/model_4999.pt
-# G1 evals: every -AnymalD tiles, strip and course task also exists as -G1 (the soil carves under its flat soles)
-uv run experiments/benchmark.py ppo=<ppo>/model_4999.pt rma=<rma phase 2>/model_999.pt --robot G1
+# G1 evals: every -AnymalD tiles, strip and course task also exists as -G1 (the soil carves under its flat soles);
+# the benchmark runs them for manifest entries with `robot: G1`
+uv run experiments/benchmark/plot.py logs/benchmark/v3 --robot G1
 # Evaluate RMA through a TorchScript export: phase 2 reads only policy and history, so it also runs on the strips and course
 uv run oamt-eval export <phase2>/model_999.pt  # writes <phase2>/exported/model_999.pt
 uv run oamt-eval Oamt-Strip-Ice-AnymalD rma=<phase2>/exported/model_999.pt ppo=<ppo>/model_1499.pt --num-envs 4 --episodes-per-env 1

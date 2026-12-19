@@ -83,9 +83,9 @@ falling early improves it.
 
 ## What it covers
 
-The conditions of `experiments/benchmark.py`, `strip_suite.py` and `material_suite.py`, which stay as they are, except
-the blocks, gravel (slow, and tells little) and three of `strip_suite.py`'s: firm sand (here: the softer `sand`), the
-narrower flat strip and the 0.25 m/s crossings.
+Every eval env but gravel (slow, and tells little). `tiles.csv` has the rough tiles and the blocks tile by tile.
+`strip_suite.py` and `material_suite.py` stay as they are; this covers their conditions except three of
+`strip_suite.py`'s: firm sand (here: the softer `sand`), the narrower flat strip and the 0.25 m/s crossings.
 
 ## Limits
 

@@ -181,6 +181,23 @@ def add_segment_metrics(episodes: pd.DataFrame, segments: pd.DataFrame) -> pd.Da
     )
 
 
+def tile_table(episodes: pd.DataFrame) -> pd.DataFrame:
+    """Per tiles condition, tile and method: the episodes, the share that fell and the mean speed error.
+
+    A tile is a rough sub-terrain, or a block's stiffness and friction.
+    """
+    tiles = episodes.assign(tile=episodes.groups.map(" ".join))
+    return (
+        tiles.groupby(["condition", "tile", "method"])
+        .agg(
+            episodes=("fell", "size"),
+            falls=("fell", "mean"),
+            speed_error_mps=("lin_vel_error_mps", "mean"),
+        )
+        .reset_index()
+    )
+
+
 def slab_table(episodes: pd.DataFrame, baseline: str | None) -> pd.DataFrame:
     """One row per slab condition, method and metric: the value and its 95% interval.
 
@@ -309,6 +326,9 @@ def main(
             "several checkpoints share a method and train_seed: rename the method or delete the old results\n"
             f"{mixed.to_string()}"
         )
+    tiles = episodes[episodes.family == "tiles"]
+    if len(tiles) and "groups" in tiles:
+        tile_table(tiles).to_csv(out / "tiles.csv", index=False)
     slabs = episodes[episodes.family.isin(list(SLAB_FAMILIES))]
     if len(slabs):
         slabs = slab_table(add_segment_metrics(slabs, tables["segments"]), baseline)

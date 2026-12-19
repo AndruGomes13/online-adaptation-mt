@@ -10,7 +10,7 @@ import pytest
 pd = pytest.importorskip("pandas")
 sys.path.insert(0, str(Path(__file__).parents[1] / "experiments" / "benchmark"))
 
-from plot import NO_RESPONSE, add_segment_metrics, bootstrap  # noqa: E402
+from plot import NO_RESPONSE, add_segment_metrics, bootstrap, tile_table  # noqa: E402
 
 RUN = {"condition": "friction_0.3", "method": "ppo", "train_seed": 0, "eval_seed": 42}
 NAN = math.nan
@@ -60,3 +60,20 @@ def test_a_ratio_is_of_sums_and_its_draws_stay_between_the_episodes() -> None:
     assert np.all((draws >= 1.0) & (draws <= 3.0))
     constant, still = bootstrap(rows.assign(top=rows.bottom), "top", "bottom")
     assert constant == pytest.approx(1.0) and np.allclose(still, 1.0)
+
+
+def test_tiles_are_summarized_one_by_one() -> None:
+    episodes = pd.DataFrame(
+        {
+            "condition": "blocks_physx",
+            "method": "ppo",
+            "groups": [["rigid", "mu=0.30"], ["rigid", "mu=0.30"], ["k=5e+03", "mu=0.80-0.60"]],
+            "fell": [True, False, False],
+            "lin_vel_error_mps": [0.2, 0.4, 0.1],
+        }
+    )
+    table = tile_table(episodes).set_index("tile")
+    assert table.loc["rigid mu=0.30", "episodes"] == 2
+    assert table.loc["rigid mu=0.30", "falls"] == pytest.approx(0.5)
+    assert table.loc["rigid mu=0.30", "speed_error_mps"] == pytest.approx(0.3)
+    assert table.loc["k=5e+03 mu=0.80-0.60", "falls"] == 0.0
