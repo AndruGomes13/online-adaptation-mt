@@ -44,3 +44,27 @@ def test_benchmark_cache_checks_contents_conditions_and_revision(
     with pytest.raises(SystemExit, match="different benchmark inputs"):
         benchmark.main(args, out=out)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("mutated", ["model.pt", "params/agent.yaml"])
+def test_benchmark_does_not_publish_results_if_policy_inputs_change_in_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutated: str
+) -> None:
+    checkpoint = tmp_path / "model.pt"
+    checkpoint.write_bytes(b"first actor")
+    config = tmp_path / "params" / "agent.yaml"
+    config.parent.mkdir()
+    config.write_text("actor: first")
+    out = tmp_path / "cache"
+
+    def evaluate(command: list[str], *, check: bool) -> None:
+        Path(command[-1]).write_text(json.dumps({"results": {}}))
+        (tmp_path / mutated).write_text("changed actor")
+
+    monkeypatch.setattr(benchmark, "conditions", lambda robot: {"condition": ("Task", [])})
+    monkeypatch.setattr(benchmark, "git_commit", lambda: "revision")
+    monkeypatch.setattr(benchmark.subprocess, "run", evaluate)
+
+    with pytest.raises(SystemExit, match="changed during the benchmark"):
+        benchmark.main([f"policy={checkpoint}"], out=out)
+    assert not (out / "condition.json").exists()

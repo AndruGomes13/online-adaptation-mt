@@ -8,6 +8,7 @@ label given several times (one checkpoint per training seed) is one method, its 
 The tiles on both simulators separate the simulator change from the new grounds. Each condition is one `oamt-eval`
 process saved as `<out>/<condition>.json`. Completed results are reused when the checkpoint contents, evaluation
 arguments and repository revision match. The default output directory incorporates those inputs.
+Pass a TorchScript file directly to benchmark a policy you have already exported.
 """
 
 import hashlib
@@ -71,18 +72,41 @@ def _digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def _policy_files(checkpoint: Path) -> dict[str, str]:
-    """Fingerprint the checkpoint and the metadata used to load or export it."""
+def _policy_files(checkpoint: Path) -> tuple[Path, ...]:
+    return checkpoint, checkpoint.parent / "params" / "agent.yaml", checkpoint.parent / "run.json"
+
+
+FileState = tuple[int, int, int, int, int] | None
+
+
+def _file_state(path: Path) -> FileState:
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _check_policy_inputs(states: dict[Path, FileState]) -> None:
+    for path, state in states.items():
+        if _file_state(path) != state:
+            raise SystemExit(
+                f"{path} changed during the benchmark; restart with stable policy inputs"
+            )
+
+
+def _policy_digest(checkpoint: Path, revision: str) -> str:
     files = {}
-    for filename in ("params/agent.yaml", "run.json", checkpoint.name):
-        path = checkpoint.parent / filename
+    for path in _policy_files(checkpoint):
         if path == checkpoint or path.exists():
             with path.open("rb") as source:
-                files[filename] = hashlib.file_digest(source, "sha256").hexdigest()
-    return files
+                files[str(path)] = hashlib.file_digest(source, "sha256").hexdigest()
+    return _digest((revision, files))
 
 
-def _runnable(checkpoint: Path, identity: str, exports: Path, reuse: bool) -> Path:
+def _runnable(
+    checkpoint: Path, identity: str, exports: Path, reuse: bool, inputs: dict[Path, FileState]
+) -> Path:
     config = checkpoint.parent / "params" / "agent.yaml"
     if not config.exists() or "oamt.rma" not in config.read_text():
         return checkpoint
@@ -92,6 +116,7 @@ def _runnable(checkpoint: Path, identity: str, exports: Path, reuse: bool) -> Pa
         with TemporaryDirectory(dir=exports) as temporary:
             pending = Path(temporary) / exported.name
             subprocess.run([*EVAL, "export", str(checkpoint), "--output", str(pending)], check=True)
+            _check_policy_inputs(inputs)
             pending.replace(exported)
     return exported
 
@@ -136,10 +161,9 @@ def main(
     checkpoints, runs = _policies(policies), conditions(robot)
     revision = git_commit()
     reuse = not revision.endswith("-dirty")
-    identities = {
-        path: _digest((revision, str(path), _policy_files(path)))
-        for path in dict.fromkeys(checkpoints.values())
-    }
+    inputs = {file: _file_state(file) for p in checkpoints.values() for file in _policy_files(p)}
+    identities = {p: _policy_digest(p, revision) for p in dict.fromkeys(checkpoints.values())}
+    _check_policy_inputs(inputs)
     policy_ids = [(label, identities[path]) for label, path in checkpoints.items()]
     out = out or Path("logs/benchmark") / _digest((runs, policy_ids, seed, revision))[:12]
     out.mkdir(parents=True, exist_ok=True)
@@ -149,14 +173,17 @@ def main(
         batch = [] if name.endswith("gravel") else ["--batch"]
         signature = _digest((task, args, batch, policy_ids, seed, revision))
         path = out / f"{name}.json"
+        _check_policy_inputs(inputs)
         if _reusable(path, signature, reuse):
             continue
         if specs is None:
             runnable = {
-                p: _runnable(p, identity, out / "exports", reuse)
+                p: _runnable(p, identity, out / "exports", reuse, inputs)
                 for p, identity in identities.items()
             }
             specs = [f"{label}={runnable[p]}" for label, p in checkpoints.items()]
+            _check_policy_inputs(inputs)
+            inputs.update((p, _file_state(p)) for p in runnable.values() if p not in inputs)
         with TemporaryDirectory(dir=out) as temporary:
             pending = Path(temporary) / path.name
             cmd = [
@@ -171,6 +198,7 @@ def main(
                 str(pending),
             ]
             subprocess.run(cmd, check=True)
+            _check_policy_inputs(inputs)
             result = json.loads(pending.read_text())
             result["benchmark_signature"] = signature
             pending.write_text(json.dumps(result, indent=2))
