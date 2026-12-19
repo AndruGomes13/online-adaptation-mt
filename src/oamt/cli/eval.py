@@ -117,7 +117,7 @@ def rollout(
     terms = termination.active_terms
     # per env, over counted episodes; terms firing together each count, so the shares may sum past 1
     falls = torch.zeros(num_envs, device=base.device)
-    failures = torch.zeros_like(falls)
+    terminated = torch.zeros_like(falls)
     divergences = torch.zeros_like(falls)
     ended_by = torch.zeros(len(terms), num_envs, device=base.device)
     tracking_error = torch.zeros(num_envs, 2, device=base.device)
@@ -152,14 +152,14 @@ def rollout(
             continue
         ids = done_ids[finished[done_ids] < episodes_per_env]
         finished[done_ids] += 1
-        failed = ~extras["time_outs"][ids]
+        ended_by_termination = termination.terminated[ids]
         diverged = (
             termination.get_term("diverged")[ids]
             if "diverged" in terms
-            else torch.zeros_like(failed)
+            else torch.zeros_like(ended_by_termination)
         )
-        fell = termination.get_term("fell")[ids] if "fell" in terms else failed
-        failures[ids] += failed.float()
+        fell = termination.get_term("fell")[ids] if "fell" in terms else ended_by_termination
+        terminated[ids] += ended_by_termination.float()
         divergences[ids] += diverged.float()
         falls[ids] += (fell & ~diverged).float()
         for t, term in enumerate(terms):
@@ -199,7 +199,7 @@ def rollout(
                 "std_return": returns.std().item() if count > 1 else 0.0,
                 "mean_episode_length_s": lengths.mean().item() * base.step_dt,
                 "fall_rate": falls[s].sum().item() / count,
-                "failure_rate": failures[s].sum().item() / count,
+                "termination_rate": terminated[s].sum().item() / count,
                 "divergence_rate": divergences[s].sum().item() / count,
                 "lin_vel_xy_tracking_error_mps": lin_error,
                 "ang_vel_z_tracking_error_radps": yaw_error,
@@ -312,13 +312,13 @@ def main(
         env.close()
 
     header = (
-        f"{'policy':<16}{'return':>10}{'failure':>9}{'fell':>9}{'diverged':>10}"
+        f"{'policy':<16}{'return':>10}{'terminated':>12}{'fell':>9}{'diverged':>10}"
         f"{'ep len [s]':>12}{'v_xy err':>10}{'w_z err':>10}"
     )
     lines = [header, "-" * len(header)]
     for label, r in results.items():
         lines.append(
-            f"{label:<16}{r['mean_return']:>10.2f}{r['failure_rate']:>9.3f}{r['fall_rate']:>9.3f}"
+            f"{label:<16}{r['mean_return']:>10.2f}{r['termination_rate']:>12.3f}{r['fall_rate']:>9.3f}"
             f"{r['divergence_rate']:>10.3f}{r['mean_episode_length_s']:>12.2f}"
             f"{r['lin_vel_xy_tracking_error_mps']:>10.3f}{r['ang_vel_z_tracking_error_radps']:>10.3f}"
         )

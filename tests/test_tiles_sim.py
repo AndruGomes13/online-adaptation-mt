@@ -52,10 +52,32 @@ def test_robots_get_their_tile_and_command_and_report_one_episode(task: str, phy
         )
         actions = torch.zeros(env.num_envs, env.action_manager.total_action_dim, device=env.device)
         records = []
+        robot = env.scene["robot"]
+        totals = torch.zeros(env.num_envs, 2, device=env.device)
+        counts = torch.zeros_like(totals)
         for _ in range(int(env.max_episode_length)):
+            errors = torch.stack(
+                (
+                    (robot.data.root_lin_vel_b.torch[:, :2] - expected[:, :2]).norm(dim=1),
+                    (robot.data.root_ang_vel_b.torch[:, 2] - expected[:, 2]).abs(),
+                ),
+                dim=1,
+            )
+            finite = errors.isfinite()
+            totals += errors.masked_fill(~finite, 0)
+            counts += finite
             env.step(actions)
             assert torch.equal(env.command_manager.get_command("base_velocity"), expected)
-            records += env.extras["episodes"]
+            step_records = env.extras["episodes"]
+            if step_records:
+                ids = [record["env"] for record in step_records]
+                means = (totals[ids] / counts[ids]).tolist()
+                for record, (lin, yaw) in zip(step_records, means, strict=True):
+                    assert record["lin_vel_err"] == pytest.approx(lin, nan_ok=True)
+                    assert record["yaw_rate_err"] == pytest.approx(yaw, nan_ok=True)
+                totals[ids] = 0
+                counts[ids] = 0
+                records += step_records
         assert {cast(int, r["env"]) for r in records} == set(range(env.num_envs))
         env.close()
 

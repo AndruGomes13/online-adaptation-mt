@@ -47,14 +47,20 @@ class _FakeBase:
         self.steps = torch.zeros(num_envs, dtype=torch.long)
         self.returns = torch.zeros(num_envs)
         self.extras: dict[str, object] = {}
-        zero = SimpleNamespace(torch=torch.zeros(num_envs, 3))
         self.scene = {
-            "robot": SimpleNamespace(data=SimpleNamespace(root_lin_vel_b=zero, root_ang_vel_b=zero))
+            "robot": SimpleNamespace(
+                data=SimpleNamespace(
+                    root_lin_vel_b=SimpleNamespace(torch=torch.zeros(num_envs, 3)),
+                    root_ang_vel_b=SimpleNamespace(torch=torch.zeros(num_envs, 3)),
+                )
+            )
         }
         command = (torch.arange(num_envs) % 3).float()[:, None].expand(-1, 3)
         self.command_manager = SimpleNamespace(get_command=lambda name: command)
         self.termination_manager = SimpleNamespace(
-            active_terms=["time_out"], get_term=lambda term: self.extras["time_outs"]
+            active_terms=["time_out"],
+            get_term=lambda term: self.extras["time_outs"],
+            terminated=torch.zeros(num_envs, dtype=torch.bool),
         )
 
     @staticmethod
@@ -127,13 +133,13 @@ def test_rollout_separates_falls_and_divergence_and_averages_failed_episodes() -
     env = _FakeEnv(3)
     base = env.unwrapped
     step = env.step
-    base.termination_manager.active_terms = ["time_out", "fell", "diverged"]
+    base.termination_manager.active_terms = ["stuck", "fell", "diverged"]
     outcomes = {
         "fell": torch.tensor([True, True, False]),
         "diverged": torch.tensor([True, False, False]),
     }
     base.termination_manager.get_term = lambda name: (
-        base.extras["time_outs"] if name == "time_out" else outcomes[name]
+        base.extras["time_outs"] if name == "stuck" else outcomes[name]
     )
     base.scene["robot"].data.root_lin_vel_b.torch[0] = torch.nan
 
@@ -141,15 +147,18 @@ def test_rollout_separates_falls_and_divergence_and_averages_failed_episodes() -
         actions: torch.Tensor,
     ) -> tuple[TensorDict, torch.Tensor, torch.Tensor, dict[str, object]]:
         obs, rewards, dones, extras = step(actions)
-        extras["time_outs"] = cast(torch.Tensor, extras["time_outs"]) & ~outcomes["fell"]
+        base.termination_manager.terminated = dones & outcomes["fell"]
+        extras["time_outs"] = dones & ~outcomes["fell"]
         return obs, rewards, dones, extras
 
     env.step = step_with_failures
     result = rollout(env, [_Constant(1.0)], episodes_per_env=1)[0]
-    assert result["failure_rate"] == pytest.approx(2 / 3)
+    assert result["termination_rate"] == pytest.approx(2 / 3)
+    metrics = cast("dict[str, float]", result["episode_metrics"])
+    assert metrics["Termination/stuck"] == pytest.approx(1 / 3)
     assert result["fall_rate"] == result["divergence_rate"] == pytest.approx(1 / 3)
     assert result["lin_vel_xy_tracking_error_mps"] == pytest.approx(1.5 * math.sqrt(2))
-    assert result["ang_vel_z_tracking_error_radps"] == pytest.approx(1.5)
+    assert result["ang_vel_z_tracking_error_radps"] == pytest.approx(1.0)
 
 
 class _Student(torch.nn.Module):
