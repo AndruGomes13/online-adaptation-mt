@@ -30,8 +30,6 @@ if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv, ManagerBasedRLEnv
 
 PUSH_INTERVAL = 2.0  # [s]
-# of the robot on a slab of chosen friction; no slab can be grippier
-SLAB_ROBOT_FRICTION = (1.2, 1.2)
 ARENA_FALL_HEIGHT = 0.2  # [m] of base above the floor
 
 

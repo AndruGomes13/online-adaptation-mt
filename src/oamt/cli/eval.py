@@ -328,7 +328,7 @@ def main(
         output: JSON file for the results.
         overrides: Extra `key=value` config overrides; repeat the flag.
     """
-    commit = git_commit()  # before the rollout: it fails outside a git checkout
+    commit = git_commit() if output is not None else None
     env_cfg, agent_cfg = task_cfgs(task, physics, device, overrides)
     if num_envs is not None:
         env_cfg.scene.num_envs = num_envs

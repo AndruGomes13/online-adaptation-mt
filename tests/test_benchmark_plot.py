@@ -10,10 +10,74 @@ import pytest
 pd = pytest.importorskip("pandas")
 sys.path.insert(0, str(Path(__file__).parents[1] / "experiments" / "benchmark"))
 
+import plot  # noqa: E402
 from plot import NO_RESPONSE, add_segment_metrics, bootstrap, tile_table  # noqa: E402
 
 RUN = {"condition": "friction_0.3", "method": "ppo", "train_seed": 0, "eval_seed": 42}
 NAN = math.nan
+
+
+def test_show_a_method_without_slab_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = RUN | {"robot": "AnymalD", "checkpoint_hash": "abc", "episode": 0}
+    slab = run | {
+        "family": "friction",
+        "friction": 0.3,
+        "profile": "straight",
+        "energy_per_weight_m": 4.0,
+        "foot_slip_m": 0.5,
+        "distance_m": 2.0,
+        "fell": False,
+        "success": True,
+    }
+    strip = run | {
+        "condition": "short_snow",
+        "family": "short",
+        "method": "adapt_snow",
+        "success": True,
+    }
+    segments = [
+        run
+        | {
+            "command": command,
+            "speed_error_mps": 0.1,
+            "yaw_rate_error_radps": 0.0,
+            "response_s": 0.5,
+        }
+        for command in ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+    ]
+    monkeypatch.setattr(plot, "load", lambda _: {"episodes": [slab, strip], "segments": segments})
+
+    plot.main(tmp_path, show=["adapt_snow"])
+
+    report = tmp_path / "report-AnymalD"
+    assert (report / "success.png").is_file()
+    assert pd.read_csv(report / "slab.csv").method.unique().tolist() == ["ppo"]
+    assert not (report / "slab.png").exists()
+
+
+def test_curve_cutoff_counts_episodes_without_samples(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = RUN | {"condition": "long_ice", "family": "long", "ground": "ice"}
+    episodes = pd.DataFrame([run | {"episode": i} for i in range(6)])
+    curves = pd.DataFrame(
+        [
+            run | {"episode": i, "x_m": x, "speed_error_mps": 0.2}
+            for x, count in [(-1.0, 3), (-0.5, 2)]
+            for i in range(count)
+        ]
+    )
+
+    def check_curve(fig: plot.plt.Figure, _path: Path) -> None:
+        try:
+            assert fig.axes[0].lines[0].get_xdata().tolist() == [-1.0]
+        finally:
+            plot.plt.close(fig)
+
+    monkeypatch.setattr(plot, "save", check_curve)
+    plot.curve(curves, episodes, {"ppo": 1}, tmp_path / "curve.png")
 
 
 def test_unfinished_commands_count_as_standing_still_and_turning_leaves_the_cost() -> None:

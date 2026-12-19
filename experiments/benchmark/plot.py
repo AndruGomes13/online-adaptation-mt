@@ -252,12 +252,15 @@ def slab(table: pd.DataFrame, methods: Mapping[str, int], path: Path) -> None:
     save(fig, path)
 
 
-def curve(curves: pd.DataFrame, methods: Mapping[str, int], path: Path) -> None:
+def curve(
+    curves: pd.DataFrame, episodes: pd.DataFrame, methods: Mapping[str, int], path: Path
+) -> None:
     """Speed error by distance into the long strips' pit (from x = 0), over the robots that got that far.
 
     A line ends where fewer than half of its robots are left: the rest are mostly the better ones.
     """
     data = curves[curves.family == "long"]
+    counts = episodes[episodes.family == "long"].groupby(["ground", "method"]).size()
     grounds = sorted(data.ground.unique())
     fig, axes = plt.subplots(
         1, len(grounds), figsize=(2.4 * len(grounds) + 1, 2.8), sharey=True, squeeze=False
@@ -266,7 +269,7 @@ def curve(curves: pd.DataFrame, methods: Mapping[str, int], path: Path) -> None:
         for k, method in enumerate(methods):
             cell = data[(data.ground == ground) & (data.method == method)]
             bins = cell.dropna(subset=["speed_error_mps"]).groupby("x_m").speed_error_mps
-            line = bins.mean()[bins.count() >= bins.count().max() / 2]
+            line = bins.mean()[bins.count() >= counts.get((ground, method), 0) / 2]
             ax.plot(line.index, line, color=COLORS[k], linewidth=2)
         ax.axvline(0.0, color=MUTED, linewidth=1)
         ax.set_title(ground)
@@ -349,11 +352,13 @@ def main(
         if name in others and others[name].notna().any():
             metric(episodes, name, methods, out / f"{name}.png")
     if len(slabs):
-        slab(slabs[slabs.method.isin(list(methods))], methods, out / "slab.png")
+        selected_slabs = slabs[slabs.method.isin(list(methods))]
+        if not selected_slabs.empty:
+            slab(selected_slabs, methods, out / "slab.png")
     if "curve" in tables:
         curves = tables["curve"][tables["curve"].method.isin(list(methods))]
         if (curves.family == "long").any():
-            curve(curves, methods, out / "curve.png")
+            curve(curves, episodes, methods, out / "curve.png")
 
 
 if __name__ == "__main__":

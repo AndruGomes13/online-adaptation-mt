@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from isaaclab.envs import ManagerBasedRLEnv
 
-from oamt.arena.env import SLAB_ROBOT_FRICTION, Arena, push_robot
+from oamt.arena.env import Arena, push_robot
 from oamt.grounds.base import immovable_apart, newton_hooks, on_newton
 from oamt.sand.mpm import kinematic_box_cfg
 from oamt.strip.layout import PITS
@@ -29,7 +29,8 @@ class ArenaEnv(ManagerBasedRLEnv):
             ground = replace(ground, friction=arena.friction)
             # PhysX takes the lower friction of the two shapes: the robot's, on every body, must not cap the slab's
             robot = cfg.events.physics_material.params
-            robot["static_friction_range"] = robot["dynamic_friction_range"] = SLAB_ROBOT_FRICTION
+            friction = 1.2 if newton else max(1.2, arena.friction)
+            robot["static_friction_range"] = robot["dynamic_friction_range"] = (friction, friction)
         if arena.push > 0.0:
             cfg.events.push_robot = push_robot(arena.push)
         cfg.walk(0.0, arena.size + 2 * arena.border, ground.contact_margin)
