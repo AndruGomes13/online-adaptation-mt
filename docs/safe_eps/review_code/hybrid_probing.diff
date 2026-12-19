@@ -1,0 +1,145 @@
+diff -ru orig/experiments/safe_eps/scenarios.py snap/experiments/safe_eps/scenarios.py
+--- orig/experiments/safe_eps/scenarios.py	2026-12-18 09:54:52
++++ snap/experiments/safe_eps/scenarios.py	2026-12-18 09:50:32
+@@ -115,6 +115,23 @@
+         "bandit": tn.BanditCfg(),
+         "oracle": tn.OracleCfg(),
+     },
++    "ws6c": {
++        "binary": tn.BinaryCfg(),
++        "hybrid": tn.HybridCfg(),
++        "hybrid_persist": tn.HybridCfg(persist_s=0.16),
++        "hybrid_probing": tn.HybridProbingCfg(),
++        "hybrid_probing_persist": tn.HybridProbingCfg(persist_s=0.16),
++    },
++    "ws6a": {
++        "fixed0.00": 0.0,
++        "fixed1.00": 1.0,
++        "conformal": CONFORMAL,
++        "binary": tn.BinaryCfg(),
++        "hybrid": tn.HybridCfg(),
++        "hybrid_rel": tn.HybridCfg(relative=True),
++        "probing": tn.ProbingCfg(),
++        "probing_deep": tn.ProbingCfg(probe_depth=0.4, accept=0.5),
++    },
+     "ws4": {
+         "conformal": CONFORMAL,
+         "probing": tn.ProbingCfg(),
+@@ -126,6 +143,10 @@
+     "ws2": ["calm", "push_train", "payload", "steps"],
+     "ws2_lane": ["terrain", "terrain_push"],
+     "ws3": ["rare_60", "rare_20", "rare_8", "false_alarm", "adversarial", "regime"],
++    "ws6a": ["calm", "push_train", "payload", "steps", "relax"],
++    "ws6b": ["rare_60", "rare_20", "rare_8", "adversarial", "false_alarm", "hard_steps", "hard_push", "hard_payload"],
++    "ws6d": ["calm", "push_train", "payload", "steps", "relax"],
++    "ws6e": ["rare_60", "rare_20", "rare_8", "adversarial", "false_alarm", "hard_steps", "hard_push", "hard_payload"],
+     "ws4": ["relax"],
+     "ws4_lane": ["relax_lane"],
+     "ws5": ["hard_steps", "hard_push", "hard_payload"],
+@@ -136,6 +157,10 @@
+     bounds = tn.Bounds()
+     if isinstance(spec, float):
+         return tn.Fixed(n, device, spec)
++    if isinstance(spec, tn.HybridProbingCfg):
++        return tn.HybridProbing(n, device, bounds, spec)
++    if isinstance(spec, tn.HybridCfg):
++        return tn.Hybrid(n, device, bounds, spec)
+     if isinstance(spec, tn.RareEventCfg):
+         return tn.RareEvent(n, device, bounds, spec)
+     if isinstance(spec, tn.ProbingCfg):
+@@ -188,7 +213,7 @@
+         physics: Backend preset.
+         device: Simulation device.
+     """
+-    tuner_specs = TUNER_SETS[set_.split("_")[0]]
++    tuner_specs = TUNER_SETS[{"ws6b": "ws6a", "ws6d": "ws6c", "ws6e": "ws6c"}.get(set_, set_.split("_")[0])]
+     names = list(scenarios) or SET_SCENARIOS[set_]
+     lane = SCENARIOS[names[0]].lane
+     if any(SCENARIOS[s].lane != lane for s in names):
+diff -ru orig/src/oamt/safe_eps/tuner.py snap/src/oamt/safe_eps/tuner.py
+--- orig/src/oamt/safe_eps/tuner.py	2026-12-18 09:54:52
++++ snap/src/oamt/safe_eps/tuner.py	2026-12-18 09:50:32
+@@ -439,3 +439,83 @@
+     def step(self, s: Signals, dt: float) -> torch.Tensor:
+         self.eps = (self.level + self.cfg.margin).clamp(self.bounds.eps_min, self.bounds.eps_max)
+         return self.eps
++
++
++@dataclass
++class HybridCfg(ConformalCfg):
++    """Conformal plus the binary switch's fast trigger (peer check)."""
++
++    relative: bool = False  # trigger on force above the applied budget (+ slack) instead of a fixed force
++    trigger_force: float = 0.3  # share of max force, as BinaryCfg.threshold_force (60 N)
++    trigger_slack: float = 0.1  # relative: force > eps + this
++    trigger_near_miss: float = 0.5
++    trigger_hold_s: float = 3.0
++    persist_s: float = 0.0  # [s] the force must stay over the threshold before it triggers
++
++
++class Hybrid(Conformal):
++    """The conformal level, overridden by eps_max for `trigger_hold_s` after a trigger.
++
++    The level keeps its own recursion and the loss is judged at the applied eps, so the conformal bound holds.
++    """
++
++    def __init__(self, n: int, device: torch.device | str, bounds: Bounds, cfg: HybridCfg) -> None:
++        super().__init__(n, device, bounds, cfg)
++        self.cfg: HybridCfg = cfg
++        self.trig = torch.zeros(n, device=device)
++        self.over_s = torch.zeros(n, device=device)
++
++    def step(self, s: Signals, dt: float) -> torch.Tensor:
++        cfg = self.cfg
++        applied = self.eps.clone()
++        super().step(s, dt)
++        threshold = applied + cfg.trigger_slack if cfg.relative else torch.full_like(applied, cfg.trigger_force)
++        over = s.force > threshold
++        self.over_s = torch.where(over, self.over_s + dt, torch.zeros_like(self.over_s))
++        fire = (over & (self.over_s >= cfg.persist_s - 1e-6)) | (s.margin < cfg.trigger_near_miss)
++        self.trig = torch.where(fire, torch.full_like(self.trig, cfg.trigger_hold_s), (self.trig - dt).clamp(min=0))
++        on = self.trig > 0
++        self.eps = torch.where(on, torch.full_like(self.eps, self.bounds.eps_max), self.eps)
++        self.backstop = self.backstop | on
++        return self.eps
++
++    def reset(self, ids: torch.Tensor) -> None:
++        super().reset(ids)
++        self.trig[ids] = 0.0
++
++
++@dataclass
++class HybridProbingCfg(ProbingCfg):
++    """Probing plus the hybrid's fast trigger (peer check)."""
++
++    trigger_force: float = 0.3
++    trigger_near_miss: float = 0.5
++    trigger_hold_s: float = 3.0
++    persist_s: float = 0.0
++
++
++class HybridProbing(Probing):
++    def __init__(self, n: int, device: torch.device | str, bounds: Bounds, cfg: HybridProbingCfg) -> None:
++        super().__init__(n, device, bounds, cfg)
++        self.cfg: HybridProbingCfg = cfg
++        self.trig = torch.zeros(n, device=device)
++        self.over_s = torch.zeros(n, device=device)
++
++    def step(self, s: Signals, dt: float) -> torch.Tensor:
++        cfg = self.cfg
++        super().step(s, dt)
++        over = s.force > cfg.trigger_force
++        self.over_s = torch.where(over, self.over_s + dt, torch.zeros_like(self.over_s))
++        fire = (over & (self.over_s >= cfg.persist_s - 1e-6)) | (s.margin < cfg.trigger_near_miss)
++        self.trig = torch.where(fire, torch.full_like(self.trig, cfg.trigger_hold_s), (self.trig - dt).clamp(min=0))
++        on = self.trig > 0
++        # a trigger also ends a probe
++        self.probe_left = torch.where(on, torch.zeros_like(self.probe_left), self.probe_left)
++        self.eps = torch.where(on, torch.full_like(self.eps, self.bounds.eps_max), self.eps)
++        self.backstop = self.backstop | on
++        return self.eps
++
++    def reset(self, ids: torch.Tensor) -> None:
++        super().reset(ids)
++        self.trig[ids] = 0.0
++        self.over_s[ids] = 0.0
