@@ -1,15 +1,16 @@
 """Headless evaluation of locomotion policies in any registered task, over each env's first episodes.
 
-Return, falls, episode length, tracking errors and episode means; envs that report their episodes add their own
-summary of them with a 95% bootstrap interval, and the records are saved with the results. Policies are checkpoints,
-loaded as the actor their run built, or TorchScript exports (`export`, for RMA). Strip crossings per speed are
-`oamt-strip`.
+Return, falls, episode length, tracking errors and episode means, and one record per episode with the fields every
+env shares (`shared_records`). Envs that report their episodes add their own fields to the records, and their own
+summary of them with a 95% bootstrap interval. Policies are checkpoints, loaded as the actor their run built, or
+TorchScript exports (`export`, for RMA). Strip crossings per speed are `oamt-strip`.
 """
 
 import json
 import math
 import zipfile
 from collections import defaultdict
+from importlib.metadata import version
 from pathlib import Path
 from typing import cast
 
@@ -35,6 +36,8 @@ from oamt.cli._rsl_rl import check_overrides, git_commit  # noqa: E402
 from oamt.stats import bootstrap_interval  # noqa: E402
 
 REWARD = "Episode_Reward/"
+# the termination that means success: the first of these the env has
+SUCCESS_TERMS = ("crossed", "done", "time_out")
 app = cyclopts.App(help=__doc__)
 
 
@@ -85,6 +88,32 @@ class ExportedPolicy:
 Policy = MLPModel | ExportedPolicy
 
 
+def shared_records(
+    ended_by: dict[str, list[bool]], timed_out: list[bool], metrics: dict[str, list[float]]
+) -> list[dict[str, object]]:
+    """The fields every env's episode records share, one record per ended episode.
+
+    `outcome` is the termination term that ended the episode (`ended_by`: per term, whether it fired). Of several in
+    one step the first counts, in the envs' own order: diverged, fell, another failure, the success, out of time. `fell`
+    is the env's `fell` term or, in an env without one, any failure.
+    """
+    success = next((term for term in SUCCESS_TERMS if term in ended_by), None)
+    others = [t for t in ended_by if t not in ("diverged", "fell", success, "time_out")]
+    terms = [t for t in ("diverged", "fell", *others, success, "time_out") if t in ended_by]
+    records: list[dict[str, object]] = []
+    for i, in_time in enumerate(timed_out):
+        outcome = next((term for term in terms if ended_by[term][i]), None)
+        records.append(
+            {
+                "outcome": outcome,
+                "success": outcome == success,
+                "fell": outcome == "fell" if "fell" in ended_by else not in_time,
+                **{name: values[i] for name, values in metrics.items()},
+            }
+        )
+    return records
+
+
 @torch.inference_mode()
 def rollout(
     env: RslRlVecEnvWrapper, policies: list[Policy], episodes_per_env: int
@@ -109,6 +138,8 @@ def rollout(
     obs = env.get_observations()
     ep_return = torch.zeros(num_envs, device=base.device)
     ep_length = torch.zeros(num_envs, device=base.device)
+    ep_lin_err = torch.zeros(num_envs, device=base.device)
+    ep_ang_err = torch.zeros(num_envs, device=base.device)
     ended: list[torch.Tensor] = []  # env index, return and length of each counted episode
     terms = base.termination_manager.active_terms
     # per env, over counted episodes; terms firing together each count, so the shares may sum past 1
@@ -118,15 +149,19 @@ def rollout(
     ang_err = torch.zeros(num_envs, dtype=torch.float64, device=base.device)
     samples = torch.zeros(num_envs, device=base.device)
     episodes = [EpisodeMeans() for _ in policies]
-    # one record per counted episode, from envs that report them
+    # one record per counted episode: the shared fields and the env's own
     records: list[list[dict[str, object]]] = [[] for _ in policies]
     finished = torch.zeros(num_envs, dtype=torch.long, device=base.device)
     # Isaac Lab logs one mean over a step's resets; resetting block by block gives one per block
     base._reset_idx = reset_by_block  # ty: ignore[invalid-assignment]  # noqa: SLF001
     while (live := finished < episodes_per_env).any():  # live: in a counted episode
         command = base.command_manager.get_command("base_velocity")
-        lin_err += live * torch.norm(command[:, :2] - robot.data.root_lin_vel_b.torch[:, :2], dim=1)
-        ang_err += live * torch.abs(command[:, 2] - robot.data.root_ang_vel_b.torch[:, 2])
+        lin = torch.norm(command[:, :2] - robot.data.root_lin_vel_b.torch[:, :2], dim=1)
+        ang = torch.abs(command[:, 2] - robot.data.root_ang_vel_b.torch[:, 2])
+        lin_err += live * lin
+        ang_err += live * ang
+        ep_lin_err += lin
+        ep_ang_err += ang
         samples += live
         logs.clear()
         actions = [policy(obs[k * n : (k + 1) * n]) for k, policy in enumerate(policies)]
@@ -144,17 +179,26 @@ def rollout(
         for t, term in enumerate(terms):
             ended_by[t, ids] += base.termination_manager.get_term(term)[ids].float()
         ended.append(torch.stack([ids.float(), ep_return[ids], ep_length[ids]], dim=1))
-        ep_return[done_ids] = 0.0
-        ep_length[done_ids] = 0.0
+        shared = shared_records(
+            {term: base.termination_manager.get_term(term)[ids].tolist() for term in terms},
+            extras["time_outs"][ids].tolist(),
+            {
+                "time_s": (ep_length[ids] * base.step_dt).tolist(),
+                "return": ep_return[ids].tolist(),
+                "lin_vel_error_mps": (ep_lin_err[ids] / ep_length[ids]).tolist(),
+                "yaw_rate_error_radps": (ep_ang_err[ids] / ep_length[ids]).tolist(),
+            },
+        )
+        for total in (ep_return, ep_length, ep_lin_err, ep_ang_err):
+            total[done_ids] = 0.0
         for k, log in logs.items():
             if counted := int((ids // n == k).sum().item()):
                 # the log averages over all of the block's resets this step: its few uncounted ones are in it too
                 episodes[k].add(log, counted)
-        counted_ids = set(ids.tolist())
-        for record in extras.get("episodes", []):
-            if record["env"] in counted_ids:
-                k = record["env"] // n
-                records[k].append(record | {"env": record["env"] - k * n})
+        own = {record["env"]: record for record in extras.get("episodes", [])}
+        for i, record in zip(ids.tolist(), shared, strict=True):
+            # an env that measures a shared field itself keeps its own value
+            records[i // n].append(record | own.get(i, {}) | {"env": i % n})
     del base._reset_idx  # noqa: SLF001
     table = torch.cat(ended).cpu()
     episode_log = getattr(base, "episode_log", None)
@@ -260,6 +304,7 @@ def main(
         output: JSON file for the results.
         overrides: Extra `key=value` config overrides; repeat the flag.
     """
+    commit = git_commit()  # before the rollout: it fails outside a git checkout
     env_cfg, agent_cfg = task_cfgs(task, physics, device, overrides)
     if num_envs is not None:
         env_cfg.scene.num_envs = num_envs
@@ -283,6 +328,8 @@ def main(
             label: {"checkpoint": str(Path(path).resolve()), **result}
             for label, path, result in zip(labels, paths, outcomes, strict=True)
         }
+        # what ran: the env may swap the solver (sand), and `physics` is None for the task's own
+        backend = type(env.unwrapped.cfg.sim.physics).__name__
         env.close()
 
     header = f"{'policy':<16}{'return':>10}{'fall rate':>11}{'ep len [s]':>12}{'v_xy err':>10}{'w_z err':>10}"
@@ -313,8 +360,10 @@ def main(
                     "batch": batch,
                     "seed": seed,
                     "physics": physics,
+                    "backend": backend,
+                    "versions": {name: version(name) for name in ("isaaclab", "newton")},
                     "overrides": list(overrides),
-                    "commit": git_commit(),
+                    "commit": commit,
                     "results": results,
                 },
                 indent=2,

@@ -1,0 +1,24 @@
+# One entry per checkpoint. Required: method, train_seed, robot, checkpoint.
+# conditions: the conditions to run, as patterns; all of them by default. `*_foam` also matches memory foam: write
+#   `*[!y]_foam` for foam alone.
+# One method and train_seed is one checkpoint: policies adapted to different grounds need different method names.
+# Any other field is yours: it becomes a column of the results.
+- method: rough_ppo
+  train_seed: 0
+  robot: AnymalD
+  checkpoint: logs/rsl_rl/anymal_d_bench_rough/<run>/model_1499.pt
+
+# adapted to one ground: tested there, and on the tiles for what it forgot
+- method: adapt_snow
+  train_seed: 0
+  robot: AnymalD
+  checkpoint: logs/rsl_rl/anymal_d_arena_adapt/<run>/model_1998.pt
+  conditions: ["*_snow", "tiles_*"]
+  adapted_on: snow
+  real_steps: 192000
+
+# RMA: `run.py` exports the student with the current task
+- method: rough_rma
+  train_seed: 0
+  robot: AnymalD
+  checkpoint: logs/rsl_rl/anymal_d_bench_rough_rma_adapt/<run>/model_999.pt

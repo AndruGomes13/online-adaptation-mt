@@ -11,7 +11,7 @@ from isaaclab.utils.io import dump_yaml
 from rsl_rl.models import MLPModel
 from tensordict import TensorDict
 
-from oamt.cli.eval import EpisodeMeans, load_policy, rollout
+from oamt.cli.eval import EpisodeMeans, load_policy, rollout, shared_records
 from oamt.course.env import CourseEnvCfg, G1CourseEnvCfg
 from oamt.strip.env import G1StripEnvCfg, StripEnvCfg
 from oamt.tasks.rma import HISTORY_LENGTH
@@ -63,7 +63,11 @@ class _FakeBase:
 
     def _reset_idx(self, ids: torch.Tensor) -> None:
         self.extras["log"] = {"Metrics/return": self.returns[ids].mean().item()}
-        records = [{"env": i, "return": self.returns[i].item()} for i in ids.tolist()]
+        # a field of its own, and its own value of a shared one
+        records = [
+            {"env": i, "return": self.returns[i].item(), "time_s": -1.0, "own": 7}
+            for i in ids.tolist()
+        ]
         cast("list[dict[str, object]]", self.extras["episodes"]).extend(records)
         self.steps[ids], self.returns[ids] = 0, 0.0
 
@@ -121,6 +125,57 @@ def test_rollout_counts_each_envs_first_episodes_only() -> None:
         (6 * 2 + 9 * 2 + 9 * 4 + 7.5 * 2 + 9 * 2) / 12
     )
     assert metrics["Termination/time_out"] == 1.0
+
+
+def test_every_episode_gets_a_record_with_the_shared_fields_and_the_envs_own() -> None:
+    record = cast(
+        "list[dict[str, object]]", rollout(_FakeEnv(6), [_Constant(3.0)], 2)[0]["episodes"]
+    )[-1]
+    # env 5's second episode: 4 steps at command error 2
+    assert record == {
+        "env": 5,
+        "outcome": "time_out",
+        "success": True,
+        "fell": False,
+        "time_s": -1.0,  # the env's value, not the rollout's 2.0
+        "own": 7,
+        "return": 12.0,
+        "lin_vel_error_mps": pytest.approx(8**0.5),
+        "yaw_rate_error_radps": 2.0,
+    }
+
+
+def test_outcomes_tell_a_fall_from_the_other_failures() -> None:
+    def outcomes(**ended_by: list[bool]) -> list[tuple[object, ...]]:
+        timed_out = [not any(fired) for fired in zip(*ended_by.values(), strict=True)]
+        records = shared_records(ended_by, timed_out, {})
+        return [(r["outcome"], r["success"], r["fell"]) for r in records]
+
+    strip = {
+        "crossed": [True, False, False, True],
+        "fell": [False, True, False, True],
+        "veered": [False, False, True, False],
+    }
+    assert outcomes(**strip) == [
+        ("crossed", True, False),
+        ("fell", False, True),
+        ("veered", False, False),
+        ("fell", False, True),
+    ]
+    # two terms in one step count in the envs' own order
+    course = {
+        "time_out": [True, True, True],
+        "done": [True, False, False],
+        "fell": [False, True, True],
+        "diverged": [False, False, True],
+    }
+    assert outcomes(**course) == [
+        ("done", True, False),
+        ("fell", False, True),
+        ("diverged", False, False),
+    ]
+    # without a `fell` term, as on the tiles, a failure is a fall
+    assert outcomes(base_contact=[True]) == [("base_contact", False, True)]
 
 
 class _Student(torch.nn.Module):
