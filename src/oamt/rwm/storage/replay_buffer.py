@@ -109,6 +109,7 @@ class ReplayBuffer:
         self._step_tensor = torch.zeros((), dtype=torch.long, device=device)
         self._anchor_counts: torch.Tensor | None = None
         self._anchors_dirty = True
+        self._has_valid_anchors = False
         self.transitions: TensorDict | None = None
         self._flat_transitions: TensorDict | None = None
         self.observations: TensorDict | None = None
@@ -204,7 +205,7 @@ class ReplayBuffer:
 
         Windows stop at the first episode boundary or the newest stored transition. Invalid positions repeat the
         last valid transition and are excluded by :attr:`ReplayBuffer.Batch.valid`. Sampling reads the fill level from
-        device tensors, so it can be captured in a CUDA graph.
+        device tensors. CUDA graph capture is supported for buffers without an ``invalid`` field.
 
         Args:
             batch_size: Number of windows to sample.
@@ -223,22 +224,22 @@ class ReplayBuffer:
             terminated=flat["terminated"][last],
         )
 
-    def _valid_anchor_counts(self) -> torch.Tensor | None:
-        """Use uniform sampling for clean replay and cache valid starts when it contains gaps."""
-        if self._anchors_dirty:
-            self._anchor_counts = None
-            invalid = self.transitions.get("invalid")
-            if invalid is not None and invalid[: self.num_steps].any():
-                self._anchor_counts = self.compute_complete_window_counts(1)
-            self._anchors_dirty = False
-        return self._anchor_counts
+    def _refresh_valid_anchors(self) -> None:
+        if not self._anchors_dirty:
+            return
+        self._anchor_counts = None
+        invalid = self.transitions.get("invalid")
+        if invalid is not None and invalid[: self.num_steps].any():
+            self._anchor_counts = self.compute_complete_window_counts(1)
+        self._has_valid_anchors = self._anchor_counts is None or bool(self._anchor_counts[-1])
+        self._anchors_dirty = False
 
     def has_valid_transitions(self) -> bool:
         """Whether replay has a transition that can start a model rollout."""
         if self.num_steps == 0:
             return False
-        counts = self._valid_anchor_counts()
-        return counts is None or bool(counts[-1])
+        self._refresh_valid_anchors()
+        return self._has_valid_anchors
 
     def sample_sequence(
         self,
@@ -250,16 +251,27 @@ class ReplayBuffer:
     ) -> tuple[TensorDict, torch.Tensor]:
         """Return selected fields and their validity over a history and forward window.
 
-        History stops at resets. Forward windows also stop at external state edits flagged by ``window_break``.
+        History stops at resets and invalid transitions. Forward windows also stop at external state edits
+        flagged by ``window_break``. Sampling with an ``invalid`` field runs outside CUDA graph capture.
         Padding repeats the nearest valid transition. Pass counts from :meth:`compute_complete_window_counts`
         from the current replay contents to sample eligible environments and then their starts uniformly. The
         length used to compute the counts may include extra lookahead beyond the requested window.
         """
+        if (
+            "invalid" in self._flat_transitions
+            and self._step_tensor.is_cuda
+            and torch.cuda.is_current_stream_capturing()
+        ):
+            raise RuntimeError(
+                "Sampling replay with invalid-transition tracking requires eager execution."
+            )
         if complete_window_counts is None:
             indices, valid = self._sample_indices(batch_size, length, history_length)
         else:
             if history_length:
                 raise ValueError("Complete forward windows cannot include padded history.")
+            if "invalid" in self._flat_transitions and not bool(complete_window_counts[-1]):
+                raise RuntimeError("Cannot sample replay without a complete valid window.")
             indices = self._sample_complete_windows(batch_size, length, complete_window_counts)
             valid = torch.ones_like(indices, dtype=torch.bool)
         return self._flat_transitions.select(*keys)[indices], valid
@@ -298,16 +310,17 @@ class ReplayBuffer:
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Sample indices of shape ``[batch_size, history_length + length]`` within replay and episode boundaries.
 
-        The terminating transition remains valid. History and future padding repeat the nearest valid position and
-        have a false validity mask. External state edits cut future windows while histories still cross them.
-        Sampling reads the device-side cursor and can be captured in CUDA graphs.
+        Finite terminating transitions are eligible. History and future padding repeat the nearest valid position
+        with a false validity mask. External state edits cut future windows while histories still cross them.
         """
         if self.num_steps == 0:
             raise RuntimeError("Cannot sample empty replay.")
 
         num_steps = self._num_steps_tensor
         oldest_slot = (self._step_tensor - num_steps) % self.num_slots
-        counts = self._valid_anchor_counts()
+        if not self.has_valid_transitions():
+            raise RuntimeError("Cannot sample replay without a valid transition.")
+        counts = self._anchor_counts
         if counts is None:
             anchor_steps = (
                 (torch.rand(batch_size, device=self.device) * num_steps)

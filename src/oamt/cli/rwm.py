@@ -92,7 +92,7 @@ def record(
     device: str = "cuda:0",
     overrides: tuple[str, ...] = (),
 ) -> None:
-    """Record a policy's transitions as an offline dataset, one CSV per episode (upstream's columns).
+    """Record a policy's transitions as an offline dataset, one CSV per finite span (upstream's columns).
 
     Episodes are given a time limit beyond the recording, but a task may end them sooner (the arena's, at its own
     time limit or when the robot leaves it). A file contains a contiguous span of finite rows from one episode.
@@ -101,7 +101,7 @@ def record(
     Args:
         task: A `-WorldModel` task, whose env has the state and label groups.
         checkpoint: Policy checkpoint (`model_N.pt`).
-        output: Directory for `state_action_data_<env>_<episode>.csv`; it must hold no CSV yet.
+        output: Directory for `state_action_data_<env>_<span>.csv`; it must hold no CSV yet.
         num_envs: Robots recorded in parallel.
         num_steps: Control steps per robot.
         seed: Environment and torch seed.
@@ -133,14 +133,15 @@ def record(
         data, ends = data.cpu().numpy(), ends.cpu().numpy()
         env.close()
     output.mkdir(parents=True, exist_ok=True)
-    episodes = 0
+    spans = 0
     for index, (rows, env_ends) in enumerate(zip(data, ends, strict=True)):
-        for episode, part in enumerate(split_episodes(rows, env_ends)):
-            name = f"state_action_data_{index}_{episode:04d}.csv"
+        for span, part in enumerate(split_episodes(rows, env_ends)):
+            name = f"state_action_data_{index}_{span:04d}.csv"
             np.savetxt(output / name, part, fmt="%.6g", delimiter=",")
-            episodes += 1
-    falls = int(np.count_nonzero(data[..., -1] > 0.5))
-    print(f"{data.shape[0]} x {num_steps} steps, {episodes} episodes, {falls} falls -> {output}")  # noqa: T201  # CLI report
+            spans += 1
+    terminal = data[..., -1]
+    falls = int(np.count_nonzero(np.isfinite(terminal) & (terminal > 0.5)))
+    print(f"{data.shape[0]} x {num_steps} steps, {spans} files, {falls} falls -> {output}")  # noqa: T201  # CLI report
 
 
 @app.command

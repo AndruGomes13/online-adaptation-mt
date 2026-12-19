@@ -3,6 +3,7 @@
 import copy
 from typing import cast
 
+import pytest
 import torch
 from isaaclab_rl.entrypoints.backends.runner_rsl_rl import rsl_rl_load_cfg
 from rsl_rl.env import VecEnv
@@ -196,6 +197,8 @@ def test_nonfinite_terminal_states_stay_out_of_world_model_updates() -> None:
     dynamics.observe(transition, final, final, torch.ones(4, dtype=torch.bool))
     dynamics.advance()
     assert not dynamics.ready
+    with pytest.raises(RuntimeError, match="without a valid transition"):
+        dynamics.storage.sample_sequence(1, ("state",))
 
 
 def test_replay_windows_stop_at_invalid_steps_in_both_directions() -> None:
