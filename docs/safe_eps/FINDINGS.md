@@ -42,7 +42,7 @@ An independent session reviewed the tuner code, the metrics and this write-up, r
 9. **Probing (D)** relaxes 1.4–2.6× faster for +0.2 points of observed loss. It is feasible, though not tested where energy is measured.
 10. **Observer and an Isaac Lab bug.** On PhysX the momentum observer tracks the injected force with correlation 0.99, or 0.91 with 30 N of contact-force noise. On Newton it is badly noisy: 23% of samples exceed 60 N with no force. There a bare trigger switch collapses to ε = 1, while the persistent hybrid keeps about 20% of the energy at 0 falls. Isaac Lab's float32 sensor timestamps skip contact-sensor updates after about 60 s of episode time; the fix is `update_period = 0`.
 
-11. **ε as a friction-randomization range** (the handoff's alternative): separately trained policies are ordered on ice (falls 0.50 → 0.06–0.12) at no energy cost, so there is little to relax. The conditioned policy's knob is inverted on ice (falls 0.12 at ε = 0, 0.44–0.50 at ε = 1, two solvers, two eval seeds).
+11. **ε as a friction-randomization range** (the handoff's alternative): separately trained policies are ordered on ice (falls 0.50 → 0.06–0.12) at no energy cost, so there is little to relax. The conditioned policy's knob is inverted on ice in two training seeds (seed 42: falls 0.12 at ε = 0, 0.44–0.50 at ε = 1; seed 43: 1/48 vs 7–8/48; two solvers).
 
 **Bottom line.** The premise holds, but not in the form the handoff proposed. The gain is energy, not safety or tracking. Only a family of separately trained policies has a knob worth tuning. The tuner that works is a conformal level plus a fast, persistent over-force trigger; conformal alone is too slow, and a bare switch has no guarantee and suffers under observer noise. The single conditioned network has no knob to tune, yet run at any fixed ε it is about as cheap as the family under the binary switch and falls almost as little. In a paper, the strongest, best-supported contributions would be the C results (separately trained policies versus a conditioned network, the low-friction exception, the cost of conservatism) and the negative B result (memory adds nothing over a fast trigger).
 
@@ -239,7 +239,7 @@ With a second eval seed on ice (conditioned, 24 × 2), ε = 0 against ε = 1: Mu
 What this shows:
 
 - **For separately trained policies, the friction-range ε orders safety where it should** (ice 0.50 → 0.06–0.12), and it costs a little tracking but no energy. That is unlike the force ε, which costs up to 72% power. **This budget's conservatism is nearly free, so there is little to win by relaxing it online.**
-- **The conditioned friction-range policy has an *inverted* knob on ice:** it falls more when told ε = 1, on both solvers and both eval seeds (one training seed). Already at ε = 0 it is about as safe on ice as the fixed ε = 1 policy, because training over all ε taught it the whole friction range whatever the input says.
+- **The conditioned friction-range policy has an *inverted* knob on ice:** it falls more when told ε = 1, on both solvers and both eval seeds. A second training seed (43) replicates it: falls at ε 0 / 0.25 / 0.5 / 0.75 / 1 are 1, 4, 3, 8, 7 of 48 on Kamino (z +2.5) and 1, 3, 5, 7, 8 of 48 on MuJoCo-Warp (z +2.7); slippery is not significant (1, 0, 0, 1, 1 of 40). Already at ε = 0 it is about as safe on ice as the fixed ε = 1 policy, because training over all ε taught it the whole friction range whatever the input says.
 - **This is a second instance of the conditioned knob failing,** after the force ε's compressed knob: one network trained over ε gives a weak knob at best, and here an inverted one.
 
 ## Cost of ε (what conservatism costs without disturbance)
@@ -571,7 +571,7 @@ Newton pair, eval seed 2 (unseen), falls / COT:
 - **The learned gate matches the oracle bound:** 0 falls against 10–13 without it, and it costs nothing without pushes on the usual lane (COT 0.61).
 - **At an unseen μ 0.15 with pushes, it falls 10/24,** about as often as fixed ε = 0 there (11/24).
 - **At μ 0.35 nobody falls,** so the reversal only appears below about μ 0.3.
-- **Caveat:** the detector was trained and tested on one lane geometry, one soft block and one policy pair. Generalizing it would need more varied data.
+- **Caveat:** the detector was trained and tested on one lane geometry, one soft block and one policy pair. Generalizing it would need more varied data. Retrained with another seed, it scores the same on an unseen recording (true-positive rate 0.996, false-positive rate 0.015, against 0.995 and 0.016).
 
 **The detector on an unseen policy pair** (the seed-43 Newton pair, eval seed 2; `peer_checks/ws6/ws6k_s43_*`). Level-0.3 pushes, falls / COT:
 
