@@ -225,3 +225,35 @@ for _robot, _runner in _WALK_RUNNER.items():
                     "rsl_rl_cfg_entry_point": _runner,
                 },
             )
+
+# Safe eps: the eps-conditioned rough task (fixed eps: `env.commands.eps.eps_range=[e,e]`) and its evaluation grounds
+_EPS = "oamt.safe_eps.tasks"
+for _id, _cfg in [
+    ("Oamt-Eps-Rough-AnymalD", f"{_EPS}:EpsRoughEnvCfg"),
+    ("Oamt-Eps-Rough-FixedFriction-AnymalD", f"{_EPS}:EpsRoughFixedFrictionEnvCfg"),
+    *(
+        (f"Oamt-Eps-Eval-{_ground}-AnymalD", f"{_EPS}:EpsEval{_ground}EnvCfg")
+        for _ground in ("Flat", "Rough", "Slippery", "Heavy", "Soft", "Lane")
+    ),
+]:
+    gym.register(
+        id=_id,
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        disable_env_checker=True,
+        kwargs={
+            "default_agent": "rsl_rl",
+            "env_cfg_entry_point": _cfg,
+            "rsl_rl_cfg_entry_point": f"{_EPS}:EpsPPORunnerCfg",
+        },
+    )
+for _ground in ("foam", "snow", "mud", "ice"):
+    gym.register(
+        id=f"Oamt-Eps-Arena-{_ground.title()}-AnymalD",
+        entry_point=_ARENA,
+        disable_env_checker=True,
+        kwargs={
+            "default_agent": "rsl_rl",
+            "env_cfg_entry_point": _lazy_cfg(f"{_EPS}:eps_arena_env_cfg", _ground),
+            "rsl_rl_cfg_entry_point": f"{_EPS}:EpsPPORunnerCfg",
+        },
+    )
