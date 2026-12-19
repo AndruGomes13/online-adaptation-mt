@@ -50,6 +50,14 @@ def test_the_recorder_cuts_after_each_reset_and_drops_a_diverged_state() -> None
     assert [part[:, 0].tolist() for part in split_episodes(rows, ends)] == [[0, 1], [2, 3], [5]]
 
 
+def test_replay_skips_gaps_in_a_recording(tmp_path: Path) -> None:
+    rows = _episode(0, 8)
+    rows[[0, 3, 4, 7], 0] = [np.nan, np.inf, -np.inf, np.nan]
+    parts = split_episodes(rows, np.zeros(len(rows), dtype=bool))
+    env = _dataset_env(tmp_path, parts, num_envs=1)
+    assert _walk(env, 4)[0] == [(1, 2, "time-out"), (5, 6, "time-out")] * 2
+
+
 def _walk(env: DatasetEnv, num_steps: int) -> list[list[tuple[int, int, str]]]:
     """(row the transition starts from, row it ends at, how it ends) per env and step."""
     walks = [[] for _ in range(env.num_envs)]

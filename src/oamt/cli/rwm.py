@@ -67,10 +67,17 @@ def _rollout(
 
 
 def split_episodes(rows: np.ndarray, ends: np.ndarray) -> list[np.ndarray]:
-    """One env's finite rows cut after every row that ends an episode; the last episode may be unfinished."""
-    cuts = np.flatnonzero(ends[:-1]) + 1
-    parts = [part[np.isfinite(part).all(axis=1)] for part in np.split(rows, cuts)]
-    return [part for part in parts if len(part)]
+    """Return contiguous finite spans, breaking at episode ends and invalid rows."""
+    if not len(rows):
+        return []
+    finite = np.isfinite(rows).all(axis=1)
+    starts = finite & np.r_[True, (ends | ~finite)[:-1]]
+    stops = finite & np.r_[(~finite)[1:], True]
+    stops |= finite & ends
+    return [
+        rows[start : stop + 1]
+        for start, stop in zip(np.flatnonzero(starts), np.flatnonzero(stops), strict=True)
+    ]
 
 
 @app.command
@@ -88,8 +95,8 @@ def record(
     """Record a policy's transitions as an offline dataset, one CSV per episode (upstream's columns).
 
     Episodes are given a time limit beyond the recording, but a task may end them sooner (the arena's, at its own
-    time limit or when the robot leaves it). A file never runs across a reset: its last row is the state before it,
-    and a fall's termination label is set there. `DatasetEnv` ends an episode at the end of every file.
+    time limit or when the robot leaves it). A file contains a contiguous span of finite rows from one episode.
+    Finite falls keep their termination label. `DatasetEnv` ends an episode at the end of every file.
 
     Args:
         task: A `-WorldModel` task, whose env has the state and label groups.
@@ -132,7 +139,7 @@ def record(
             name = f"state_action_data_{index}_{episode:04d}.csv"
             np.savetxt(output / name, part, fmt="%.6g", delimiter=",")
             episodes += 1
-    falls = int(data[..., -1].sum())
+    falls = int(np.count_nonzero(data[..., -1] > 0.5))
     print(f"{data.shape[0]} x {num_steps} steps, {episodes} episodes, {falls} falls -> {output}")  # noqa: T201  # CLI report
 
 
