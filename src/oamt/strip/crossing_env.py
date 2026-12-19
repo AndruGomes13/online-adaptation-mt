@@ -7,6 +7,7 @@ from typing import cast
 import torch
 from isaaclab.envs import ManagerBasedRLEnv
 
+from oamt.effort import joint_power
 from oamt.grounds.base import immovable_apart, newton_hooks, on_newton
 from oamt.grounds.soil import foot_of
 from oamt.sand.mdp import sand_blew_up
@@ -67,7 +68,7 @@ class StripEnv(ManagerBasedRLEnv):
             data.root_ang_vel_b.torch,
             data.projected_gravity_b.torch,
             data.body_pos_w.torch[:, self._feet] - origins[:, None],
-            (data.applied_torque.torch * data.joint_vel.torch).abs().sum(dim=1),
+            joint_power(self.scene["robot"]),
             sand_blew_up(self),
         )
 

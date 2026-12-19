@@ -10,6 +10,7 @@ import json
 import math
 import zipfile
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from importlib.metadata import version
 from pathlib import Path
 from typing import cast
@@ -33,9 +34,11 @@ from tensordict import TensorDict  # noqa: E402
 
 import oamt.tasks  # noqa: E402, F401
 from oamt.cli._rsl_rl import check_overrides, git_commit  # noqa: E402
+from oamt.effort import FootSlip, joint_power  # noqa: E402
 from oamt.stats import bootstrap_interval  # noqa: E402
 
 REWARD = "Episode_Reward/"
+GRAVITY = 9.81
 # the termination that means success: the first of these the env has
 SUCCESS_TERMS = ("crossed", "done", "time_out")
 app = cyclopts.App(help=__doc__)
@@ -89,7 +92,9 @@ Policy = MLPModel | ExportedPolicy
 
 
 def shared_records(
-    ended_by: dict[str, list[bool]], timed_out: list[bool], metrics: dict[str, list[float]]
+    ended_by: dict[str, list[bool]],
+    timed_out: list[bool],
+    metrics: Mapping[str, Sequence[float | None]],
 ) -> list[dict[str, object]]:
     """The fields every env's episode records share, one record per ended episode.
 
@@ -125,6 +130,9 @@ def rollout(
     """
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
+    weight = robot.data.body_mass.torch.sum(dim=1).to(base.device) * GRAVITY
+    measures_slip = "contact_forces" in base.scene.sensors and hasattr(base.cfg, "foot")
+    foot_slip = FootSlip(base) if measures_slip else None
     num_envs = base.num_envs
     n = num_envs // len(policies)
     logs: dict[int, dict[str, object]] = {}  # this step's `extras["log"]` per block
@@ -136,10 +144,9 @@ def rollout(
             logs[k] = base.extras["log"]
 
     obs = env.get_observations()
-    ep_return = torch.zeros(num_envs, device=base.device)
-    ep_length = torch.zeros(num_envs, device=base.device)
-    ep_lin_err = torch.zeros(num_envs, device=base.device)
-    ep_ang_err = torch.zeros(num_envs, device=base.device)
+    # per env, over its episode so far; distance along the commanded directions
+    totals = ("return", "length", "lin_err", "ang_err", "distance", "energy", "slip")
+    ep = {name: torch.zeros(num_envs, device=base.device) for name in totals}
     ended: list[torch.Tensor] = []  # env index, return and length of each counted episode
     terms = base.termination_manager.active_terms
     # per env, over counted episodes; terms firing together each count, so the shares may sum past 1
@@ -151,6 +158,7 @@ def rollout(
     episodes = [EpisodeMeans() for _ in policies]
     # one record per counted episode: the shared fields and the env's own
     records: list[list[dict[str, object]]] = [[] for _ in policies]
+    reported: list[list[dict[str, object]]] = [[] for _ in policies]  # those the env reported too
     finished = torch.zeros(num_envs, dtype=torch.long, device=base.device)
     # Isaac Lab logs one mean over a step's resets; resetting block by block gives one per block
     base._reset_idx = reset_by_block  # ty: ignore[invalid-assignment]  # noqa: SLF001
@@ -160,16 +168,22 @@ def rollout(
         ang = torch.abs(command[:, 2] - robot.data.root_ang_vel_b.torch[:, 2])
         lin_err += live * lin
         ang_err += live * ang
-        ep_lin_err += lin
-        ep_ang_err += ang
+        ep["lin_err"] += lin
+        ep["ang_err"] += ang
+        direction = torch.nn.functional.normalize(command[:, :2], dim=1)
+        along = (robot.data.root_lin_vel_b.torch[:, :2] * direction).sum(dim=1)
+        ep["distance"] += along * base.step_dt
+        ep["energy"] += joint_power(robot) * base.step_dt
+        if foot_slip is not None:
+            ep["slip"] += foot_slip() * base.step_dt
         samples += live
         logs.clear()
         actions = [policy(obs[k * n : (k + 1) * n]) for k, policy in enumerate(policies)]
         obs, rewards, dones, extras = env.step(torch.cat(actions))
         for k, policy in enumerate(policies):
             policy.reset(dones[k * n : (k + 1) * n])
-        ep_return += rewards
-        ep_length += 1
+        ep["return"] += rewards
+        ep["length"] += 1
         done_ids = dones.nonzero(as_tuple=False).squeeze(-1)
         if len(done_ids) == 0:
             continue
@@ -178,18 +192,24 @@ def rollout(
         falls[ids] += (~extras["time_outs"][ids]).float()
         for t, term in enumerate(terms):
             ended_by[t, ids] += base.termination_manager.get_term(term)[ids].float()
-        ended.append(torch.stack([ids.float(), ep_return[ids], ep_length[ids]], dim=1))
+        length = ep["length"][ids]
+        ended.append(torch.stack([ids.float(), ep["return"][ids], length], dim=1))
         shared = shared_records(
             {term: base.termination_manager.get_term(term)[ids].tolist() for term in terms},
             extras["time_outs"][ids].tolist(),
             {
-                "time_s": (ep_length[ids] * base.step_dt).tolist(),
-                "return": ep_return[ids].tolist(),
-                "lin_vel_error_mps": (ep_lin_err[ids] / ep_length[ids]).tolist(),
-                "yaw_rate_error_radps": (ep_ang_err[ids] / ep_length[ids]).tolist(),
+                "time_s": (length * base.step_dt).tolist(),
+                "return": ep["return"][ids].tolist(),
+                "lin_vel_error_mps": (ep["lin_err"][ids] / length).tolist(),
+                "yaw_rate_error_radps": (ep["ang_err"][ids] / length).tolist(),
+                "distance_m": ep["distance"][ids].tolist(),
+                "energy_per_weight_m": (ep["energy"][ids] / weight[ids]).tolist(),
+                "foot_slip_m": (  # without a contact sensor, unmeasured
+                    ep["slip"][ids].tolist() if foot_slip is not None else [None] * len(ids)
+                ),
             },
         )
-        for total in (ep_return, ep_length, ep_lin_err, ep_ang_err):
+        for total in ep.values():
             total[done_ids] = 0.0
         for k, log in logs.items():
             if counted := int((ids // n == k).sum().item()):
@@ -199,18 +219,20 @@ def rollout(
         for i, record in zip(ids.tolist(), shared, strict=True):
             # an env that measures a shared field itself keeps its own value
             records[i // n].append(record | own.get(i, {}) | {"env": i % n})
+            if i in own:
+                reported[i // n].append(records[i // n][-1])
     del base._reset_idx  # noqa: SLF001
     table = torch.cat(ended).cpu()
     episode_log = getattr(base, "episode_log", None)
     results: list[dict[str, object]] = []
-    for k, mine in enumerate(records):
+    for k, (mine, theirs) in enumerate(zip(records, reported, strict=True)):
         s = slice(k * n, (k + 1) * n)
         block = table[table[:, 0] // n == k]
         returns, lengths = block[:, 1], block[:, 2]
         count = len(block)
-        reported = bool(mine) and episode_log is not None
+        summarized = bool(theirs) and episode_log is not None
         # an env that reports its episodes has its entries taken from those
-        means = episodes[k].means() | (episode_log(mine) if reported else {})
+        means = episodes[k].means() | (episode_log(theirs) if summarized else {})
         steps = samples[s].sum().item()
         results.append(
             {
@@ -233,7 +255,9 @@ def rollout(
                     f"Termination/{term}": ends / count
                     for term, ends in zip(terms, ended_by[:, s].sum(1).tolist(), strict=True)
                 },
-                "episode_metrics_ci": bootstrap_interval(episode_log, [mine]) if reported else {},
+                "episode_metrics_ci": (
+                    bootstrap_interval(episode_log, [theirs]) if summarized else {}
+                ),
                 "episodes": mine,
             }
         )

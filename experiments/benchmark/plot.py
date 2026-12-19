@@ -4,20 +4,32 @@
 # ///
 """Plot the benchmark's results and save its tables as CSV. Needs no Isaac Lab, so it runs on any machine.
 
-Run: `uv run experiments/benchmark/plot.py logs/benchmark/v1 [--robot G1]`
+Run: `uv run experiments/benchmark/plot.py logs/benchmark/v3 [--robot G1]`
 """
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 import cyclopts
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd  # ty: ignore[import-not-found]  # this script's own environment has it
+import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
 from results import load
 
-COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+COLORS = [
+    "#257de0",
+    "#f47230",
+    "#00b894",
+    "#f2a600",
+    "#ee7fac",
+    "#008a17",
+    "#6a4ce2",
+    "#ec4647",
+    "#191919",
+    "#8c6d46",
+]
 BLUES = LinearSegmentedColormap.from_list("blues", ["#f3f8fe", "#84b9f3", "#257de0", "#0e3d7e"])
 INK, MUTED, GRID = "#191919", "#666666", "#e7e7e7"
 plt.rcParams |= {
@@ -34,21 +46,37 @@ plt.rcParams |= {
 app = cyclopts.App(help=__doc__)
 
 
-def interval(values: pd.Series, seeds: pd.Series) -> tuple[float, float, float]:
-    """The mean and its 95% bootstrap interval, resampling the training seeds, then each one's episodes.
+def bootstrap(
+    rows: pd.DataFrame, top: str, bottom: str | None = None, rng: np.random.Generator | None = None
+) -> tuple[float, np.ndarray]:
+    """The sum of `top` over the sum of `bottom` (default: the mean of `top`), and 1000 bootstrap draws of it.
 
-    With one training seed the interval is the evaluation's noise only.
+    A draw resamples the training seeds, then each one's episodes within their command profile, if they have one: every
+    run has the same profiles, so how they differ is no noise. With one training seed the draws show the evaluation's
+    noise only. Without `rng`, the draws are the same on every call.
     """
-    rng = np.random.default_rng(0)
-    groups = [g.dropna().to_numpy(float) for _, g in values.groupby(seeds)]
-    groups = [g for g in groups if len(g)]
-    if not groups:
-        return np.nan, np.nan, np.nan
-    means = [
-        np.concatenate([rng.choice(groups[i], len(groups[i])) for i in picks]).mean()
-        for picks in rng.integers(len(groups), size=(1000, len(groups)))
-    ]
-    return np.concatenate(groups).mean(), *np.quantile(means, [0.025, 0.975])
+    rng = np.random.default_rng(0) if rng is None else rng
+    rows = rows.dropna(subset=[top] if bottom is None else [top, bottom])
+    if rows.empty:
+        return np.nan, np.full(1000, np.nan)
+    strata = rows.profile.fillna("") if "profile" in rows else pd.Series("", index=rows.index)
+    seeds = rows.train_seed.unique()
+    picks = rng.integers(len(seeds), size=(1000, len(seeds)))
+    sums = np.zeros((1000, 2))
+    for k, seed in enumerate(seeds):
+        mine = rows.train_seed == seed
+        for _, group in rows[mine].groupby(strata[mine]):
+            over = np.ones(len(group)) if bottom is None else group[bottom].to_numpy(float)
+            values = np.stack([group[top].to_numpy(float), over], axis=1)
+            for slot in picks.T:  # a seed drawn twice has its episodes resampled twice
+                draw = values[rng.integers(len(group), size=(1000, len(group)))].sum(axis=1)
+                sums += (slot == k)[:, None] * draw
+    total = len(rows) if bottom is None else rows[bottom].sum()
+    return rows[top].sum() / total, sums[:, 0] / sums[:, 1]
+
+
+def bounds(draws: np.ndarray) -> list[float]:
+    return np.quantile(draws, [0.025, 0.975]).tolist()
 
 
 def overview(episodes: pd.DataFrame, methods: Mapping[str, int], path: Path) -> None:
@@ -80,7 +108,7 @@ def overview(episodes: pd.DataFrame, methods: Mapping[str, int], path: Path) -> 
 
 def metric(episodes: pd.DataFrame, name: str, methods: Mapping[str, int], path: Path) -> None:
     """`name` per condition and method, one panel per family, with 95% intervals."""
-    data = episodes.dropna(subset=[name])
+    data = episodes[~episodes.family.isin(list(SLAB_FAMILIES))].dropna(subset=[name])
     families = sorted(data.family.unique())
     fig, axes = plt.subplots(
         1, len(families), figsize=(2.6 * len(families) + 1, 4), sharex=True, squeeze=False
@@ -92,7 +120,8 @@ def metric(episodes: pd.DataFrame, name: str, methods: Mapping[str, int], path: 
             offset = 0.6 * ((k + 0.5) / len(methods) - 0.5)
             for y, row in enumerate(rows):
                 cell = panel[(panel.condition == row) & (panel.method == method)]
-                mean, low, high = interval(cell[name], cell.train_seed)
+                mean, draws = bootstrap(cell, name)
+                low, high = bounds(draws)
                 ax.plot([low, high], [y - offset] * 2, color=COLORS[k], linewidth=2)
                 ax.plot(mean, y - offset, "o", color=COLORS[k], markeredgecolor="white")
         ax.set_yticks(range(len(rows)), rows)
@@ -104,6 +133,104 @@ def metric(episodes: pd.DataFrame, name: str, methods: Mapping[str, int], path: 
         color=MUTED,
         fontsize=9,
     )
+    legend(fig, methods)
+    save(fig, path)
+
+
+# the slab's metrics: each is the sum of one column over the sum of another, or the mean of one
+SLAB = {
+    "falls [share of runs]": ("fell", None),
+    "steady speed error [share of command]": ("steady_error_mps", "steady_command_mps"),
+    "steady yaw rate error [rad/s]": ("steady_yaw_error_radps", "commands"),
+    "response to the first command [s]": ("response_s", None),
+    "cost of transport": ("energy_per_weight_m", "distance_m"),
+    "foot slip [m per m walked]": ("foot_slip_m", "distance_m"),
+}
+# [s] keep equal to `oamt.arena.profiles.RESPONSE_CAP`, which this script can't import
+NO_RESPONSE = 2.0
+SLAB_FAMILIES = {"friction": "PhysX", "pushed": "PhysX, with pushes", "newton": "Newton"}
+
+
+def add_segment_metrics(episodes: pd.DataFrame, segments: pd.DataFrame) -> pd.DataFrame:
+    """`episodes` with what `SLAB` reads from a run's segments.
+
+    Summed over the run's walks, the steady speed error and the commanded speed; summed over its commands other than
+    standing still, the steady yaw rate error (its size) and their number; and the response to the profile's first
+    command. A segment the run didn't finish counts as standing still and a missing response as the longest, or
+    falling early would improve them. Turning on the spot has no distance, so it's left out of the metrics per
+    distance.
+    """
+    run = ["condition", "method", "train_seed", "eval_seed", "episode"]
+    speed = np.hypot(segments.command.str[0], segments.command.str[1])
+    walks = segments.assign(steady_command_mps=speed)[speed > 0]
+    error = walks.speed_error_mps.fillna(walks.steady_command_mps)
+    sums = walks.assign(speed_error_mps=error).groupby(run)
+    moving = segments[segments.command.map(any)]
+    yaw = moving.yaw_rate_error_radps.abs().fillna(moving.command.str[2].abs())
+    turns = moving.assign(steady_yaw_error_radps=yaw, commands=1).groupby(run)
+    first = segments[segments.groupby(run).cumcount() == 1].set_index(run)  # 0 is the stand
+    per_distance = ["energy_per_weight_m", "foot_slip_m"]
+    episodes = episodes.assign(
+        **{name: episodes[name].where(episodes.profile != "turn") for name in per_distance}
+    )
+    return (
+        episodes.join(sums.speed_error_mps.sum().rename("steady_error_mps"), on=run)
+        .join(sums.steady_command_mps.sum(), on=run)
+        .join(turns[["steady_yaw_error_radps", "commands"]].sum(), on=run)
+        .join(first.response_s.fillna(NO_RESPONSE), on=run)
+    )
+
+
+def slab_table(episodes: pd.DataFrame, baseline: str | None) -> pd.DataFrame:
+    """One row per slab condition, method and metric: the value and its 95% interval.
+
+    With a `baseline` method, also the difference to it with an interval of its own.
+    """
+    rows, rng = [], np.random.default_rng(0)
+    for key, cell in episodes.groupby(["condition", "family", "friction"]):
+        condition, family, mu = cast(tuple[str, str, float], key)
+        for metric, columns in SLAB.items():
+            if family == "pushed" and columns[0] == "response_s":
+                continue  # every run is pushed 1 s into its first command, inside the response's window
+            values = {m: bootstrap(g, *columns, rng=rng) for m, g in cell.groupby("method")}
+            for method, (value, draws) in values.items():
+                row: dict[str, object] = {"condition": condition, "family": family, "friction": mu}
+                row |= {"metric": metric, "method": method, "value": value}
+                row["low"], row["high"] = bounds(draws)
+                if baseline in values and method != baseline:
+                    other, other_draws = values[baseline]
+                    row["difference"] = value - other
+                    row["difference_low"], row["difference_high"] = bounds(draws - other_draws)
+                rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def slab(table: pd.DataFrame, methods: Mapping[str, int], path: Path) -> None:
+    """Every metric of `SLAB` against the slab's friction, a row of panels per family."""
+    families = [f for f in SLAB_FAMILIES if (table.family == f).any()]
+    size = (2.5 * len(SLAB) + 1, 2.7 * len(families))
+    fig, axes = plt.subplots(
+        len(families), len(SLAB), figsize=size, sharex=True, sharey="col", squeeze=False
+    )
+    for row, family in zip(axes, families, strict=True):
+        for ax, metric in zip(row, SLAB, strict=True):
+            panel = table[(table.family == family) & (table.metric == metric)]
+            for k, method in enumerate(methods):
+                line = panel[panel.method == method].sort_values("friction")
+                ax.fill_between(
+                    line.friction, line.low, line.high, color=COLORS[k], alpha=0.2, linewidth=0
+                )
+                ax.plot(
+                    line.friction, line.value, "o-", color=COLORS[k], markersize=3.5, linewidth=1.5
+                )
+            if metric.startswith("falls"):
+                ax.set_ylim(-0.03, 1.03)
+            elif metric.startswith(("cost", "foot")):
+                ax.set_yscale("log")
+            ax.set_title(metric.replace(" [", "\n["), fontsize=8)
+            ax.grid(axis="y", color=GRID, linewidth=0.8)
+        row[0].set_ylabel(SLAB_FAMILIES[family])
+    fig.supxlabel("friction of the slab", color=MUTED, fontsize=9)
     legend(fig, methods)
     save(fig, path)
 
@@ -152,12 +279,20 @@ def save(fig: plt.Figure, path: Path) -> None:
 
 
 @app.default
-def main(results: Path, *, robot: str = "AnymalD") -> None:
+def main(
+    results: Path,
+    *,
+    robot: str = "AnymalD",
+    baseline: str | None = None,
+    show: list[str] | None = None,
+) -> None:
     """Write the tables and figures of `robot`'s policies to `<results>/report-<robot>/`.
 
     Args:
-        results: A version's results folder, e.g. `logs/benchmark/v1`.
+        results: A version's results folder, e.g. `logs/benchmark/v3`.
         robot: The robot whose policies to show.
+        baseline: A method; `slab.csv` then has every other one's difference to it.
+        show: The methods in the figures (the tables have all), in the order of their colors.
     """
     tables = {name: pd.DataFrame(rows) for name, rows in load(results).items()}
     tables = {name: t[t.robot == robot] for name, t in tables.items() if len(t)}
@@ -174,17 +309,31 @@ def main(results: Path, *, robot: str = "AnymalD") -> None:
             "several checkpoints share a method and train_seed: rename the method or delete the old results\n"
             f"{mixed.to_string()}"
         )
+    slabs = episodes[episodes.family.isin(list(SLAB_FAMILIES))]
+    if len(slabs):
+        slabs = slab_table(add_segment_metrics(slabs, tables["segments"]), baseline)
+        slabs.to_csv(out / "slab.csv", index=False)
     # each method's number of training seeds; its position here is its color in every figure
     methods = episodes.groupby("method").train_seed.nunique().to_dict()
+    if show is not None:
+        methods = {method: methods[method] for method in show}
     if len(methods) > len(COLORS):
-        raise SystemExit(f"{len(methods)} methods, but colors for {len(COLORS)}: split the results")
+        raise SystemExit(
+            f"{len(methods)} methods, but colors for {len(COLORS)}: pick some by --show"
+        )
+    episodes = episodes[episodes.method.isin(list(methods))]
     plt.rcParams["figure.constrained_layout.use"] = True
     overview(episodes, methods, out / "success.png")
+    others = episodes[~episodes.family.isin(list(SLAB_FAMILIES))]
     for name in ("fell", "lin_vel_error_mps", "yaw_rate_error_radps", "pits_cleared"):
-        if name in episodes and episodes[name].notna().any():
+        if name in others and others[name].notna().any():
             metric(episodes, name, methods, out / f"{name}.png")
-    if "curve" in tables and (tables["curve"].family == "long").any():
-        curve(tables["curve"], methods, out / "curve.png")
+    if len(slabs):
+        slab(slabs[slabs.method.isin(list(methods))], methods, out / "slab.png")
+    if "curve" in tables:
+        curves = tables["curve"][tables["curve"].method.isin(list(methods))]
+        if (curves.family == "long").any():
+            curve(curves, methods, out / "curve.png")
 
 
 if __name__ == "__main__":
