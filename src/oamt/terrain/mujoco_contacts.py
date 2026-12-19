@@ -21,21 +21,24 @@ NEWTON_5766_FIXED = False
 # [N s/m] Newton's default is 1000; with 30 a foot sliding on the ice stays down at 1 m/s and is off it for a tenth
 # of the steps at 3 m/s; a smaller gain lets a loaded foot creep
 SLIPPERY_FRICTION_GAIN = 30.0
+# the friction below which a ground gets that gain: on grippier ones the loaded feet creep with it and the robots fall
+SLIPPERY = 0.5
 
 
 def slippery_shapes_like_physx(pattern: str) -> None:
     """Call once the env exists; the shapes whose label matches `pattern` are a low-friction ground.
 
     They get geom priority, so their friction decides the contact as PhysX's "min" does while the robot's is higher,
-    and a small friction gain. MuJoCo's convex contact pushes a sliding contact apart at about mu times its slip speed,
-    scaled by the damping of the friction rows, which the elliptic cone sets from the gain: with Newton's default a
-    foot sliding on ice is lifted off it, where PhysX keeps it down.
+    and, below a friction of `SLIPPERY`, a small friction gain. MuJoCo's convex contact pushes a sliding contact apart
+    at about mu times its slip speed, scaled by the damping of the friction rows, which the elliptic cone sets from the
+    gain: with Newton's default a foot sliding on ice is lifted off it, where PhysX keeps it down.
     """
     prioritize_shapes(pattern)
     model = newton_backend().model
     assert model is not None
-    gains = model.shape_material_kf.numpy()
-    gains[_matching(model, pattern)] = SLIPPERY_FRICTION_GAIN
+    friction, gains = model.shape_material_mu.numpy(), model.shape_material_kf.numpy()
+    slippery = [i for i in _matching(model, pattern) if friction[i] < SLIPPERY]
+    gains[slippery] = SLIPPERY_FRICTION_GAIN
     model.shape_material_kf.assign(gains)
 
 

@@ -23,7 +23,13 @@ def test_every_condition_is_a_registered_task(robot: str) -> None:
 
 def test_results_load_as_one_row_per_episode_segment_and_curve_bin(tmp_path: Path) -> None:
     result = {
-        "condition": {"name": "long_ice", "family": "long", "ground": "ice", "task": "T"},
+        "condition": {
+            "name": "long_ice",
+            "family": "long",
+            "ground": "ice",
+            "task": "T",
+            "friction": None,
+        },
         "policy": {"method": "ppo", "train_seed": 0, "conditions": ["*"], "real_steps": 5},
         "eval": {"seed": 42, "backend": "NewtonCfg", "commit": "abc"},
         "episodes": [

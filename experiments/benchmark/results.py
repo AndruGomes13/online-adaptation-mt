@@ -1,6 +1,6 @@
 """The benchmark's result files as flat tables. Standard library only, so it runs anywhere the files are.
 
-tables = load(Path("logs/benchmark/v1"))
+tables = load(Path("logs/benchmark/v3"))
 df = pandas.DataFrame(tables["episodes"])
 df.groupby(["method", "condition"]).success.mean()
 """
@@ -28,6 +28,7 @@ def load(results: Path) -> dict[str, list[Row]]:
             "condition": condition["name"],
             "family": condition["family"],
             "ground": condition["ground"],
+            "friction": condition.get("friction"),
             "eval_seed": evaluation["seed"],
             "backend": evaluation["backend"],
             "commit": evaluation["commit"],

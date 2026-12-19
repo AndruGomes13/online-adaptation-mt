@@ -13,6 +13,14 @@ from oamt.tasks import arena_task, material_task
 VERSION = 3
 
 
+# of the rigid slab: from ice's (below what the training randomizes, 0.3 to 1.2) to dry ground's
+FRICTIONS = (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0)
+# the slippery slabs on Newton too, whose sliding contact is less exact: a check of the other grounds' simulator
+NEWTON_FRICTIONS = (0.1, 0.2, 0.3, 0.4, 0.6)
+PUSHED_FRICTIONS = (0.2, 0.4, 0.8)
+PUSH = 1.0  # [m/s] largest push in x and in y, every `oamt.arena.env.PUSH_INTERVAL`; the training's are up to 0.5
+
+
 @dataclass(frozen=True)
 class Condition:
     family: str  # conditions of one family measure the same things, on different grounds
@@ -20,6 +28,7 @@ class Condition:
     task: str
     args: tuple[str, ...] = ()  # of `oamt-eval`; without `--num-envs` the task's own number runs
     episodes_per_env: int = 1
+    friction: float | None = None  # of a rigid slab; None on the other grounds
 
 
 def overrides(**fields: object) -> tuple[str, ...]:
@@ -53,6 +62,18 @@ def conditions(robot: str) -> dict[str, Condition]:
             f"paths_{g}": Condition("paths", g, arena_task("Paths", g, robot)),
             f"tracking_{g}": Condition("tracking", g, arena_task("Tracking", g, robot)),
         }
+    # the tracking test on a rigid slab of one friction, 12 runs of each command profile: on PhysX, where the policies
+    # trained, without and with pushes, and on Newton
+    slab = arena_task("Tracking", "ice", robot)
+    for mu in FRICTIONS:
+        newton = (f"--overrides=env.arena.friction={mu}",)
+        physx = (*newton, "--physics=ovphysx")
+        runs[f"friction_{mu}"] = Condition("friction", "slab", slab, physx, 2, mu)
+        if mu in PUSHED_FRICTIONS:
+            pushed = (*physx, f"--overrides=env.arena.push={PUSH}")
+            runs[f"pushed_{mu}"] = Condition("pushed", "slab", slab, pushed, 2, mu)
+        if mu in NEWTON_FRICTIONS:
+            runs[f"newton_{mu}"] = Condition("newton", "slab", slab, newton, 2, mu)
     runs |= {
         # last, as MPM sand is by far the slowest, about 40 min: 8 crossings, 2 at a time
         "strip_sand": Condition(
