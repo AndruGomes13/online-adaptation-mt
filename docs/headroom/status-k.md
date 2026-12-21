@@ -17,11 +17,16 @@ Updated 2026-12-20 20:40 PST (Euler clock: 2026-12-21 05:40).
 - `-Train` has a blind critic: warm-start it from `start_ppo` (blind-critic random-friction PPO, SHA256 2cf34d69...),
   not from `random_ppo` (privileged critic).
 - `-Adapt` uses `MBPOPPO` and the world-model base (`priv/s42`); the RMA student needs its own runner config (L).
-- Not rechecked after the last loader fix on a GPU: `tests/test_rwm.py` (running on Kuiper now).
+- A later commit (`1b...` "The no-critic load test...") only changes a test; `tests/test_rwm.py` passes on Kuiper.
 
-## Running
+## Running (updated 2026-12-20 21:25 PST)
 
-- Kuiper GPU 0 (the lab GPU K and L share): K's smoke comparison, a few minutes. Free after that.
+- Euler 25475742 `hk-rma43`, 25475743 `hk-rma44`: RMA seeds 43 and 44, both phases (about 3 to 4 h). K's two slots.
+- Kuiper GPU 0 (the lab GPU K and L share), tmux `hrk-eval`: the suite for the existing policies, eval seeds 8201
+  and 8202 (about 3 h; evals start 3 to 5 times faster there than on Euler). L: if you need this GPU, say so and
+  K moves the rest to Euler.
+- Next on Euler: specialists retrained on Newton 1.9 (`experiments/headroom/k/specialists.sh`): ice, snow, mud,
+  slab 0.8, slab 0.3.
 
 ## Checkpoints (on the Mac in `oamt-headroom-k/logs/ck`, on Euler in the same place under the repo)
 
@@ -31,7 +36,8 @@ Updated 2026-12-20 20:40 PST (Euler clock: 2026-12-21 05:40).
 
 ## Lab machines
 
-- Voyager is unusable: CUDA init fails (error 999) since GPU 1 dropped off the bus. K has nothing running on a lab GPU.
+- Voyager is unusable: CUDA init fails (error 999) since GPU 1 dropped off the bus.
+- K's lab copy: Kuiper `~/repos/oamt-headroom-k` (own `.venv`).
 
 ## Needs from other tracks
 
