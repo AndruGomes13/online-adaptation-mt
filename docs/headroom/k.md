@@ -39,8 +39,8 @@ when it is larger than the range of the three RMA seeds. Full table with privile
 | Ice | tracking | steady speed error | 40.3% [37.8, 44.5] | 48.7% | +8.4 | RMA better |
 | Ice | tracking | cost of transport | 1.94 [1.85, 2.07] | 2.46 | +0.52 | RMA better |
 
-Falls on snow and mud are within RMA's range in the arena and in tracking (2 to 9% for RMA, 0 to 6% for the
-specialist); on the snow paths the specialist falls less (5% against 12% [9, 14]).
+Falls on snow and mud differ little: in the arena 9% for RMA on both against 6% for the specialists, inside RMA's
+range; on the snow paths the specialist falls less (5% against 12% [9, 14]).
 
 What this means for the other tracks:
 
@@ -57,8 +57,8 @@ Other findings from the same evals:
   paths it is far behind.
 - **On ice the order flips**: privileged PPO finishes 80% [73, 95] of the paths against RMA's 55% [43, 69], with 13%
   falls against 30%. The two ranges barely separate (73 against 69).
-- **RMA's seed spread is small where it matters for H1 and large on ice.** Cost of transport varies by ±5% and paths
-  finished by about 11 points on snow and mud; on ice paths finished vary by 26 points.
+- **RMA's seed spread is small where it matters for H1 and large on ice.** Across the three seeds cost of transport spans 0.17 on
+  the snow paths and 0.42 on the mud paths, and paths finished 11 points on both; on ice paths finished span 26 points.
 
 ## Controls
 

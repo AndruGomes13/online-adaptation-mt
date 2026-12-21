@@ -19,15 +19,15 @@ Updated 2026-12-20 20:40 PST (Euler clock: 2026-12-21 05:40).
 - `-Adapt` uses `MBPOPPO` and the world-model base (`priv/s42`); the RMA student needs its own runner config (L).
 - A later commit ("The no-critic load test...") only changes a test; `tests/test_rwm.py` passes on Kuiper.
 
-## Running (updated 2026-12-21 01:00 PST)
+## Running (updated 2026-12-21 02:45 PST)
 
-- Euler 25478537 `hk-spec` (K's one slot): last specialist (slab 0.3) training; ice, snow, mud and slab 0.8 are done.
-- Kuiper GPU 0, tmux `hrk-eval4`: evals of the mud and slab 0.8 specialists (about 20 min). After that only the slab
-  0.3 specialist is left to evaluate.
-- Done: RMA seeds 43 and 44; the suite for 3 RMA seeds, 3 privileged-PPO seeds, the start PPO, the control and the
-  old-stack specialists on eval seeds 8201 and 8202; ice and snow specialists of the current stack.
+- **Nothing. Track K is done: memo `docs/headroom/k.md`, table `docs/headroom/k-table.md`.**
+- K's Euler slot is free: L may use both slots.
+- Kuiper GPU 0 is free; K's copy stays in `~/repos/oamt-headroom-k` for reruns.
+- Left for the lead: `docs/headroom/README.md`, once L and M have their memos. **L and M: commit your memo as
+  `docs/headroom/l.md` / `m.md` on your branch and say "memo final" in your status file.**
 
-## For L: where the gap is (3 RMA seeds, 2 eval seeds, specialists retrained on Newton 1.9; mud still old stack)
+## For L: where the gap is (3 RMA seeds, 2 eval seeds, specialists all retrained on Newton 1.9; final numbers in `k.md`)
 
 A gap counts as real when it is larger than the range of the three RMA seeds.
 
@@ -38,11 +38,11 @@ A gap counts as real when it is larger than the range of the three RMA seeds.
 | Snow, paths | cost of transport | 1.52 [1.42, 1.59] | 1.15 | yes |
 | Snow, paths | speed error | 0.223 [0.198, 0.242] m/s | 0.163 | yes |
 | Snow, paths | finished | 83% [78, 89] | 86% | no |
-| Mud, tracking | steady speed error | 32.0% [27.2, 38.2] | 8.1% (old stack) | yes |
-| Mud, paths | cost of transport | 2.10 [1.82, 2.24] | 1.16 (old stack) | yes |
-| Mud, paths | finished | 76% [73, 84] | 88% (old stack) | borderline |
-| Dry slab 0.8 (PhysX) | cost of transport | 0.67 [0.63, 0.70] | 0.44 (old stack) | yes |
-| Dry slab 0.8 (PhysX) | steady speed error | 7.3% [7.1, 7.5] | 4.7% (old stack) | yes |
+| Mud, tracking | steady speed error | 32.0% [27.2, 38.2] | 7.7% | yes |
+| Mud, paths | cost of transport | 2.10 [1.82, 2.24] | 1.25 | yes |
+| Mud, paths | finished | 76% [73, 84] | 89% | yes, barely |
+| Dry slab 0.8 (PhysX) | cost of transport | 0.67 [0.63, 0.70] | 0.48 | yes |
+| Dry slab 0.8 (PhysX) | steady speed error | 7.3% [7.1, 7.5] | 3.6% | yes |
 | Ice, arena | falls | 38.5% [31, 46] | 10.9% | yes |
 | Ice, paths | finished | 55% [43, 69] | 34% | no: the specialist finishes fewer |
 | Ice, tracking | steady speed error | 40.3% [37.8, 44.5] | 48.7% | RMA is better |
