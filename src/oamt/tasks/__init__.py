@@ -174,9 +174,11 @@ for _id, _entry, _cfg, _runner in [
 
 for _ground in (g for g in PITS if g != "gravel"):  # gravel runs on PhysX: `arena_env_cfg`
     # the arena as a place to learn: record with `oamt-rwm record`, adapt a rough RWM-U checkpoint
+    # -RmaUpdate: a small update on top of an RMA student, on the same env
     for _phase, _runner in (
-        ("WorldModel", "ArenaRwmURunnerCfg"),
-        ("Adapt", "ArenaAdaptRunnerCfg"),
+        ("WorldModel", f"{_RWM}:ArenaRwmURunnerCfg"),
+        ("Adapt", f"{_RWM}:ArenaAdaptRunnerCfg"),
+        ("RmaUpdate", "oamt.tasks.anymal_d.rma_update:ArenaRmaUpdateRunnerCfg"),
     ):
         gym.register(
             id=f"Oamt-Arena-{_ground.title().replace('_', '')}-AnymalD-{_phase}",
@@ -187,7 +189,7 @@ for _ground in (g for g in PITS if g != "gravel"):  # gravel runs on PhysX: `are
                 "env_cfg_entry_point": _lazy_cfg(
                     "oamt.arena.env:arena_env_cfg", _ground, "AnymalD", True
                 ),
-                "rsl_rl_cfg_entry_point": f"{_RWM}:{_runner}",
+                "rsl_rl_cfg_entry_point": _runner,
             },
         )
     gym.register(
