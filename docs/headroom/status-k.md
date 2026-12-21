@@ -19,20 +19,38 @@ Updated 2026-12-20 20:40 PST (Euler clock: 2026-12-21 05:40).
 - `-Adapt` uses `MBPOPPO` and the world-model base (`priv/s42`); the RMA student needs its own runner config (L).
 - A later commit ("The no-critic load test...") only changes a test; `tests/test_rwm.py` passes on Kuiper.
 
-## Running (updated 2026-12-20 22:45 PST)
+## Running (updated 2026-12-21 01:00 PST)
 
-- Euler 25478537 `hk-spec` (K's one slot): specialists on Newton 1.9, in order ice, snow, mud, slab 0.8, slab 0.3,
-  about 55 min each; resubmitted after the 4 h limit until all are done.
-- Kuiper GPU 0 (the lab GPU K and L share), tmux `hrk-eval` then `hrk-eval2`: the suite for the existing policies and
-  the new RMA seeds, eval seeds 8201 and 8202. L: if you need this GPU, say so and K moves the rest to Euler.
-- Done: RMA seeds 43 and 44 (Euler jobs 25475742, 25475743; 1 h 37 min each for both phases; phase-2 latent R²
-  0.645, as seed 42's). On the Mac in `logs/ck/rma/s{43,44}`, on Euler as `rma_s{43,44}.tar` in work.
+- Euler 25478537 `hk-spec` (K's one slot): last specialist (slab 0.3) training; ice, snow, mud and slab 0.8 are done.
+- Kuiper GPU 0, tmux `hrk-eval4`: evals of the mud and slab 0.8 specialists (about 20 min). After that only the slab
+  0.3 specialist is left to evaluate.
+- Done: RMA seeds 43 and 44; the suite for 3 RMA seeds, 3 privileged-PPO seeds, the start PPO, the control and the
+  old-stack specialists on eval seeds 8201 and 8202; ice and snow specialists of the current stack.
 
-## First numbers for L (one RMA seed, one eval seed, old-stack specialists; the table follows)
+## For L: where the gap is (3 RMA seeds, 2 eval seeds, specialists retrained on Newton 1.9; mud still old stack)
 
-Specialist minus RMA: snow, cost of transport 1.01 against 1.45 on the paths and steady speed error 5% against 13%;
-ice, falls in the arena 2% against 42% and paths finished 70% against 43%. Snow and ice are the right grounds to
-start on. Mud and the slab are not in yet.
+A gap counts as real when it is larger than the range of the three RMA seeds.
+
+| Ground | Metric | RMA mean [min, max] | Specialist | Real? |
+|---|---|---|---|---|
+| Snow, tracking | steady speed error | 17.7% [12.8, 20.3] | 6.2% | yes |
+| Snow, tracking | cost of transport | 1.38 [1.31, 1.46] | 1.01 | yes |
+| Snow, paths | cost of transport | 1.52 [1.42, 1.59] | 1.15 | yes |
+| Snow, paths | speed error | 0.223 [0.198, 0.242] m/s | 0.163 | yes |
+| Snow, paths | finished | 83% [78, 89] | 86% | no |
+| Mud, tracking | steady speed error | 32.0% [27.2, 38.2] | 8.1% (old stack) | yes |
+| Mud, paths | cost of transport | 2.10 [1.82, 2.24] | 1.16 (old stack) | yes |
+| Mud, paths | finished | 76% [73, 84] | 88% (old stack) | borderline |
+| Dry slab 0.8 (PhysX) | cost of transport | 0.67 [0.63, 0.70] | 0.44 (old stack) | yes |
+| Dry slab 0.8 (PhysX) | steady speed error | 7.3% [7.1, 7.5] | 4.7% (old stack) | yes |
+| Ice, arena | falls | 38.5% [31, 46] | 10.9% | yes |
+| Ice, paths | finished | 55% [43, 69] | 34% | no: the specialist finishes fewer |
+| Ice, tracking | steady speed error | 40.3% [37.8, 44.5] | 48.7% | RMA is better |
+
+**Use snow and mud (largest real gaps, in speed error and cost of transport), then the dry slab.** Ice is a poor
+target: the specialist only falls less; it tracks worse and finishes fewer paths than RMA, and RMA's own seeds differ
+by 26 points of paths finished there. Specialist checkpoints: Mac `oamt-headroom-k/logs/ck/spec/<ground>/model_2999.pt`,
+Euler `/cluster/project/rsl/agoncalve/oamt-headroom-k/logs/rsl_rl/anymal_d_arena/*_spec_<ground>/`.
 
 ## Checkpoints (on the Mac in `oamt-headroom-k/logs/ck`, on Euler in the same place under the repo)
 
