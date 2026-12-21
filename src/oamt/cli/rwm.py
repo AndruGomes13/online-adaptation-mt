@@ -177,9 +177,7 @@ def forecast(
     """
     env_cfg, agent_cfg = resolve_task_config(task, "rsl_rl_cfg_entry_point", overrides=overrides)
     check_overrides(env_cfg, agent_cfg, overrides)
-    agent_cfg = cast(
-        RslRlMbpoPpoRunnerCfg, handle_deprecated_rsl_rl_cfg(agent_cfg, check_rsl_rl_version())
-    )
+    agent_cfg = cast(RslRlMbpoPpoRunnerCfg, agent_cfg)
     agent_cfg.device = device
     # replay stores the recorded actions; nothing is fitted or imagined
     agent_cfg.obs_groups["prev_action"] = ["prev_action"]
