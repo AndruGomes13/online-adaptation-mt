@@ -10,6 +10,7 @@
                "paths_snow", "paths_mud", "paths_ice", "tracking_snow", "tracking_mud", "tracking_ice"]
 - {<<: *general, method: longer, checkpoint: logs/ck/rough/longer_n19/model_2999.pt,
    conditions: ["tiles_*", "friction_0.8", "paths_snow", "tracking_snow", "arena_snow", "paths_mud", "tracking_mud", "arena_mud"]}
-# host check: seed 43, evaluated on Kuiper for the table, again on Euler
-- {<<: *general, method: rma_euler_check, train_seed: 43, checkpoint: logs/ck/rma/s43/model_999.pt,
-   conditions: ["paths_snow", "paths_mud", "friction_0.8"]}
+# host check: seeds 43 and 44, evaluated on Kuiper for the table, again on Euler (the same policy and eval seed gave
+# other falls on the Newton paths there)
+- {<<: *general, method: rma_euler_check, train_seed: 43, checkpoint: logs/ck/rma/s43/model_999.pt}
+- {<<: *general, method: rma_euler_check, train_seed: 44, checkpoint: logs/ck/rma/s44/model_999.pt}
