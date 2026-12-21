@@ -1,7 +1,7 @@
 #!/bin/bash
 # One update run on one ground, skipped if it finished: 16 robots, 500 iterations, from the RMA student.
 #   bash experiments/headroom/l/train.sh <slab|snow|ice|mud|...> <arm> <learner seed> [overrides...]
-# The run is logs/rsl_rl/headroom_l_<ground>/<time>_<arm>_s<seed>[_<tag>]; TAG names a variant of the arm.
+# ENVS (16) and ITERATIONS (500) set the budget. The run is logs/rsl_rl/headroom_l_<ground>/<time>_<arm>_s<seed>[_<tag>]; TAG names a variant of the arm.
 set -uo pipefail
 ground=$1 arm=$2 seed=$3; shift 3
 start=${START:-logs/ck/rough/random_rma/model_999.pt}
@@ -22,7 +22,7 @@ case $ground in
 esac
 [ "$arm" = full_actor ] && extra+=(agent.algorithm.anchor_weight=0.5)
 log=logs/headroom_l/train_${ground}_$name.log
-args=(--task $task --num_envs 16 --seed $seed --max_iterations ${ITERATIONS:-500} --run_name $name --checkpoint $start
+args=(--task $task --num_envs ${ENVS:-16} --seed $seed --max_iterations ${ITERATIONS:-500} --run_name $name --checkpoint $start
     agent.experiment_name=headroom_l_$ground agent.actor.arm=$arm "${extra[@]}" "$@")
 echo "$(date) $(hostname) $(git describe --always --dirty) oamt-train ${args[*]}" >> logs/headroom_l/commands.txt
 uv run --frozen oamt-train "${args[@]}" > $log 2>&1 || { echo "FAILED: $ground $name, see $log"; exit 1; }
