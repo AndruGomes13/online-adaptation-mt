@@ -30,6 +30,9 @@ No robot left the arena.
 where sliding feet were lifted off the ice. It made the ice far easier (the start policy fell 2% of the time, not
 50%), so those rows are wrong.
 
+Frozen RMA and privileged PPO on these evaluations, the loop from a stronger start, and the "what the gain comes
+from" row rerun on the corrected ice: [docs/headroom/m.md](../../docs/headroom/m.md).
+
 ### Noisy, late readings
 
 The case nearest to a real robot (`--readings shifted --height feet`). The policy and the log get the noise of Isaac
