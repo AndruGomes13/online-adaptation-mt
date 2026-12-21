@@ -1,8 +1,8 @@
 #!/bin/bash
 # A training run that a later call continues: `train.sh <run name> <last iteration> <task> [oamt-train args]`.
 # The first call starts with the given args (a warm start's `--checkpoint`, its `--no-resume_optimizer_state`); a later
-# one finds the run's newest checkpoint, restores it with its optimizer and trains the iterations left. rsl_rl saves a
-# run that starts at iteration s and trains n as model_<s+n-1>: a fresh 1500 ends at 1499, a warm start from 1499 at 2998.
+# one finds the run's newest checkpoint, restores it with its optimizer and trains the iterations left. A fresh run of
+# 1500 ends at model_1499; a run loaded from model_N goes on at N+1, so a warm start from 1499 for 1500 ends at 2999.
 set -uo pipefail
 name=$1 last=$2 task=$3; shift 3
 mkdir -p logs/headroom
@@ -19,7 +19,7 @@ if [ -n "$latest" ]; then
             *) args+=("$1"); shift ;;
         esac
     done
-    args+=(--checkpoint "$latest" --max_iterations $((last - at + 1)))
+    args+=(--checkpoint "$latest" --max_iterations $((last - at)))
     echo "$name: continuing from $latest"
 fi
 echo "$(date) $(hostname) $(git describe --always --dirty) oamt-train --task $task --run_name $name ${args[*]}" >> "logs/headroom/$name.cmd"
