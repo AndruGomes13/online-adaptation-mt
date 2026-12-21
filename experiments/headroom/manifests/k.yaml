@@ -29,4 +29,7 @@
 - {<<: *general, method: spec_ice, stack: newton-1.9, checkpoint: logs/ck/spec/ice/model_2999.pt, conditions: ["*_ice", "tiles_*", "friction_0.1"]}
 - {<<: *general, method: spec_snow, stack: newton-1.9, checkpoint: logs/ck/spec/snow/model_2999.pt, conditions: ["*_snow", "tiles_*"]}
 - {<<: *general, method: spec_mud, stack: newton-1.9, checkpoint: logs/ck/spec/mud/model_2999.pt, conditions: ["*_mud", "tiles_*"]}
-- {<<: *general, method: spec_slab_0.8, stack: newton-1.9, checkpoint: logs/ck/spec/slab_0.8/model_2999.pt, conditions: ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8", "newton_0.6"]}
+- {<<: *general, method: spec_slab_0.8, stack: newton-1.9, checkpoint: logs/ck/spec/slab_0.8/model_2999.pt,
+   # also on snow and mud: how much of their specialists' gain is flat-ground tuning, not the ground
+   conditions: ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8", "newton_0.6",
+                "paths_snow", "tracking_snow", "arena_snow", "paths_mud", "tracking_mud", "arena_mud"]}
