@@ -1,0 +1,24 @@
+# Track K: the headroom table. Checkpoints under logs/ck (docs/headroom/status-k.md says where they come from).
+# `stack` is the simulator stack a policy was trained on; all are evaluated on this branch (Newton 1.9).
+- &general
+  method: rma
+  train_seed: 42
+  robot: AnymalD
+  checkpoint: logs/ck/rough/random_rma/model_999.pt
+  stack: newton-1.6.1
+  conditions: &k ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8", "arena_snow", "arena_mud", "arena_ice",
+                  "paths_snow", "paths_mud", "paths_ice", "tracking_snow", "tracking_mud", "tracking_ice"]
+- {<<: *general, method: priv_ppo, train_seed: 42, checkpoint: logs/ck/priv/s42/model_1499.pt}
+- {<<: *general, method: priv_ppo, train_seed: 43, checkpoint: logs/ck/priv/s43/model_1499.pt}
+- {<<: *general, method: priv_ppo, train_seed: 44, checkpoint: logs/ck/priv/s44/model_1499.pt}
+# PPO with the privileged critic and no world model beside it
+- {<<: *general, method: priv_ppo_plain, checkpoint: logs/ck/rough/random_ppo/model_1499.pt}
+# the specialists' start: random-friction PPO with a blind critic; `longer` is that task for the specialists' 1500 more iterations
+- {<<: *general, method: start_ppo, checkpoint: logs/ck/rough/start_ppo/model_1499.pt}
+- {<<: *general, method: longer, checkpoint: logs/ck/rough/longer/model_2998.pt}
+# specialists trained on the old stack (Newton 1.6.1): their ground and the tiles
+- {<<: *general, method: spec_snow_old, checkpoint: logs/ck/rough/snow/model_2998.pt, conditions: ["*_snow", "tiles_*"]}
+- {<<: *general, method: spec_mud_old, checkpoint: logs/ck/rough/mud/model_2998.pt, conditions: ["*_mud", "tiles_*"]}
+- {<<: *general, method: spec_ice_old, checkpoint: logs/ck/rough/ice/model_2998.pt, conditions: ["*_ice", "tiles_*", "friction_0.1"]}
+- {<<: *general, method: spec_ice_fixed_old, checkpoint: logs/ck/rough/ice_fixed/model_2998.pt, conditions: ["*_ice", "tiles_*", "friction_0.1"]}
+- {<<: *general, method: spec_dry_old, checkpoint: logs/ck/rough/dry/model_2998.pt, conditions: ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8"]}

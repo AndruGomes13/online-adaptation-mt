@@ -62,9 +62,21 @@ Random-friction RMA student (exported SHA256 `2610de43...`), eval seed 8101, job
 | `paths_snow` (Newton) | 40 | 7.5%, 85% finished | 0.230 | 1.47 | 132 s |
 | `friction_0.8` (PhysX slab) | 96 | 0% | 0.106 | 0.77 | 68 s |
 
-The tiles numbers agree with the ones recorded for this checkpoint on the lab machines (speed error 0.107 to 0.116).
-**Open:** the same four evals with the same code and seed on a lab machine (Kuiper), to see whether results are
-identical or only statistically alike. This section is updated when that run is in.
+The same code, checkpoint and seed on Kuiper (RTX 4070 Ti, 2026-12-20):
+
+| Condition | Falls, Euler / Kuiper | Speed error, Euler / Kuiper | COT, Euler / Kuiper | Wall time on Kuiper |
+|---|---|---|---|---|
+| `tiles_newton` | 0.50% / 0.38% | 0.113 / 0.114 | 0.851 / 0.851 | 28 s |
+| `tiles_physx` | 0.38% / 0.25% | 0.110 / 0.112 | 0.831 / 0.831 | 20 s |
+| `paths_snow` | 7.5% / 2.5% (finished 85% / 87.5%) | 0.230 / 0.217 | 1.47 / 1.46 | 36 s |
+| `friction_0.8` | 0% / 0% | 0.106 / 0.105 | 0.774 / 0.775 | 27 s |
+
+The results are not bit-identical across GPU models, but agree within the evaluation's noise (paths: 3 against 1
+fall of 40). So Euler numbers can go in one table with lab numbers; compare policies within one host and seed where
+the difference is small. Both also agree with the numbers recorded earlier for this checkpoint (tiles 0.107 to 0.116).
+
+An eval takes 3 to 5 times longer on Euler than on a 4070 Ti. Most of that is start-up (imports from the network
+file system), not simulation: training throughput is fine. Prefer Euler for training and for long evals.
 
 ## What failed or cost time
 
