@@ -12,8 +12,16 @@ Updated 2026-12-20 22:00 PST.
 
 ## Running
 
-- Euler 25475763 `hl-screen` (L's one slot, 4 h limit): first screen of the five arms on slab 0.8, snow and ice,
-  learner seed 8401, eval seed 8101, and the hand-set latent sweep on the PhysX slab. All four in one job on one GPU.
+Updated 2026-12-20 22:50 PST. Euler cap is 2 for the team again: L uses one slot and submits only when the team has
+at most one other job in `squeue`.
+
+- Euler 25478444 `hl-recipes` (L's slot, 2 h limit): second screen, PPO settings for the latent offset on snow, ice
+  and slab, with the zero-update control runs.
+- Finished: 25475763 `hl-screen` (first screen and the latent sweep, exit 0 after 5910 s).
+- **Why `hl-sweep` (25475622) shows as cancelled: L cancelled its own job** about 4 min in, after the install and the
+  unit tests had passed, to resubmit the same sweep inside `hl-screen` together with the three training screens (one
+  job on one GPU in place of two jobs in a row). The sweep skips what is done, so nothing was lost; it finished in
+  `hl-screen`.
 
 ## First numbers (one learner seed, first recipe: adaptive learning rate, no anchor on the small arms)
 
