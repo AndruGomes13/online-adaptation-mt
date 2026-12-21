@@ -133,7 +133,7 @@ class RecurrentDynamics:
     @property
     def ready(self) -> bool:
         """Return whether replay holds real steps for a learner update and for rollout starts."""
-        return self.storage.num_steps > 0
+        return self.storage.has_valid_transitions()
 
     def observe(
         self, transition: TensorDict, obs: TensorDict, final: TensorDict, done: torch.Tensor
@@ -167,6 +167,13 @@ class RecurrentDynamics:
                 "window_break": window_break,
             }
         )
+        stored["invalid"] = ~torch.cat(
+            [
+                stored[key]
+                for key in ("state", "goal", "context", "actions", "next_state", "labels")
+            ],
+            dim=-1,
+        ).isfinite().all(dim=-1)
         self.storage.write_transition(stored)
 
     def advance(self) -> None:
@@ -374,8 +381,14 @@ class RecurrentDynamics:
     def _get_state_bounds(self) -> tuple[torch.Tensor, torch.Tensor]:
         """Return the range of the replayed successor states, widened by the margin on both sides."""
         if self._state_bounds is None:
-            states = self.storage.transitions["next_state"][: self.storage.num_steps].flatten(0, 1)
-            low, high = states.amin(dim=0), states.amax(dim=0)
+            transitions = self.storage.transitions[: self.storage.num_steps]
+            states = transitions["next_state"].flatten(0, 1)
+            invalid = transitions["invalid"].reshape(-1, 1)
+            low = high = states
+            if invalid.any():
+                low = states.masked_fill(invalid, torch.inf)
+                high = states.masked_fill(invalid, -torch.inf)
+            low, high = low.amin(dim=0), high.amax(dim=0)
             margin = self.state_bound_margin * (high - low)
             self._state_bounds = (low - margin, high + margin)
         return self._state_bounds
