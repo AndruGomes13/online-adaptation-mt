@@ -56,6 +56,7 @@ CONDITIONS = [
     "friction_0.8",
     "friction_0.3",
     "friction_0.1",
+    "newton_0.3",  # the slab 0.3 specialist's own simulator
     *(
         f"{family}_{ground}"
         for ground in ("snow", "mud", "ice")

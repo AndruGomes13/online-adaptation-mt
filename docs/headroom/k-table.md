@@ -20,6 +20,10 @@
 | friction_0.1 | steady speed error [% of command] | 38.0 [32.5, 45.9] (3) | 36.4 [31.9, 41.5] (3) | 41.3 | 46.5 | 55.2 | +17.2 | yes, RMA better |
 | friction_0.1 | cost of transport | 1.83 [1.60, 2.05] (3) | 1.81 [1.60, 2.14] (3) | 2.95 | 2.83 | 3.18 | +1.36 | yes, RMA better |
 | friction_0.1 | foot slip [m/m] | 5.79 [5.15, 6.46] (3) | 6.49 [5.52, 7.39] (3) | 8.87 | 9.52 | 13.16 | +7.37 | yes, RMA better |
+| newton_0.3 | falls [%] | 2.4 [0.0, 4.7] (3) | 1.6 [0.5, 2.6] (3) | 0.5 | 0.0 | 0.0 | -2.4 | no |
+| newton_0.3 | steady speed error [% of command] | 12.2 [8.1, 15.0] (3) | 11.9 [10.1, 15.0] (3) | 19.9 | 16.7 | 6.2 | -6.0 | no |
+| newton_0.3 | cost of transport | 0.88 [0.87, 0.90] (3) | 0.88 [0.85, 0.90] (3) | 1.19 | 1.24 | 1.09 | +0.21 | yes, RMA better |
+| newton_0.3 | foot slip [m/m] | 0.98 [0.93, 1.03] (3) | 1.15 [0.97, 1.40] (3) | 1.74 | 1.58 | 3.03 | +2.05 | yes, RMA better |
 | paths_snow | falls [%] | 11.7 [8.8, 13.8] (3) | 12.5 [8.8, 16.2] (3) | 0.0 | 2.5 | 5.0 | -6.7 | yes, specialist better |
 | paths_snow | paths finished [%] | 83.3 [77.5, 88.8] (3) | 43.8 [33.8, 51.2] (3) | 75.0 | 83.8 | 86.2 | +2.9 | no |
 | paths_snow | speed error [m/s] | 0.223 [0.198, 0.242] (3) | 0.331 [0.308, 0.375] (3) | 0.277 | 0.276 | 0.163 | -0.060 | yes, specialist better |
