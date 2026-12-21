@@ -17,8 +17,8 @@ import cyclopts
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "benchmark"))
-from plot import add_segment_metrics  # noqa: E402
-from results import load  # noqa: E402
+from plot import add_segment_metrics
+from results import load
 
 EVAL_SEEDS = (8201, 8202)
 # metric: (numerator, denominator or None for a mean, digits, a larger value is better)
@@ -29,6 +29,7 @@ STEADY = ("steady speed error [% of command]", "steady_error_mps", "steady_comma
 METRICS = {
     "tiles": [FALLS, ("speed error [m/s]", "lin_vel_error_mps", None, 3, False), COT, SLIP],
     "friction": [FALLS, STEADY, COT, SLIP],
+    "newton": [FALLS, STEADY, COT, SLIP],
     "tracking": [FALLS, STEADY, COT, SLIP],
     "paths": [
         FALLS,
@@ -46,6 +47,7 @@ SPECIALISTS = {
     "ice": ["spec_ice", "spec_ice_fixed_old", "spec_ice_old"],
     "friction_0.8": ["spec_slab_0.8", "spec_dry_old"],
     "friction_0.3": ["spec_slab_0.3"],
+    "newton_0.3": ["spec_slab_0.3"],
     "friction_0.1": ["spec_ice", "spec_ice_fixed_old", "spec_ice_old"],
 }
 CONDITIONS = [
@@ -60,6 +62,19 @@ CONDITIONS = [
         for family in ("paths", "tracking", "arena")
     ),
 ]
+CROSS = ["rma", "start_ppo", "spec_snow", "spec_mud", "spec_ice", "spec_slab_0.8", "spec_slab_0.3"]
+CROSS_CONDITIONS = [
+    "tiles_physx",
+    "tiles_newton",
+    *(
+        f"{family}_{ground}"
+        for ground in ("snow", "mud")
+        for family in ("paths", "tracking", "arena")
+    ),
+    "friction_0.8",
+    "friction_0.3",
+    "friction_0.1",
+]
 app = cyclopts.App(help=__doc__)
 
 
@@ -69,6 +84,21 @@ def value(rows: pd.DataFrame, top: str, bottom: str | None) -> float:
         return float("nan")
     result = rows[top].sum() / rows[bottom].sum() if bottom else rows[top].astype(float).mean()
     return float(result) * (100.0 if top in PERCENT else 1.0)
+
+
+def seed_values(cell: pd.DataFrame, method: str, top: str, bottom: str | None) -> list[float]:
+    """The metric of each training seed of `method`."""
+    return [value(g, top, bottom) for _, g in cell[cell.method == method].groupby("train_seed")]
+
+
+def spread(values: list[float], digits: int) -> str:
+    """Mean [min, max] (seeds)."""
+    if not values:
+        return "–"
+    mean = sum(values) / len(values)
+    if len(values) == 1:
+        return f"{mean:.{digits}f} (1)"
+    return f"{mean:.{digits}f} [{min(values):.{digits}f}, {max(values):.{digits}f}] ({len(values)})"
 
 
 def specialists_of(condition: str, methods: set[str]) -> list[str]:
@@ -108,17 +138,13 @@ def main(results: list[Path], *, out: Path | None = None) -> None:
         methods = set(cell.method)
         for label, top, bottom, digits, more_is_better in METRICS[family]:
 
-            def seeds(method: str) -> list[float]:
-                rows = cell[cell.method == method]
-                return [value(g, top, bottom) for _, g in rows.groupby("train_seed")]  # noqa: B023
+            def seeds(
+                method: str, cell: pd.DataFrame = cell, top: str = top, bottom: str | None = bottom
+            ) -> list[float]:
+                return seed_values(cell, method, top, bottom)
 
-            def show(values: list[float]) -> str:
-                if not values:
-                    return "–"
-                mean = sum(values) / len(values)
-                if len(values) == 1:
-                    return f"{mean:.{digits}f} (1)"  # noqa: B023
-                return f"{mean:.{digits}f} [{min(values):.{digits}f}, {max(values):.{digits}f}] ({len(values)})"  # noqa: B023
+            def show(values: list[float], digits: int = digits) -> str:
+                return spread(values, digits)
 
             rma = seeds("rma")
             row = [condition, label, show(rma), show(seeds("priv_ppo"))]
@@ -129,12 +155,12 @@ def main(results: list[Path], *, out: Path | None = None) -> None:
             names = specialists_of(condition, methods)
             if names and rma:
                 spec = seeds(names[0])[0]
-                mean, spread = sum(rma) / len(rma), max(rma) - min(rma)
+                mean, seed_range = sum(rma) / len(rma), max(rma) - min(rma)
                 gap = spec - mean
                 better = gap > 0 if more_is_better else gap < 0
                 if len(rma) < 2:
                     real = "one RMA seed"
-                elif abs(gap) > spread:
+                elif abs(gap) > seed_range:
                     real = "yes, specialist better" if better else "yes, RMA better"
                 else:
                     real = "no"
@@ -142,6 +168,22 @@ def main(results: list[Path], *, out: Path | None = None) -> None:
                 row += [f"{spec:.{digits}f}{old}", f"{gap:+.{digits}f}", real]
             else:
                 row += ["–", "–", "–"]
+            lines.append("| " + " | ".join(row) + " |")
+    # the specialists away from their ground: what they forget on the tiles, and the slab's on snow and mud
+    lines += [
+        "",
+        "| Condition | Metric | " + " | ".join(CROSS) + " |",
+        "|---|---|" + "---|" * len(CROSS),
+    ]
+    for condition in CROSS_CONDITIONS:
+        cell = episodes[episodes.condition == condition]
+        if cell.empty:
+            continue
+        for label, top, bottom, digits, _ in METRICS[cell.family.iloc[0]]:
+            row = [condition, label]
+            for method in CROSS:
+                found = seed_values(cell, method, top, bottom)
+                row.append(f"{sum(found) / len(found):.{digits}f}" if found else "–")
             lines.append("| " + " | ".join(row) + " |")
     text = "\n".join(lines) + "\n"
     if out:

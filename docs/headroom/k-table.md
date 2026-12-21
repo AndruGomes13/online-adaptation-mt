@@ -1,0 +1,100 @@
+| Condition | Metric | RMA: mean [min, max] (seeds) | Privileged PPO: mean [min, max] (seeds) | Start PPO | Same PPO, 1500 more iterations | Specialist | Gap: specialist − RMA | Real? |
+|---|---|---|---|---|---|---|---|---|
+| tiles_physx | falls [%] | 0.7 [0.6, 0.9] (3) | 0.5 [0.4, 0.8] (3) | 0.2 | 0.2 | – | – | – |
+| tiles_physx | speed error [m/s] | 0.111 [0.110, 0.112] (3) | 0.122 [0.120, 0.125] (3) | 0.166 | 0.147 | – | – | – |
+| tiles_physx | cost of transport | 0.82 [0.80, 0.84] (3) | 0.90 [0.86, 0.93] (3) | 1.40 | 1.54 | – | – | – |
+| tiles_physx | foot slip [m/m] | 0.85 [0.77, 0.92] (3) | 0.98 [0.83, 1.08] (3) | 1.27 | 1.45 | – | – | – |
+| tiles_newton | falls [%] | 0.5 [0.3, 0.6] (3) | 0.2 [0.1, 0.2] (3) | 0.6 | 10.1 | – | – | – |
+| tiles_newton | speed error [m/s] | 0.112 [0.111, 0.115] (3) | 0.124 [0.122, 0.126] (3) | 0.165 | 0.148 | – | – | – |
+| tiles_newton | cost of transport | 0.83 [0.81, 0.86] (3) | 0.90 [0.86, 0.94] (3) | 1.43 | 1.64 | – | – | – |
+| tiles_newton | foot slip [m/m] | 0.29 [0.28, 0.30] (3) | 0.31 [0.29, 0.32] (3) | 0.42 | 0.45 | – | – | – |
+| friction_0.8 | falls [%] | 0.0 [0.0, 0.0] (3) | 0.0 [0.0, 0.0] (3) | 0.0 | 0.0 | 0.0 | +0.0 | no |
+| friction_0.8 | steady speed error [% of command] | 7.3 [7.1, 7.5] (3) | 8.9 [7.6, 10.8] (3) | 13.6 | 11.8 | 3.6 | -3.7 | yes, specialist better |
+| friction_0.8 | cost of transport | 0.67 [0.63, 0.70] (3) | 0.78 [0.72, 0.83] (3) | 1.21 | 1.29 | 0.48 | -0.19 | yes, specialist better |
+| friction_0.8 | foot slip [m/m] | 0.24 [0.22, 0.26] (3) | 0.34 [0.21, 0.43] (3) | 0.34 | 0.45 | 0.39 | +0.16 | yes, RMA better |
+| friction_0.3 | falls [%] | 0.0 [0.0, 0.0] (3) | 0.0 [0.0, 0.0] (3) | 0.0 | 0.0 | 5.7 | +5.7 | yes, RMA better |
+| friction_0.3 | steady speed error [% of command] | 7.4 [6.5, 7.9] (3) | 8.4 [7.0, 10.1] (3) | 15.2 | 10.2 | 20.0 | +12.7 | yes, RMA better |
+| friction_0.3 | cost of transport | 0.67 [0.63, 0.70] (3) | 0.77 [0.70, 0.84] (3) | 1.15 | 1.20 | 1.39 | +0.72 | yes, RMA better |
+| friction_0.3 | foot slip [m/m] | 0.66 [0.58, 0.74] (3) | 0.99 [0.63, 1.37] (3) | 1.83 | 1.74 | 4.86 | +4.20 | yes, RMA better |
+| friction_0.1 | falls [%] | 5.0 [1.6, 8.3] (3) | 1.2 [0.0, 3.6] (3) | 1.6 | 8.9 | 0.0 | -5.0 | no |
+| friction_0.1 | steady speed error [% of command] | 38.0 [32.5, 45.9] (3) | 36.4 [31.9, 41.5] (3) | 41.3 | 46.5 | 55.2 | +17.2 | yes, RMA better |
+| friction_0.1 | cost of transport | 1.83 [1.60, 2.05] (3) | 1.81 [1.60, 2.14] (3) | 2.95 | 2.83 | 3.18 | +1.36 | yes, RMA better |
+| friction_0.1 | foot slip [m/m] | 5.79 [5.15, 6.46] (3) | 6.49 [5.52, 7.39] (3) | 8.87 | 9.52 | 13.16 | +7.37 | yes, RMA better |
+| paths_snow | falls [%] | 11.7 [8.8, 13.8] (3) | 12.5 [8.8, 16.2] (3) | 0.0 | 2.5 | 5.0 | -6.7 | yes, specialist better |
+| paths_snow | paths finished [%] | 83.3 [77.5, 88.8] (3) | 43.8 [33.8, 51.2] (3) | 75.0 | 83.8 | 86.2 | +2.9 | no |
+| paths_snow | speed error [m/s] | 0.223 [0.198, 0.242] (3) | 0.331 [0.308, 0.375] (3) | 0.277 | 0.276 | 0.163 | -0.060 | yes, specialist better |
+| paths_snow | cost of transport | 1.52 [1.42, 1.59] (3) | 2.44 [2.13, 2.98] (3) | 2.62 | 2.45 | 1.15 | -0.37 | yes, specialist better |
+| tracking_snow | falls [%] | 2.1 [0.0, 3.1] (3) | 5.6 [4.2, 7.3] (3) | 0.0 | 0.0 | 0.0 | -2.1 | no |
+| tracking_snow | steady speed error [% of command] | 17.7 [12.8, 20.3] (3) | 29.8 [27.7, 31.3] (3) | 32.4 | 29.2 | 6.2 | -11.6 | yes, specialist better |
+| tracking_snow | cost of transport | 1.38 [1.31, 1.46] (3) | 1.70 [1.63, 1.83] (3) | 2.40 | 2.27 | 1.01 | -0.37 | yes, specialist better |
+| tracking_snow | foot slip [m/m] | 0.76 [0.73, 0.81] (3) | 1.03 [0.95, 1.15] (3) | 1.52 | 1.37 | 0.65 | -0.11 | yes, specialist better |
+| arena_snow | falls [%] | 8.9 [6.2, 10.2] (3) | 12.0 [10.2, 14.8] (3) | 0.0 | 0.0 | 6.2 | -2.6 | no |
+| arena_snow | distance walked [m per episode] | 5.97 [5.90, 6.09] (3) | 4.71 [4.47, 4.98] (3) | 3.68 | 4.33 | 7.27 | +1.30 | yes, specialist better |
+| arena_snow | cost of transport | 1.81 [1.72, 1.99] (3) | 2.21 [2.11, 2.31] (3) | 3.64 | 3.29 | 1.29 | -0.53 | yes, specialist better |
+| paths_mud | falls [%] | 7.9 [6.2, 8.8] (3) | 10.8 [7.5, 16.2] (3) | 2.5 | 1.2 | 6.2 | -1.7 | no |
+| paths_mud | paths finished [%] | 76.2 [72.5, 83.8] (3) | 34.6 [28.7, 38.8] (3) | 53.8 | 50.0 | 88.8 | +12.5 | yes, specialist better |
+| paths_mud | speed error [m/s] | 0.301 [0.254, 0.336] (3) | 0.403 [0.360, 0.426] (3) | 0.358 | 0.330 | 0.144 | -0.157 | yes, specialist better |
+| paths_mud | cost of transport | 2.10 [1.82, 2.24] (3) | 3.19 [2.73, 3.78] (3) | 3.15 | 3.36 | 1.25 | -0.85 | yes, specialist better |
+| tracking_mud | falls [%] | 2.1 [2.1, 2.1] (3) | 1.4 [1.0, 2.1] (3) | 0.0 | 2.1 | 0.0 | -2.1 | yes, specialist better |
+| tracking_mud | steady speed error [% of command] | 32.0 [27.2, 38.2] (3) | 44.0 [39.7, 49.3] (3) | 58.3 | 50.4 | 7.7 | -24.3 | yes, specialist better |
+| tracking_mud | cost of transport | 1.82 [1.65, 1.96] (3) | 2.21 [2.06, 2.51] (3) | 3.43 | 3.15 | 1.12 | -0.69 | yes, specialist better |
+| tracking_mud | foot slip [m/m] | 0.76 [0.68, 0.84] (3) | 0.99 [0.92, 1.12] (3) | 1.51 | 1.37 | 0.46 | -0.29 | yes, specialist better |
+| arena_mud | falls [%] | 8.6 [4.7, 13.3] (3) | 9.6 [3.9, 14.1] (3) | 0.0 | 0.0 | 6.2 | -2.3 | no |
+| arena_mud | distance walked [m per episode] | 4.77 [4.55, 4.94] (3) | 3.44 [3.44, 3.45] (3) | 2.23 | 2.56 | 7.10 | +2.33 | yes, specialist better |
+| arena_mud | cost of transport | 2.39 [2.29, 2.51] (3) | 3.01 [2.97, 3.09] (3) | 5.45 | 4.64 | 1.43 | -0.96 | yes, specialist better |
+| paths_ice | falls [%] | 30.0 [22.5, 42.5] (3) | 13.3 [3.8, 18.8] (3) | 20.0 | 13.8 | 10.0 | -20.0 | no |
+| paths_ice | paths finished [%] | 54.6 [42.5, 68.8] (3) | 80.4 [72.5, 95.0] (3) | 53.8 | 62.5 | 33.8 | -20.8 | no |
+| paths_ice | speed error [m/s] | 0.393 [0.313, 0.434] (3) | 0.302 [0.277, 0.317] (3) | 0.419 | 0.301 | 0.384 | -0.009 | no |
+| paths_ice | cost of transport | 1.98 [1.63, 2.58] (3) | 1.77 [1.59, 1.96] (3) | 3.21 | 2.89 | 2.38 | +0.40 | no |
+| tracking_ice | falls [%] | 5.9 [2.1, 9.4] (3) | 2.1 [0.0, 6.2] (3) | 1.0 | 5.2 | 0.0 | -5.9 | no |
+| tracking_ice | steady speed error [% of command] | 40.3 [37.8, 44.5] (3) | 38.2 [33.8, 42.6] (3) | 45.2 | 45.0 | 48.7 | +8.4 | yes, RMA better |
+| tracking_ice | cost of transport | 1.94 [1.85, 2.07] (3) | 1.83 [1.66, 2.12] (3) | 2.96 | 2.77 | 2.46 | +0.52 | yes, RMA better |
+| tracking_ice | foot slip [m/m] | 5.59 [5.43, 5.85] (3) | 6.17 [5.38, 6.96] (3) | 8.13 | 8.40 | 9.69 | +4.10 | yes, RMA better |
+| arena_ice | falls [%] | 38.5 [31.2, 46.1] (3) | 19.0 [18.0, 20.3] (3) | 12.5 | 27.3 | 10.9 | -27.6 | yes, specialist better |
+| arena_ice | distance walked [m per episode] | 4.51 [4.43, 4.64] (3) | 5.96 [5.77, 6.06] (3) | 5.62 | 4.82 | 4.36 | -0.15 | no |
+| arena_ice | cost of transport | 2.26 [2.11, 2.50] (3) | 2.13 [1.98, 2.26] (3) | 3.21 | 3.20 | 2.56 | +0.30 | no |
+
+| Condition | Metric | rma | start_ppo | spec_snow | spec_mud | spec_ice | spec_slab_0.8 | spec_slab_0.3 |
+|---|---|---|---|---|---|---|---|---|
+| tiles_physx | falls [%] | 0.7 | 0.2 | 8.2 | 11.8 | 1.9 | 54.9 | 14.2 |
+| tiles_physx | speed error [m/s] | 0.111 | 0.166 | 0.151 | 0.167 | 0.392 | 0.172 | 0.252 |
+| tiles_physx | cost of transport | 0.82 | 1.40 | 0.98 | 0.98 | 4.07 | 0.75 | 1.57 |
+| tiles_physx | foot slip [m/m] | 0.85 | 1.27 | 0.75 | 0.74 | 5.96 | 1.26 | 3.64 |
+| tiles_newton | falls [%] | 0.5 | 0.6 | 8.0 | 11.6 | 2.4 | 53.7 | 12.2 |
+| tiles_newton | speed error [m/s] | 0.112 | 0.165 | 0.156 | 0.168 | 0.398 | 0.176 | 0.254 |
+| tiles_newton | cost of transport | 0.83 | 1.43 | 1.01 | 1.01 | 3.74 | 0.77 | 1.59 |
+| tiles_newton | foot slip [m/m] | 0.29 | 0.42 | 0.29 | 0.26 | 1.22 | 0.33 | 0.69 |
+| paths_snow | falls [%] | 11.7 | 0.0 | 5.0 | – | – | 1.2 | – |
+| paths_snow | paths finished [%] | 83.3 | 75.0 | 86.2 | – | – | 0.0 | – |
+| paths_snow | speed error [m/s] | 0.223 | 0.277 | 0.163 | – | – | 0.731 | – |
+| paths_snow | cost of transport | 1.52 | 2.62 | 1.15 | – | – | 352.07 | – |
+| tracking_snow | falls [%] | 2.1 | 0.0 | 0.0 | – | – | 16.7 | – |
+| tracking_snow | steady speed error [% of command] | 17.7 | 32.4 | 6.2 | – | – | 99.5 | – |
+| tracking_snow | cost of transport | 1.38 | 2.40 | 1.01 | – | – | 15.06 | – |
+| tracking_snow | foot slip [m/m] | 0.76 | 1.52 | 0.65 | – | – | 12.90 | – |
+| arena_snow | falls [%] | 8.9 | 0.0 | 6.2 | – | – | 29.7 | – |
+| arena_snow | distance walked [m per episode] | 5.97 | 3.68 | 7.27 | – | – | 0.20 | – |
+| arena_snow | cost of transport | 1.81 | 3.64 | 1.29 | – | – | 40.64 | – |
+| paths_mud | falls [%] | 7.9 | 2.5 | – | 6.2 | – | 0.0 | – |
+| paths_mud | paths finished [%] | 76.2 | 53.8 | – | 88.8 | – | 0.0 | – |
+| paths_mud | speed error [m/s] | 0.301 | 0.358 | – | 0.144 | – | 0.729 | – |
+| paths_mud | cost of transport | 2.10 | 3.15 | – | 1.25 | – | 134.65 | – |
+| tracking_mud | falls [%] | 2.1 | 0.0 | – | 0.0 | – | 19.8 | – |
+| tracking_mud | steady speed error [% of command] | 32.0 | 58.3 | – | 7.7 | – | 96.9 | – |
+| tracking_mud | cost of transport | 1.82 | 3.43 | – | 1.12 | – | 9.47 | – |
+| tracking_mud | foot slip [m/m] | 0.76 | 1.51 | – | 0.46 | – | 5.60 | – |
+| arena_mud | falls [%] | 8.6 | 0.0 | – | 6.2 | – | 32.8 | – |
+| arena_mud | distance walked [m per episode] | 4.77 | 2.23 | – | 7.10 | – | 0.26 | – |
+| arena_mud | cost of transport | 2.39 | 5.45 | – | 1.43 | – | 21.88 | – |
+| friction_0.8 | falls [%] | 0.0 | 0.0 | – | – | – | 0.0 | 0.0 |
+| friction_0.8 | steady speed error [% of command] | 7.3 | 13.6 | – | – | – | 3.6 | 20.9 |
+| friction_0.8 | cost of transport | 0.67 | 1.21 | – | – | – | 0.48 | 1.56 |
+| friction_0.8 | foot slip [m/m] | 0.24 | 0.34 | – | – | – | 0.39 | 2.10 |
+| friction_0.3 | falls [%] | 0.0 | 0.0 | – | – | – | 25.0 | 5.7 |
+| friction_0.3 | steady speed error [% of command] | 7.4 | 15.2 | – | – | – | 60.7 | 20.0 |
+| friction_0.3 | cost of transport | 0.67 | 1.15 | – | – | – | 2.68 | 1.39 |
+| friction_0.3 | foot slip [m/m] | 0.66 | 1.83 | – | – | – | 6.79 | 4.86 |
+| friction_0.1 | falls [%] | 5.0 | 1.6 | – | – | 0.0 | 26.6 | 23.4 |
+| friction_0.1 | steady speed error [% of command] | 38.0 | 41.3 | – | – | 55.2 | 92.1 | 73.5 |
+| friction_0.1 | cost of transport | 1.83 | 2.95 | – | – | 3.18 | 21.69 | 9.92 |
+| friction_0.1 | foot slip [m/m] | 5.79 | 8.87 | – | – | 13.16 | 53.83 | 20.63 |
