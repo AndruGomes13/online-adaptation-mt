@@ -20,7 +20,7 @@ SECONDS=0
 uv run --frozen oamt-train --task Oamt-Arena-$ground-AnymalD-Adapt --num_envs 16 --seed 8401 --run_name port_adapt --max_iterations 20 \
     --checkpoint logs/ck/priv/s42/model_1499.pt > logs/euler/port_adapt_$ground.txt 2>&1
 echo "adapt exit $? ${SECONDS}s"
-grep -il overflow logs/euler/port_*_$ground.txt && echo "OVERFLOW in the logs above"
+cat logs/euler/port_*_$ground.txt | grep -v "^Module" | grep -i overflow && echo "OVERFLOW in the logs above"
 for f in logs/euler/port_train_$ground.txt logs/euler/port_adapt_$ground.txt; do
     echo "== $f"; grep -E "Learning iteration|Mean reward|Mean episode length|track_lin_vel|terminations|Real/|Traceback|Error" $f | tail -24
 done

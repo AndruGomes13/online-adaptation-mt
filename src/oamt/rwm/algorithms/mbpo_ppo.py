@@ -277,10 +277,8 @@ class MBPOPPO(PPO):
         self._transition_start = None
         self._rollout = None
         if not self.load_critic:
-            load_cfg = {
-                **load_cfg,
-                "optimizer": False,
-            }  # one optimizer holds the actor and the critic
+            # one optimizer holds the actor and the critic
+            load_cfg = {**load_cfg, "critic": False, "optimizer": False}
         return super().load(loaded_dict, load_cfg, strict)
 
     @staticmethod

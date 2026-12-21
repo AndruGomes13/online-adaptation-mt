@@ -25,6 +25,6 @@ fi
 echo "$(date) $(hostname) $(git describe --always --dirty) oamt-train --task $task --run_name $name ${args[*]}" >> "logs/headroom/$name.cmd"
 uv run --frozen oamt-train --task "$task" --run_name "$name" "${args[@]}" >> "logs/headroom/$name.txt" 2>&1
 status=$?
-grep -qi overflow "logs/headroom/$name.txt" && echo "$name: OVERFLOW in logs/headroom/$name.txt"
+grep -v "^Module" "logs/headroom/$name.txt" | grep -qi overflow && echo "$name: OVERFLOW in logs/headroom/$name.txt"
 echo "$name: exit $status"
 exit $status
