@@ -38,7 +38,7 @@ command).
 | `success` | crossed the strip, finished the path, profile or course, or lasted the whole episode (tiles, arena) |
 | `fell` | the env's `fell` termination; on the tiles, which have none, any failure |
 | `time_s`, `return` | length and return; the return is 0 where the env has no rewards |
-| `lin_vel_error_mps`, `yaw_rate_error_radps` | mean tracking error over the episode |
+| `lin_vel_error_mps`, `yaw_rate_error_radps` | mean tracking error over the episode's finite samples |
 | `distance_m` | distance walked along the commands |
 | `energy_per_weight_m` | joint energy over the robot's weight; its sum over the sum of `distance_m` is the cost of transport (COT) |
 | `foot_slip_m` | distance the loaded feet slide, summed over the feet; needs a contact sensor: tiles and tracking tests |

@@ -93,26 +93,25 @@ Policy = MLPModel | ExportedPolicy
 
 def shared_records(
     ended_by: dict[str, list[bool]],
-    timed_out: list[bool],
+    fell: list[bool],
     metrics: Mapping[str, Sequence[float | None]],
 ) -> list[dict[str, object]]:
     """The fields every env's episode records share, one record per ended episode.
 
     `outcome` is the termination term that ended the episode (`ended_by`: per term, whether it fired). Of several in
-    one step the first counts, in the envs' own order: diverged, fell, another failure, the success, out of time. `fell`
-    is the env's `fell` term or, in an env without one, any failure.
+    one step the first counts, in the envs' own order: diverged, fell, another failure, the success, out of time.
     """
     success = next((term for term in SUCCESS_TERMS if term in ended_by), None)
     others = [t for t in ended_by if t not in ("diverged", "fell", success, "time_out")]
     terms = [t for t in ("diverged", "fell", *others, success, "time_out") if t in ended_by]
     records: list[dict[str, object]] = []
-    for i, in_time in enumerate(timed_out):
+    for i, fallen in enumerate(fell):
         outcome = next((term for term in terms if ended_by[term][i]), None)
         records.append(
             {
                 "outcome": outcome,
                 "success": outcome == success,
-                "fell": outcome == "fell" if "fell" in ended_by else not in_time,
+                "fell": fallen,
                 **{name: values[i] for name, values in metrics.items()},
             }
         )
@@ -126,7 +125,9 @@ def rollout(
     """Roll out until every env has finished `episodes_per_env` episodes; only those count.
 
     Policy k acts on envs [k n, (k + 1) n), n = num_envs / len(policies); its results and records (env indices from
-    its block's start) are that block's.
+    its block's start) are that block's. An episode's tracking errors are means over its finite samples, and the
+    summary's are means over episodes. A fall is the env's `fell` term or, in an env without one, any termination that
+    is not a time-out; a diverged episode is not a fall.
     """
     base = cast(ManagerBasedRLEnv, env.unwrapped)
     robot = base.scene["robot"]
@@ -145,16 +146,19 @@ def rollout(
 
     obs = env.get_observations()
     # per env, over its episode so far; distance along the commanded directions
-    totals = ("return", "length", "lin_err", "ang_err", "distance", "energy", "slip")
+    totals = ("return", "length", "distance", "energy", "slip")
     ep = {name: torch.zeros(num_envs, device=base.device) for name in totals}
-    ended: list[torch.Tensor] = []  # env index, return and length of each counted episode
-    terms = base.termination_manager.active_terms
+    # the planar and yaw tracking errors, and the finite samples of each
+    ep |= {name: torch.zeros(num_envs, 2, device=base.device) for name in ("error", "samples")}
+    # env index, return, length and tracking errors of each counted episode
+    ended: list[torch.Tensor] = []
+    termination = base.termination_manager
+    terms = termination.active_terms
     # per env, over counted episodes; terms firing together each count, so the shares may sum past 1
     falls = torch.zeros(num_envs, device=base.device)
+    terminations = torch.zeros_like(falls)
+    divergences = torch.zeros_like(falls)
     ended_by = torch.zeros(len(terms), num_envs, device=base.device)
-    lin_err = torch.zeros(num_envs, dtype=torch.float64, device=base.device)
-    ang_err = torch.zeros(num_envs, dtype=torch.float64, device=base.device)
-    samples = torch.zeros(num_envs, device=base.device)
     episodes = [EpisodeMeans() for _ in policies]
     # one record per counted episode: the shared fields and the env's own
     records: list[list[dict[str, object]]] = [[] for _ in policies]
@@ -162,21 +166,20 @@ def rollout(
     finished = torch.zeros(num_envs, dtype=torch.long, device=base.device)
     # Isaac Lab logs one mean over a step's resets; resetting block by block gives one per block
     base._reset_idx = reset_by_block  # ty: ignore[invalid-assignment]  # noqa: SLF001
-    while (live := finished < episodes_per_env).any():  # live: in a counted episode
+    while (finished < episodes_per_env).any():
         command = base.command_manager.get_command("base_velocity")
         lin = torch.norm(command[:, :2] - robot.data.root_lin_vel_b.torch[:, :2], dim=1)
         ang = torch.abs(command[:, 2] - robot.data.root_ang_vel_b.torch[:, 2])
-        lin_err += live * lin
-        ang_err += live * ang
-        ep["lin_err"] += lin
-        ep["ang_err"] += ang
+        errors = torch.stack((lin, ang), dim=1)
+        finite = errors.isfinite()
+        ep["error"] += torch.where(finite, errors, 0.0)
+        ep["samples"] += finite
         direction = torch.nn.functional.normalize(command[:, :2], dim=1)
         along = (robot.data.root_lin_vel_b.torch[:, :2] * direction).sum(dim=1)
         ep["distance"] += along * base.step_dt
         ep["energy"] += joint_power(robot) * base.step_dt
         if foot_slip is not None:
             ep["slip"] += foot_slip() * base.step_dt
-        samples += live
         logs.clear()
         actions = [policy(obs[k * n : (k + 1) * n]) for k, policy in enumerate(policies)]
         obs, rewards, dones, extras = env.step(torch.cat(actions))
@@ -189,19 +192,33 @@ def rollout(
             continue
         ids = done_ids[finished[done_ids] < episodes_per_env]
         finished[done_ids] += 1
-        falls[ids] += (~extras["time_outs"][ids]).float()
+        terminated = termination.terminated[ids]
+        diverged = (
+            termination.get_term("diverged")[ids]
+            if "diverged" in terms
+            else torch.zeros_like(terminated)
+        )
+        fell = (termination.get_term("fell")[ids] if "fell" in terms else terminated) & ~diverged
+        terminations[ids] += terminated.float()
+        divergences[ids] += diverged.float()
+        falls[ids] += fell.float()
         for t, term in enumerate(terms):
-            ended_by[t, ids] += base.termination_manager.get_term(term)[ids].float()
+            ended_by[t, ids] += termination.get_term(term)[ids].float()
         length = ep["length"][ids]
-        ended.append(torch.stack([ids.float(), ep["return"][ids], length], dim=1))
+        tracking = ep["error"][ids] / ep["samples"][ids]  # NaN without a finite sample
+        ended.append(
+            torch.cat(
+                (torch.stack([ids.float(), ep["return"][ids], length], dim=1), tracking), dim=1
+            )
+        )
         shared = shared_records(
-            {term: base.termination_manager.get_term(term)[ids].tolist() for term in terms},
-            extras["time_outs"][ids].tolist(),
+            {term: termination.get_term(term)[ids].tolist() for term in terms},
+            fell.tolist(),
             {
                 "time_s": (length * base.step_dt).tolist(),
                 "return": ep["return"][ids].tolist(),
-                "lin_vel_error_mps": (ep["lin_err"][ids] / length).tolist(),
-                "yaw_rate_error_radps": (ep["ang_err"][ids] / length).tolist(),
+                "lin_vel_error_mps": tracking[:, 0].tolist(),
+                "yaw_rate_error_radps": tracking[:, 1].tolist(),
                 "distance_m": ep["distance"][ids].tolist(),
                 "energy_per_weight_m": (ep["energy"][ids] / weight[ids]).tolist(),
                 "foot_slip_m": (  # without a contact sensor, unmeasured
@@ -233,7 +250,7 @@ def rollout(
         summarized = bool(theirs) and episode_log is not None
         # an env that reports its episodes has its entries taken from those
         means = episodes[k].means() | (episode_log(theirs) if summarized else {})
-        steps = samples[s].sum().item()
+        lin_error, yaw_error = block[:, 3:].nanmean(dim=0).tolist()
         results.append(
             {
                 "num_episodes": count,
@@ -241,8 +258,10 @@ def rollout(
                 "std_return": returns.std().item() if count > 1 else 0.0,
                 "mean_episode_length_s": lengths.mean().item() * base.step_dt,
                 "fall_rate": falls[s].sum().item() / count,
-                "lin_vel_xy_tracking_error_mps": lin_err[s].sum().item() / steps,
-                "ang_vel_z_tracking_error_radps": ang_err[s].sum().item() / steps,
+                "termination_rate": terminations[s].sum().item() / count,
+                "divergence_rate": divergences[s].sum().item() / count,
+                "lin_vel_xy_tracking_error_mps": lin_error,
+                "ang_vel_z_tracking_error_radps": yaw_error,
                 "episode_reward_terms": {
                     key.removeprefix(REWARD): v
                     for key, v in means.items()
@@ -356,11 +375,15 @@ def main(
         backend = type(env.unwrapped.cfg.sim.physics).__name__
         env.close()
 
-    header = f"{'policy':<16}{'return':>10}{'fall rate':>11}{'ep len [s]':>12}{'v_xy err':>10}{'w_z err':>10}"
+    header = (
+        f"{'policy':<16}{'return':>10}{'terminated':>12}{'fell':>9}{'diverged':>10}"
+        f"{'ep len [s]':>12}{'v_xy err':>10}{'w_z err':>10}"
+    )
     lines = [header, "-" * len(header)]
     for label, r in results.items():
         lines.append(
-            f"{label:<16}{r['mean_return']:>10.2f}{r['fall_rate']:>11.3f}{r['mean_episode_length_s']:>12.2f}"
+            f"{label:<16}{r['mean_return']:>10.2f}{r['termination_rate']:>12.3f}{r['fall_rate']:>9.3f}"
+            f"{r['divergence_rate']:>10.3f}{r['mean_episode_length_s']:>12.2f}"
             f"{r['lin_vel_xy_tracking_error_mps']:>10.3f}{r['ang_vel_z_tracking_error_radps']:>10.3f}"
         )
     lines.append("")
