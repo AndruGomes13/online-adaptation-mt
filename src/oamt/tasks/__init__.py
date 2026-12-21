@@ -88,6 +88,18 @@ for _robot, _variant, (_env, _runner) in [
         },
     )
 
+# random friction with the critic on the policy's observations, as before the privileged critic: continues such a policy
+gym.register(
+    id="Oamt-Bench-Rough-RandFriction-Blind-AnymalD",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "default_agent": "rsl_rl",
+        "env_cfg_entry_point": f"{_BENCH}:BenchRoughRandFrictionEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{_BENCH}:BenchRoughRandFrictionBlindPPORunnerCfg",
+    },
+)
+
 # RWM and RWM-U on the rough terrain: phase 1 and phase 2 (imagination)
 for _task_id, _env, _runner in [
     ("Oamt-Bench-Rough-Rwm-AnymalD", "BenchRoughPrivilegedRwmEnvCfg", "BenchRoughRwmRunnerCfg"),

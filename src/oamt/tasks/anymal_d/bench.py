@@ -156,6 +156,12 @@ class BenchRoughRandFrictionPrivilegedPPORunnerCfg(BenchRoughPrivilegedPPORunner
 
 
 @configclass
+class BenchRoughRandFrictionBlindPPORunnerCfg(BenchRoughPPORunnerCfg):
+    experiment_name = "anymal_d_bench_rough_rand_friction"
+    obs_groups = {"actor": ["policy"], "critic": ["policy"]}
+
+
+@configclass
 class BenchRoughRandFrictionSymPPORunnerCfg(BenchRoughSymPPORunnerCfg):
     experiment_name = "anymal_d_bench_rough_rand_friction_sym"
 

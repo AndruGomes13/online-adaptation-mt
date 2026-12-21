@@ -3,10 +3,9 @@
 # the current stack, then their rows of the table on both final eval seeds.
 set -uo pipefail
 # the specialists' control: their start on its own task (rough tiles, random friction, PhysX) for their 1500 iterations,
-# with their fresh optimizer. The task's critic is privileged since #78; the start's is blind, so the critic stays blind.
-experiments/headroom/train.sh longer_n19 2999 Oamt-Bench-Rough-RandFriction-AnymalD --num_envs 4096 --seed 42 \
-    --checkpoint logs/ck/rough/start_ppo/model_1499.pt --no-resume_optimizer_state physics=ovphysx \
-    'agent.obs_groups.critic=[policy]' || exit 1
+# with their fresh optimizer. The task's critic is privileged since #78; the start's is blind, hence the -Blind task.
+experiments/headroom/train.sh longer_n19 2999 Oamt-Bench-Rough-RandFriction-Blind-AnymalD --num_envs 4096 --seed 42 \
+    --checkpoint logs/ck/rough/start_ppo/model_1499.pt --no-resume_optimizer_state physics=ovphysx || exit 1
 run=$(dirname "$(ls -v logs/rsl_rl/*/*_longer_n19/model_2999.pt | tail -1)")
 mkdir -p logs/ck/rough/longer_n19 && cp -r "$run"/{model_2999.pt,params} logs/ck/rough/longer_n19/
 experiments/headroom/k/rma_seed.sh 42 || exit 1
