@@ -6,7 +6,7 @@
 
 Run: `uv run experiments/headroom/k/table.py <results dir>... [--out docs/headroom/k-table.md]`
 
-Each results dir is a `logs/benchmark/v3` of one host. A gap is the specialist minus RMA's seed mean; it is marked
+Each results dir is a `logs/benchmark/v3` of one host. A gap is the specialist (its seed mean) minus RMA's seed mean; it is marked
 real when it is larger than the range of RMA's seeds (max minus min) and RMA has more than one seed.
 """
 
@@ -155,7 +155,8 @@ def main(results: list[Path], *, out: Path | None = None) -> None:
             ]
             names = specialists_of(condition, methods)
             if names and rma:
-                spec = seeds(names[0])[0]
+                found = seeds(names[0])
+                spec = sum(found) / len(found)
                 mean, seed_range = sum(rma) / len(rma), max(rma) - min(rma)
                 gap = spec - mean
                 better = gap > 0 if more_is_better else gap < 0
@@ -166,7 +167,7 @@ def main(results: list[Path], *, out: Path | None = None) -> None:
                 else:
                     real = "no"
                 old = " (old stack)" if names[0].endswith("_old") else ""
-                row += [f"{spec:.{digits}f}{old}", f"{gap:+.{digits}f}", real]
+                row += [f"{show(found).removesuffix(' (1)')}{old}", f"{gap:+.{digits}f}", real]
             else:
                 row += ["–", "–", "–"]
             lines.append("| " + " | ".join(row) + " |")
