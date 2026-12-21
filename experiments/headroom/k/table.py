@@ -8,6 +8,9 @@ Run: `uv run experiments/headroom/k/table.py <results dir>... [--out docs/headro
 
 Each results dir is a `logs/benchmark/v3` of one host. A gap is the specialist (its seed mean) minus RMA's seed mean; it is marked
 real when it is larger than the range of RMA's seeds (max minus min) and RMA has more than one seed.
+
+RMA seed 42 and the `longer` control exist twice: trained on the old stack (Newton 1.6.1, `stack` in the manifest) and
+retrained on this one. The retrained ones are `rma` and `longer`; the old ones get their own columns.
 """
 
 import sys
@@ -63,6 +66,8 @@ CONDITIONS = [
         for family in ("paths", "tracking", "arena")
     ),
 ]
+# trained on the old stack and since retrained: method -> its label here
+OLD = {"rma": "rma_old", "longer": "longer_old"}
 CROSS = ["rma", "start_ppo", "spec_snow", "spec_mud", "spec_ice", "spec_slab_0.8", "spec_slab_0.3"]
 CROSS_CONDITIONS = [
     "tiles_physx",
@@ -107,6 +112,12 @@ def specialists_of(condition: str, methods: set[str]) -> list[str]:
     return [m for m in SPECIALISTS.get(key, []) if m in methods]
 
 
+def relabel(rows: pd.DataFrame) -> pd.DataFrame:
+    """The old-stack runs of the retrained methods under their `OLD` label."""
+    old = rows.method.isin(OLD) & (rows["stack"] == "newton-1.6.1")
+    return rows.assign(method=rows.method.where(~old, rows.method.map(OLD)))
+
+
 @app.default
 def main(results: list[Path], *, out: Path | None = None) -> None:
     """Write the table as Markdown.
@@ -122,14 +133,17 @@ def main(results: list[Path], *, out: Path | None = None) -> None:
         tables["segments"] += loaded["segments"]
     episodes, segments = pd.DataFrame(tables["episodes"]), pd.DataFrame(tables["segments"])
     episodes = episodes[episodes.eval_seed.isin(EVAL_SEEDS)]
+    segments = relabel(segments) if not segments.empty else segments
+    episodes = relabel(episodes)
     if not segments.empty:
         segments = segments[segments.eval_seed.isin(EVAL_SEEDS)]
     if not segments.empty:
         episodes = add_segment_metrics(episodes, segments)
     lines = [
-        "| Condition | Metric | RMA: mean [min, max] (seeds) | Privileged PPO: mean [min, max] (seeds) "
-        "| Start PPO | Same PPO, 1500 more iterations | Specialist | Gap: specialist − RMA | Real? |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Condition | Metric | RMA: mean [min, max] (seeds) | RMA seed 42 of the old stack "
+        "| Privileged PPO: mean [min, max] (seeds) | Start PPO | Same PPO, 1500 more iterations "
+        "| The same on the old stack | Specialist | Gap: specialist − RMA | Real? |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for condition in CONDITIONS:
         cell = episodes[episodes.condition == condition]
@@ -148,10 +162,11 @@ def main(results: list[Path], *, out: Path | None = None) -> None:
                 return spread(values, digits)
 
             rma = seeds("rma")
-            row = [condition, label, show(rma), show(seeds("priv_ppo"))]
+            row = [condition, label, show(rma), show(seeds("rma_old")).removesuffix(" (1)")]
+            row += [show(seeds("priv_ppo"))]
             row += [
-                show(seeds("start_ppo")).removesuffix(" (1)"),
-                show(seeds("longer")).removesuffix(" (1)"),
+                show(seeds(method)).removesuffix(" (1)")
+                for method in ("start_ppo", "longer", "longer_old")
             ]
             names = specialists_of(condition, methods)
             if names and rma:
