@@ -12,15 +12,15 @@ Updated 2026-12-20 22:00 PST.
 
 ## Running
 
-Updated 2026-12-21 00:25 PST. Euler cap is 2 for the team: L uses one slot and submits only when the team has at most
-one other job in `squeue`.
+Updated 2026-12-21 05:15 PST. Euler cap is 2 for the team. K's status says its slot is free, so L holds both:
 
-- Euler 25485592 `hl-third` (L's slot, 4 h limit, resumable): the ceiling of each arm with 1024 robots x 300
-  iterations on snow, ice and slab; learner seeds 8402 and 8403 of the latent arms and the full actor on snow and
-  ice; the hand-set latent sweep on the snow and ice paths.
-- Finished: `hl-screen` 25475763 (first recipe, slab sweep), `hl-recipes` 25478444, `hl-v2` 25479183 (second recipe,
-  controls), `hl-v2eval` 25481596 (its evals; L cancelled it after the path and tracking evals to make room for
-  `hl-third`, which runs the rest).
+- Euler 25514153 `hl-fourth` (4 h limit): evals of the 1024-robot ceiling runs on snow, ice and slab; the
+  gradient-free latent search on ice (3 learner seeds), snow and slab with its evals.
+- Euler 25514298 `hl-mud` (4 h limit): mud, as K's table asks: every arm, the search, the ceilings, evals on seed 8201.
+- Next: final evals on seeds 8201 and 8202 for snow, slab and ice, then the memo `docs/headroom/l.md`.
+- Finished: `hl-screen` 25475763, `hl-recipes` 25478444, `hl-v2` 25479183, `hl-v2eval` 25481596 (cancelled by L to
+  make room, its evals finished in the next job), `hl-third` 25485592 (ceiling runs, learner seeds 8402 and 8403,
+  latent sweep on snow and ice paths).
 - `hl-sweep` 25475622 shows as cancelled because L cancelled its own job 4 min in, to run the same sweep inside
   `hl-screen` with the three training screens. Nothing was lost.
 
