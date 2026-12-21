@@ -18,6 +18,13 @@ Updated 2026-12-21 06:40 PST. Euler cap is 2 for the team. K's status says its s
 - Euler 25529954 `hl-fice` (4 h limit): ice final evals on seeds 8201 and 8202, three learner seeds.
 - Kuiper GPU 0 (the lab GPU K and L share; K's status says it is free), tmux `hrl-final`, `~/repos/oamt-headroom-l`
   with its own `.venv`: final evals on seeds 8201 and 8202 for snow (nearly done), then slab.
+- Kuiper GPU 0, tmux `hrl-pick` (started 07:35 PST): picks one of 17 fixed latent offsets from the same 192k steps
+  (ice, three learner seeds; mud, slab, snow), evals on 8201 and 8202.
+- New at 07:30 PST, on the final eval seeds, Kuiper: hand-set offsets picked in the sweep hold up on ice. Latent
+  axis 5 at -1.0: falls in the ice arena 3% and 5% against 34% and 42% for the unchanged controller (K's ice
+  specialist: 11%), falls on ice paths 0 to 5% against 28%. So 8 numbers can close the ice gap; the learners in this
+  track did not find them from 192k steps. Three copies of the same controller score 78 to 92% paths finished on snow:
+  the path tests cannot tell arms apart below about 10 points.
 - Then the memo `docs/headroom/l.md`.
 - `hl-fourth` 25514153 and `hl-mud` 25514298 ended with exit 1: trainings, searches and second-recipe evals all
   finished, but the evals of the ceiling runs never started, because the launcher passed `--iterations 50 150 299`
