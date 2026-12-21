@@ -27,7 +27,6 @@ CONDITIONS = {
     "mud": ["paths_mud", "tracking_mud", "arena_mud"],
 }
 FORGOT = ["tiles_physx"]
-STEPS_PER_ITERATION = 16 * 24
 app = cyclopts.App(help=__doc__)
 
 
@@ -49,6 +48,7 @@ def main(
     iterations: tuple[int, ...] = (50, 150, 499),
     tags: tuple[str, ...] = ("",),
     manifest: str = "policies",
+    robots: int = 16,
 ) -> None:
     """Export and list the runs whose tag is one of `tags` (the untagged ones by default) in `<manifest>.yaml`."""
     out = Path("logs/headroom_l/policies") / ground
@@ -94,7 +94,7 @@ def main(
                     "arm": arm,
                     "tag": tag,
                     "iteration": iteration,
-                    "real_steps": (iteration + 1) * STEPS_PER_ITERATION,
+                    "real_steps": (iteration + 1) * robots * 24,
                     "changed": changed,
                 }
             )
