@@ -2,12 +2,13 @@
 
 Branch `research/headroom-m` (from `nabla-lotf` at c466c5f). Lab machines only; no Euler slot.
 
-Updated 2026-12-21 12:30 PST. Memo final (`docs/headroom/m.md`); a follow-up on training seeds is running.
+Updated 2026-12-21 12:50 PST. **Follow-up final.** Memo: `docs/headroom/m.md` (section "Follow-up: three training
+seeds per frozen controller"); results: `docs/headroom/m-results/seeds_*.json`.
 
-- Follow-up: frozen RMA students of seeds 43 and 44 and the privileged-critic bases `priv/s{42,43,44}` (from K's
-  `logs/ck`) on the ice and mud arena evals, noisy late readings and exact state. Running on **Prometheus GPU 0**
-  (`q5.sh`), about 2 hours. No sand: the headroom-next session owns it.
-- `priv/s42` (SHA256 e70240b9, RWM-U phase 1) is not the file I used before as privileged PPO (425a2567, plain PPO
-  with the privileged critic, seed 42). Seeds 43 and 44 exist only in the RWM-U recipe, so I evaluate all three of
-  those and keep the earlier file as a fourth.
-- Andromeda: nothing of mine is running; my directory stays for the other session.
+- RMA students of seeds 43 and 44 and the privileged bases `priv/s{42,43,44}` on ice and mud, noisy late readings and
+  exact state: no verdict changes. Ice stays supported, frozen RMA is the weakest policy there on all three seeds,
+  and on mud the frozen controllers fall 14-31% (7-10% with exact state).
+- `priv/s42` (e70240b9, RWM-U phase 1) is not the plain privileged PPO used in the first pass (425a2567); seeds 43
+  and 44 exist only in the RWM-U recipe, so the memo shows both.
+- Nothing of mine is running on any host. My directories `~/repos/oamt-headroom-m` stay on Prometheus and Andromeda
+  (the headroom-next session uses the Andromeda one). No sand from me: that session owns it.

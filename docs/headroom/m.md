@@ -12,7 +12,7 @@ corrected ice adaptation, or would a better frozen controller have had them from
 | Mud | mixed | Frozen controllers reach the adapted policy's targets but fall 16-26% of the time; the adapted policy does not fall. |
 
 Stack: `nabla-lotf` (c466c5f, Newton 1.6.1, Isaac Lab 3.0.0, ice fix 3115470 included), so the numbers compare with
-`experiments/isaac_lotf/README.md`. One training seed per controller. All actors read the base velocity; with "noisy,
+`experiments/isaac_lotf/README.md`. One training seed per controller in results 1 to 3; the follow-up section adds two more. All actors read the base velocity; with "noisy,
 late readings" they get it with noise, a slow error of 0.05 m/s, and 20 ms late.
 
 ## Policies
@@ -105,6 +105,47 @@ delay, 256 episodes, seed 1, original start and critic). These replace the READM
 - Not rerun: the old ice rows with noisy readings other than the realistic one (`raw`, smoothed, height over the
   surface).
 
+## Follow-up (2026-12-21): three training seeds per frozen controller
+
+The first pass had one training seed per controller. K found RMA seed 42 the weakest of its three on ice, so I ran
+RMA students of seeds 43 and 44 (K's, trained on the Newton 1.9 stack; SHA256 29a90912, 3fee0b26) and three
+privileged-critic bases `priv/s{42,43,44}` (e70240b9, e5d7b9e6, f010f070) on the same evaluations: 256 episodes times
+episode seeds 42, 8201, 8202. Seeds 43 and 44 of the privileged PPO exist only as the first phase of the RWM-U
+recipe (PPO with a privileged critic and a world model trained beside it), so the row "privileged base" is that
+recipe for all three seeds; "privileged PPO, plain" is the file used above. The history check gives an action
+difference of 0.0 for both new students (150 steps, 32 resets each).
+
+Targets / falls, training seed 42 / 43 / 44:
+
+| Ground, readings | start | adapted (loop) | RMA 42 / 43 / 44 | privileged base 42 / 43 / 44 | privileged PPO, plain (42) |
+|---|---|---|---|---|---|
+| Ice, noisy and late | 1.70 / 52% | 1.96 / 40% | 0.85 / 51%, 1.43 / 77%, 1.14 / 63% | 1.68 / 54%, 1.83 / 61%, 1.74 / 60% | 1.49 / 60% |
+| Ice, exact | 2.60 / 14% | 3.0-3.1 / 0-3% (result 3) | 2.26 / 38%, 2.43 / 46%, 2.24 / 38% | 2.62 / 18%, 2.92 / 15%, 2.94 / 17% | 2.67 / 20% |
+| Mud, noisy and late | 1.15 / 0.3% | 1.85 / 0.3% | 2.23 / 26%, 2.35 / 25%, 2.12 / 31% | 1.75 / 15%, 1.80 / 23%, 1.80 / 14% | 2.07 / 16% |
+| Mud, exact | 0.99 / 0% | 2.45-2.64 / 0-2% | 2.32 / 7%, 2.47 / 7%, 2.23 / 8% | 1.67 / 7%, 1.76 / 10%, 1.66 / 7% | 2.12 / 7% |
+
+**The verdicts do not change.**
+
+- **Ice: still supported.** None of the seven frozen policies reaches the adapted policy with either kind of
+  readings. With noisy, late readings every one of them falls more than the adapted policy (51-77% against 40%) and
+  reaches fewer targets (at most 1.83 against 1.96). With exact state two privileged bases come close on targets
+  (2.9 against 3.0-3.1) but fall 15-17% against 0-3%.
+- **Frozen RMA is still the weakest policy on ice, on all three seeds.** Seeds 43 and 44 reach more targets than seed
+  42 (1.43 and 1.14 against 0.85) but fall more (77% and 63%). Each RMA seed has fewer targets than the start policy
+  and than every privileged policy, and with exact state each falls about twice as often (38-46% against 14-20%).
+  K's remark that seed 42 is the worst on ice does not carry over to this arena's fall rate: here seed 42 falls
+  the least of the three.
+- **Mud: still mixed, and the fall rates hold.** The frozen controllers fall 14-31% of the time with noisy, late
+  readings (first pass: 16-26%) and 7-10% with exact state, against under 1% for the adapted policy. RMA reaches more
+  targets than the adapted policy on all three seeds (2.12-2.35 against 1.85). The privileged bases of the RWM-U
+  recipe reach about the same (1.75-1.80, inside the adapted runs' range of 1.73-2.05), fewer than the plain
+  privileged PPO.
+- Between training seeds the fall rate moves by up to 26 points on ice (RMA) and 9 points on mud, far more than
+  between episode seeds (at most 10 points, usually under 5).
+
+Not covered by the follow-up: sand (the headroom-next session is completing it), and the loop from the stronger
+start, which still has one run per row from one training seed.
+
 ## Controls
 
 - **Rebuilt environment.** The stored start policy reproduces: ice 1.75 / 51% at seed 42 (stored 1.73 / 50%), mud
@@ -122,9 +163,8 @@ delay, 256 episodes, seed 1, original start and critic). These replace the READM
 
 *For ice (supported):* the frozen controllers lose because of readings they were not trained for, not because of
 the ice. With exact state the privileged PPO still falls 20% and RMA 38%, against 0-3% after one round of the loop,
-so this does not explain it. What remains open is training seeds: one RMA and one privileged PPO. The handoff
-quotes strip crossings on ice from 1 to 73% across training runs of one recipe, so another seed of either could
-be much better or worse on this ice.
+so this does not explain it. The other candidate was training seeds; the follow-up above ran three per controller
+and none comes near the adapted policy's fall rate.
 
 *For sand (contradicted):* the comparison is unfair to the loop because the scores are not paired. That is true:
 the stored runs' episode seeds are not recorded, I used seeds 100 to 107 (100 to 103 for the privileged PPO), and
@@ -138,7 +178,8 @@ say whether adaptation adds anything on top; I did not run it (about 10 GPU hour
 - The stored sand numbers (start 2.00, round 3 4.25) are taken from the README, not rerun. Rescoring both would take
   about 11 GPU hours.
 - The privileged PPO on sand has 24 episodes, not 48.
-- Seeds of training: one each. Seeds of the loop: one run per row in results 2 and 3.
+- Seeds of training: three per frozen controller on ice and mud (follow-up), one on sand. Seeds of the loop: one run
+  per row in results 2 and 3.
 
 ## Deviations from the handoff
 
@@ -176,3 +217,5 @@ Code: `experiments/isaac_lotf/frozen.py` (b28eb75), `adapt.py --fresh-critic` (6
 | Loops from the privileged PPO | Andromeda | `adapt.py {mud,ice} ck/priv_ppo/model_1499.pt out/loop/… --readings shifted --height feet --num-envs 256 --fresh-critic {30,100}` | 1 | `out/loop/{mud_priv,ice_priv,mud_priv_fresh100}` |
 | Loop controls on mud | Andromeda | `adapt.py mud ck/start/model_1499.pt …` without and with `--fresh-critic {30,100}` | 1 | `out/loop/{mud_start_repro,mud_start_fresh,mud_start_fresh100}` |
 | Ice rows on the corrected ice | Andromeda | `adapt.py ice ck/start/model_1499.pt out/loop/ice_exact_<model> --model {contact,floor,friction,nominal} --num-envs 256`; `--logs-from out/loop/mud_exact_contact` | 1 | `out/loop/ice_exact_*`, `out/loop/mud_exact_contact` |
+| Follow-up: history checks | Prometheus | `frozen.py check ck/k/rma/s{43,44}/exported/model_999.pt` | env 1 | `out/check_rma_s{43,44}.log` |
+| Follow-up: seeds on ice and mud | Prometheus | `frozen.py score {ice,mud} out/seeds_<ground>[_exact].json rma_s43=… rma_s44=… priv_s42=… priv_s43=… priv_s44=… [--readings exact] --seeds 42 --seeds 8201 --seeds 8202` (`launch/q5_prometheus.sh`) | 42, 8201, 8202 | `out/seeds_{ice,ice_exact,mud,mud_exact}.json` |
