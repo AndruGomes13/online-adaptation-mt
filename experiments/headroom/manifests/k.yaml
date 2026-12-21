@@ -28,3 +28,5 @@
 # specialists retrained on this branch (Newton 1.9) on Euler, job 25478537: start_ppo + 1500 iterations on the ground
 - {<<: *general, method: spec_ice, stack: newton-1.9, checkpoint: logs/ck/spec/ice/model_2999.pt, conditions: ["*_ice", "tiles_*", "friction_0.1"]}
 - {<<: *general, method: spec_snow, stack: newton-1.9, checkpoint: logs/ck/spec/snow/model_2999.pt, conditions: ["*_snow", "tiles_*"]}
+- {<<: *general, method: spec_mud, stack: newton-1.9, checkpoint: logs/ck/spec/mud/model_2999.pt, conditions: ["*_mud", "tiles_*"]}
+- {<<: *general, method: spec_slab_0.8, stack: newton-1.9, checkpoint: logs/ck/spec/slab_0.8/model_2999.pt, conditions: ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8", "newton_0.6"]}
