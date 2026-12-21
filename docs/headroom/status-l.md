@@ -9,10 +9,15 @@
   launchers in `experiments/headroom/l/`. Unit tests pass on Euler and on CPU.
 - Euler: own clone and `.venv` in `/cluster/project/rsl/$USER/oamt-headro## Running
 
-Nothing. Both Euler slots and Kuiper GPU 0 are free of L's jobs. The job list is in `l.md`.
+Follow-up asked by the coordinator on 2026-12-21 (RMA seeds 43 and 44; zero-rate control on ice and mud). L holds
+one Euler slot.
 
-e same sweep inside
-  `hl-screen` with the three training screens. Nothing was lost.
+- Euler 25567238 `hl-f43` (4 h limit, submitted 12:25 PST): `RMA=43 followup.sh` (ice sweep on 8101, pick, confirm
+  on 8201/8202; latent offset and full actor on snow, mud, ice with finals) plus `lr0.sh` (RMA seed 42, ice and mud).
+- Next, after it ends: the same for RMA seed 44.
+- Start checkpoints: K's phase-2 runs `rma_s43_p2` (SHA256 6d0ef2c5...) and `rma_s44_p2` (56b4bf13...), copied to
+  `logs/ck/rough/random_rma_s43|44`. L's start export gives the same actions as K's exports (29a90912..., 3fee0b26...)
+  on random inputs, difference 0.
 
 ## Screening numbers (superseded by `l.md`) (learner seed 8401, eval seed 8101, RMA seed 42; start = frozen RMA student)
 

@@ -12,7 +12,10 @@ export RMA
 E=experiments/headroom/l
 root=logs/headroom_l_s$RMA
 final=$root/benchmark-final
-mkdir -p $root
+mkdir -p $root/policies
+# the start controller once, before the streams that would each write it
+[ -f $root/policies/l_start.pt ] || uv run --frozen experiments/headroom/update_export.py start \
+    logs/ck/rough/random_rma_s$RMA/model_999.pt $root/policies/l_start.pt || exit 1
 confirm="for seed in 8201 8202; do for condition in arena_ice paths_ice tiles_physx; do uv run --frozen experiments/benchmark/run.py $root/sweep/picked.yaml --only \$condition --seed \$seed --out $final >> $root/confirm.log 2>&1 || exit 1; done; done"
 arms() {  # ground: train both arms, then the final evals
     echo "EVALUATE=0 bash $E/v2.sh $1 8401 8101 latent_offset full_actor && for seed in 8201 8202; do OUT=$final POLICY_ARGS='--iterations 499' bash $E/evaluate.sh $1 \$seed v2 || exit 1; done"
