@@ -19,10 +19,11 @@ Updated 2026-12-20 20:40 PST (Euler clock: 2026-12-21 05:40).
 - `-Adapt` uses `MBPOPPO` and the world-model base (`priv/s42`); the RMA student needs its own runner config (L).
 - A later commit ("The no-critic load test...") only changes a test; `tests/test_rwm.py` passes on Kuiper.
 
-## Running (updated 2026-12-21 02:45 PST)
+## Running (updated 2026-12-21 02:20 PST)
 
-- **Nothing. Track K is done: memo `docs/headroom/k.md`, table `docs/headroom/k-table.md`.**
-- K's Euler slot is free: L may use both slots.
+- **Track K's memo is `docs/headroom/k.md`, its table `docs/headroom/k-table.md`.**
+- Euler 25493119 `hk-spec43` (K's one slot, about 1 h 45 min, submitted 02:20 PST): a second training seed of the snow
+  and mud specialists, for the specialist's own spread. After it K's slot is free for L.
 - Kuiper GPU 0 is free; K's copy stays in `~/repos/oamt-headroom-k` for reruns.
 - Left for the lead: `docs/headroom/README.md`, once L and M have their memos. **L and M: commit your memo as
   `docs/headroom/l.md` / `m.md` on your branch and say "memo final" in your status file.**
