@@ -1,7 +1,7 @@
 """RMA configs: phase 1 under `OnPolicyRunner`, phase 2 under `DistillationRunner`."""
 
 from isaaclab.utils import configclass
-from isaaclab_rl.rsl_rl import RslRlDistillationAlgorithmCfg, RslRlMLPModelCfg
+from isaaclab_rl.rsl_rl import RslRlDistillationAlgorithmCfg, RslRlMLPModelCfg, RslRlPpoAlgorithmCfg
 
 
 @configclass
@@ -12,6 +12,23 @@ class RslRlRmaActorCfg(RslRlMLPModelCfg):
     latent_dim: int = 8  # the paper's 8
     encoder_hidden_dims: list[int] = [256, 128]  # the paper's mu
     latent_activation: str | None = "tanh"  # not in the paper; bounds the phase-2 target
+
+
+@configclass
+class RslRlRmaUpdateActorCfg(RslRlRmaActorCfg):
+    """The deployed RMA controller with an erasable update; the other fields must be the phase-1 actor's."""
+
+    class_name: str = "oamt.rma.update:RMAUpdate"
+    arm: str = "none"  # what PPO trains: a key of `oamt.rma.update.ARMS`
+
+
+@configclass
+class RslRlUpdatePpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
+    """PPO on an `RMAUpdate`, from an RMA phase-2 checkpoint."""
+
+    class_name: str = "oamt.rma.update:UpdatePPO"
+    anchor_weight: float = 0.0
+    critic_warmup: int = 0
 
 
 @configclass
