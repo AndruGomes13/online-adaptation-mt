@@ -69,7 +69,9 @@ class _FakeBase:
         command = (torch.arange(num_envs) % 3).float()[:, None].expand(-1, 3)
         self.command_manager = SimpleNamespace(get_command=lambda name: command)
         self.termination_manager = SimpleNamespace(
-            active_terms=["time_out"], get_term=lambda term: self.extras["time_outs"]
+            active_terms=["time_out"],
+            get_term=lambda term: self.extras["time_outs"],
+            terminated=torch.zeros(num_envs, dtype=torch.bool),
         )
 
     @staticmethod
@@ -131,8 +133,8 @@ def test_rollout_counts_each_envs_first_episodes_only() -> None:
     assert result["mean_return"] == pytest.approx(9.0)
     assert result["mean_episode_length_s"] == pytest.approx(1.5)
     assert result["fall_rate"] == 0.0
-    # each env's counted steps, 2 + i % 3 per episode, at command error i % 3
-    assert result["ang_vel_z_tracking_error_radps"] == pytest.approx((1 * 6 + 2 * 8) / 18)
+    # command error i % 3: the longer episodes have the larger errors, and every episode counts once
+    assert result["ang_vel_z_tracking_error_radps"] == pytest.approx(1.0)
     metrics = cast("dict[str, float]", result["episode_metrics"])
     assert metrics["Fake/return"] == pytest.approx(9.0)
     # steps 6 and 8 log the restarted 2-step envs' episodes (return 6) along with the counted ones
@@ -163,11 +165,46 @@ def test_every_episode_gets_a_record_with_the_shared_fields_and_the_envs_own() -
     }
 
 
-def test_outcomes_tell_a_fall_from_the_other_failures() -> None:
+def test_rollout_tells_falls_from_divergence_and_skips_samples_that_are_not_finite() -> None:
+    env = _FakeEnv(3)
+    base = env.unwrapped
+    fell, diverged = torch.tensor([True, True, False]), torch.tensor([True, False, False])
+    manager = base.termination_manager
+    manager.active_terms = ["stuck", "fell", "diverged"]
+    manager.terminated = fell
+    manager.get_term = {"stuck": ~fell, "fell": fell, "diverged": diverged}.get
+    # env 0's planar velocity is never finite, its yaw rate always is
+    velocity = torch.tensor([[math.nan, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    base.scene["robot"].data.root_lin_vel_b = SimpleNamespace(torch=velocity)
+
+    result = rollout(env, [_Constant(1.0)], episodes_per_env=1)[0]
+    assert result["termination_rate"] == pytest.approx(2 / 3)
+    assert result["fall_rate"] == result["divergence_rate"] == pytest.approx(1 / 3)
+    assert result["lin_vel_xy_tracking_error_mps"] == pytest.approx((1 + 5**0.5) / 2)
+    assert result["ang_vel_z_tracking_error_radps"] == pytest.approx(1.0)
+    records = cast("list[dict[str, float]]", result["episodes"])
+    assert [(r["outcome"], r["fell"]) for r in records] == [
+        ("diverged", False),
+        ("fell", True),
+        ("stuck", False),
+    ]
+    assert math.isnan(records[0]["lin_vel_error_mps"])
+    assert [r["yaw_rate_error_radps"] for r in records] == [0.0, 1.0, 2.0]
+
+
+def test_without_a_fell_term_a_termination_is_a_fall() -> None:
+    env = _FakeEnv(3)
+    env.unwrapped.termination_manager.terminated = torch.tensor([True, False, False])
+    result = rollout(env, [_Constant(1.0)], episodes_per_env=1)[0]
+    assert result["fall_rate"] == result["termination_rate"] == pytest.approx(1 / 3)
+    records = cast("list[dict[str, object]]", result["episodes"])
+    assert [r["fell"] for r in records] == [True, False, False]
+
+
+def test_of_several_terms_in_one_step_the_outcome_is_the_first_in_the_envs_own_order() -> None:
     def outcomes(**ended_by: list[bool]) -> list[tuple[object, ...]]:
-        timed_out = [not any(fired) for fired in zip(*ended_by.values(), strict=True)]
-        records = shared_records(ended_by, timed_out, {})
-        return [(r["outcome"], r["success"], r["fell"]) for r in records]
+        records = shared_records(ended_by, [False] * len(next(iter(ended_by.values()))), {})
+        return [(r["outcome"], r["success"]) for r in records]
 
     strip = {
         "crossed": [True, False, False, True],
@@ -175,25 +212,18 @@ def test_outcomes_tell_a_fall_from_the_other_failures() -> None:
         "veered": [False, False, True, False],
     }
     assert outcomes(**strip) == [
-        ("crossed", True, False),
-        ("fell", False, True),
-        ("veered", False, False),
-        ("fell", False, True),
+        ("crossed", True),
+        ("fell", False),
+        ("veered", False),
+        ("fell", False),
     ]
-    # two terms in one step count in the envs' own order
     course = {
         "time_out": [True, True, True],
         "done": [True, False, False],
         "fell": [False, True, True],
         "diverged": [False, False, True],
     }
-    assert outcomes(**course) == [
-        ("done", True, False),
-        ("fell", False, True),
-        ("diverged", False, False),
-    ]
-    # without a `fell` term, as on the tiles, a failure is a fall
-    assert outcomes(base_contact=[True]) == [("base_contact", False, True)]
+    assert outcomes(**course) == [("done", True), ("fell", False), ("diverged", False)]
 
 
 class _Student(torch.nn.Module):
