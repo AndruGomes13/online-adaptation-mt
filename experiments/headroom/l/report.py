@@ -99,7 +99,8 @@ def main(ours: Path, theirs: Path, *, seeds: tuple[int, ...] = (8201, 8202)) -> 
             for arm, (mean, text) in values.items():
                 closed = ""
                 if (
-                    spec is not None
+                    real
+                    and spec is not None
                     and arm not in ("start (frozen RMA)", "specialist (K)")
                     and spec != start
                 ):
