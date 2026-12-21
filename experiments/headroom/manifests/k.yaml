@@ -8,6 +8,9 @@
   stack: newton-1.6.1
   conditions: &k ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8", "arena_snow", "arena_mud", "arena_ice",
                   "paths_snow", "paths_mud", "paths_ice", "tracking_snow", "tracking_mud", "tracking_ice"]
+# seeds 43 and 44: trained on this branch on Euler (jobs 25475742, 25475743), Isaac Lab main, PhysX
+- {<<: *general, train_seed: 43, checkpoint: logs/ck/rma/s43/model_999.pt, stack: newton-1.9}
+- {<<: *general, train_seed: 44, checkpoint: logs/ck/rma/s44/model_999.pt, stack: newton-1.9}
 - {<<: *general, method: priv_ppo, train_seed: 42, checkpoint: logs/ck/priv/s42/model_1499.pt}
 - {<<: *general, method: priv_ppo, train_seed: 43, checkpoint: logs/ck/priv/s43/model_1499.pt}
 - {<<: *general, method: priv_ppo, train_seed: 44, checkpoint: logs/ck/priv/s44/model_1499.pt}
