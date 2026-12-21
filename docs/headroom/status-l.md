@@ -12,23 +12,39 @@ Updated 2026-12-20 22:00 PST.
 
 ## Running
 
-Updated 2026-12-20 22:50 PST. Euler cap is 2 for the team again: L uses one slot and submits only when the team has
-at most one other job in `squeue`.
+Updated 2026-12-21 00:25 PST. Euler cap is 2 for the team: L uses one slot and submits only when the team has at most
+one other job in `squeue`.
 
-- Euler 25478444 `hl-recipes` (L's slot, 2 h limit): second screen, PPO settings for the latent offset on snow, ice
-  and slab, with the zero-update control runs.
-- Finished: 25475763 `hl-screen` (first screen and the latent sweep, exit 0 after 5910 s).
-- **Why `hl-sweep` (25475622) shows as cancelled: L cancelled its own job** about 4 min in, after the install and the
-  unit tests had passed, to resubmit the same sweep inside `hl-screen` together with the three training screens (one
-  job on one GPU in place of two jobs in a row). The sweep skips what is done, so nothing was lost; it finished in
-  `hl-screen`.
+- Euler 25485592 `hl-third` (L's slot, 4 h limit, resumable): the ceiling of each arm with 1024 robots x 300
+  iterations on snow, ice and slab; learner seeds 8402 and 8403 of the latent arms and the full actor on snow and
+  ice; the hand-set latent sweep on the snow and ice paths.
+- Finished: `hl-screen` 25475763 (first recipe, slab sweep), `hl-recipes` 25478444, `hl-v2` 25479183 (second recipe,
+  controls), `hl-v2eval` 25481596 (its evals; L cancelled it after the path and tracking evals to make room for
+  `hl-third`, which runs the rest).
+- `hl-sweep` 25475622 shows as cancelled because L cancelled its own job 4 min in, to run the same sweep inside
+  `hl-screen` with the three training screens. Nothing was lost.
 
-## First numbers (one learner seed, first recipe: adaptive learning rate, no anchor on the small arms)
+## Numbers so far (learner seed 8401, eval seed 8101, RMA seed 42; start = frozen RMA student)
 
-- Hand-set latent offsets do change behaviour on the PhysX slab (cost of transport 0.69 to 0.78 against 0.70,
-  speed error 7% to 14%), mostly for the worse.
-- With PPO's default adaptive rate the small arms drift far (latent offsets of norm 2 to 4) and get worse with more
-  iterations on snow and ice. A second recipe (fixed small rate, anchor on every arm) is next.
+H2 is not supported so far: with 192,000 real steps no arm closes any of the gap, on any of the three grounds.
+
+| Ground, test | Start | Latent offset | Latent gain+offset | Action bias | Adaptation module | Full actor |
+|---|---|---|---|---|---|---|
+| Snow, paths finished | 82% | 85% | 90% | 90% | 68% | 65% |
+| Snow, cost of transport on paths | 1.44 | 1.52 | 1.46 | 1.44 | 1.86 | 1.94 |
+| Snow, steady speed error | 10% | 14% | 13% | 16% | 18% | 28% |
+| Ice, paths finished | 48% | 32% | 42% | 35% | 52% | 30% |
+| Ice, falls on paths | 18% | 50% | 32% | 28% | 30% | 38% |
+
+Second recipe, 500 iterations, 40 path runs and 48 tracking runs per cell (one run is 2.5 points). K's first targets:
+snow cost of transport 1.01 and speed error 5%, ice paths finished 70%.
+
+- First recipe (PPO's adaptive rate, the controller's own action noise of 0.44, no anchor on the small arms): every
+  small arm got worse with more data, down to 0% of paths finished at 500 iterations.
+- Frozen-controller control runs under the same noise have the same training reward as the learned arms, so PPO
+  finds no improvement of its own objective in this budget.
+- Hand-set latent offsets do move behaviour on the PhysX slab: cost of transport 0.61 to 0.88 against 0.70 (the
+  specialist: 0.44), the cheapest with a speed error of 11% against 7%.
 
 ## Needs from K
 
