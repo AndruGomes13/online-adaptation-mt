@@ -1,0 +1,5 @@
+# The Euler bring-up: the random-friction RMA student (exported SHA256 2610de43...).
+- method: rand_rma
+  train_seed: 42
+  robot: AnymalD
+  checkpoint: logs/ck/rough/random_rma/model_999.pt
