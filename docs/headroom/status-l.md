@@ -1,6 +1,6 @@
 # Track L status
 
-Updated 2026-12-20 20:35 PST.
+Updated 2026-12-20 20:45 PST.
 
 ## State
 
@@ -17,6 +17,9 @@ Updated 2026-12-20 20:35 PST.
 Nothing.
 
 ## Needs from K
+
+- **Need a slot** on Euler, from when the port commit is announced: first a 1 h install job for
+  `/cluster/project/rsl/$USER/oamt-headroom-l`, then training and evals in jobs of 4 h or less.
 
 - The port commit and `euler.md`.
 - One of the two Euler slots once the environment works there. I will check `squeue` before each submission.
