@@ -33,3 +33,4 @@
    # also on snow and mud: how much of their specialists' gain is flat-ground tuning, not the ground
    conditions: ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8", "newton_0.6",
                 "paths_snow", "tracking_snow", "arena_snow", "paths_mud", "tracking_mud", "arena_mud"]}
+- {<<: *general, method: spec_slab_0.3, stack: newton-1.9, checkpoint: logs/ck/spec/slab_0.3/model_2999.pt, conditions: ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8", "newton_0.3"]}
