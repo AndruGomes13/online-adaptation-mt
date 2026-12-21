@@ -5,6 +5,7 @@
 """Track L's result tables: each arm against the start controller and K's specialist, as a share of the gap closed.
 
 Run: `uv run experiments/headroom/l/report.py <L results>/v3 <K results>/v3 [--seeds 8201 8202] > table.md`
+     `uv run experiments/headroom/l/report.py curve <L dev results>/v3 > curve.md`   (each arm against real steps)
 
 A cell is the mean over eval seeds and learner seeds, with the learner seeds' range when there are several; the share
 of the gap closed is (start - arm) / (start - specialist), start and specialist on the same eval seeds.
@@ -107,7 +108,40 @@ def main(ours: Path, theirs: Path, *, seeds: tuple[int, ...] = (8201, 8202)) -> 
                     closed = f" ({100 * (start - mean) / (start - spec):+.0f}%)"
                 row[arm] = text + closed
             lines.append(row)
-        print(pd.DataFrame(lines).fillna("–").to_markdown(index=False))  # noqa: T201
+        print(pd.DataFrame(lines).fillna("–").to_markdown(index=False, disable_numparse=True))  # noqa: T201
+
+
+# real steps: 19,584 / 57,984 / 192,000 for PPO, 24,000 / 64,000 / 192,000 for the search
+STEPS = {"it50": "20k", "it150": "60k", "it499": "192k", "gen3": "20k", "gen8": "60k", "gen24": "192k"}
+
+
+@app.command
+def curve(ours: Path, *, recipe: str = "v2", learner: int = 8401) -> None:
+    """Each arm at its three budgets, one learner seed, on the eval seed the ground was screened on.
+
+    `--recipe ""` gives the first recipe, whose runs carry no tag.
+    """
+    results = table(ours)
+    for ground, metrics in METRICS.items():
+        seed = 8201 if ground == "mud" else 8101
+        here = results[results.eval_seed == seed]
+        print(f"\n### {ground} (eval seed {seed})\n")  # noqa: T201  # CLI report
+        lines = []
+        for condition, column, label, scale, _ in [*metrics, FORGOT[0]]:
+            rows = here[here.condition == condition]
+            start = rows[rows.method == "l_start"]
+            if start.empty:
+                continue
+            for arm in ("latent_offset", "latent_affine", "action_bias", "adaptation_module", "full_actor", "search"):
+                row = {"metric": label, "arm": arm, "start": cell(start, column, scale)[1]}
+                for at, steps in STEPS.items():
+                    name = "_".join(part for part in ("l", ground, arm, "" if arm == "search" else recipe, at) if part)
+                    one = rows[(rows.method == name) & (rows.train_seed == learner)]
+                    if len(one):
+                        row[steps] = cell(one, column, scale)[1]
+                if len(row) > 3:
+                    lines.append(row)
+        print(pd.DataFrame(lines).fillna("–").to_markdown(index=False, disable_numparse=True))  # noqa: T201
 
 
 if __name__ == "__main__":
