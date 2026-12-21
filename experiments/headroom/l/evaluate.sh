@@ -5,7 +5,7 @@ set -uo pipefail
 ground=$1 seed=${2:-8101}; shift; shift || true
 name=policies tags=()
 if [ $# -gt 0 ]; then name=$(IFS=-; echo "$*"); for tag in "$@"; do tags+=(--tags "$tag"); done; fi
-uv run --frozen experiments/headroom/l/policies.py $ground --name $name "${tags[@]}" || exit 1
+uv run --frozen experiments/headroom/l/policies.py $ground --manifest $name "${tags[@]}" || exit 1
 status=0
 for condition in ${CONDITIONS:-$(uv run --frozen python -c "
 import sys; sys.path.insert(0, 'experiments/headroom/l')

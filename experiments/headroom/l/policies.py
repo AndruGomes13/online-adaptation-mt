@@ -22,9 +22,9 @@ START = Path("logs/ck/rough/random_rma/model_999.pt")
 # what a policy adapted on a ground is tested on; the slab is ice of friction 0.8 (`suite.py`)
 CONDITIONS = {
     "slab": ["friction_0.8", "newton_0.8"],
-    "snow": ["paths_snow", "tracking_snow"],
-    "ice": ["paths_ice", "tracking_ice"],
-    "mud": ["paths_mud", "tracking_mud"],
+    "snow": ["paths_snow", "tracking_snow", "arena_snow"],
+    "ice": ["paths_ice", "tracking_ice", "arena_ice"],
+    "mud": ["paths_mud", "tracking_mud", "arena_mud"],
 }
 FORGOT = ["tiles_physx"]
 STEPS_PER_ITERATION = 16 * 24
@@ -48,9 +48,9 @@ def main(
     *,
     iterations: tuple[int, ...] = (50, 150, 499),
     tags: tuple[str, ...] = ("",),
-    name: str = "policies",
+    manifest: str = "policies",
 ) -> None:
-    """Export and list the runs whose tag is one of `tags` (the untagged ones by default) in `<name>.yaml`."""
+    """Export and list the runs whose tag is one of `tags` (the untagged ones by default) in `<manifest>.yaml`."""
     out = Path("logs/headroom_l/policies") / ground
     out.mkdir(parents=True, exist_ok=True)
     conditions = CONDITIONS[ground]
@@ -106,9 +106,9 @@ def main(
                 obs, history = torch.randn(256, 48), torch.randn(256, 50, 45)
                 if not torch.equal(same[0](obs, history), same[1](obs, history)):
                     raise SystemExit(f"{erased}: the erased update is not the start controller")
-    manifest = out / f"{name}.yaml"
-    manifest.write_text(yaml.safe_dump(policies, sort_keys=False))
-    print(f"{manifest}: {len(policies)} policies")  # noqa: T201  # CLI report
+    file = out / f"{manifest}.yaml"
+    file.write_text(yaml.safe_dump(policies, sort_keys=False))
+    print(f"{file}: {len(policies)} policies")  # noqa: T201  # CLI report
 
 
 if __name__ == "__main__":
