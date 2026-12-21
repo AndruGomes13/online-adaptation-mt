@@ -16,7 +16,7 @@ VERSION = 3
 # of the rigid slab: from ice's (below what the training randomizes, 0.3 to 1.2) to dry ground's
 FRICTIONS = (0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0)
 # the slippery slabs on Newton too, whose sliding contact is less exact: a check of the other grounds' simulator
-NEWTON_FRICTIONS = (0.1, 0.2, 0.3, 0.4, 0.6)
+NEWTON_FRICTIONS = (0.1, 0.2, 0.3, 0.4, 0.6, 0.8)  # 0.8: where track L trains its slab update
 PUSHED_FRICTIONS = (0.2, 0.4, 0.8)
 PUSH = 1.0  # [m/s] largest push in x and in y, every `oamt.arena.env.PUSH_INTERVAL`; the training's are up to 0.5
 
