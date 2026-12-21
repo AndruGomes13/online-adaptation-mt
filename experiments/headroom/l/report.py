@@ -35,7 +35,7 @@ METRICS = {
         ("tracking_mud", "cot", "cost of transport, tracking", 1, True),
         ("paths_mud", "cot", "cost of transport, paths", 1, True),
         ("paths_mud", "success", "paths finished [%]", 100, True),
-        ("paths_mud", "falls", "falls on paths [%]", 100, True),
+        ("paths_mud", "falls", "falls on paths [%]", 100, False),
     ],
     "slab": [
         ("friction_0.8", "speed_error", "steady speed error [%]", 100, True),
