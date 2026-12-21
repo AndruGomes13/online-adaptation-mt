@@ -8,6 +8,7 @@ on the rough tiles, for what it forgot, and exported once more with the update e
 all of them start from, built by the same code.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -18,7 +19,10 @@ import yaml
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from update_export import build, write
 
-START = Path("logs/ck/rough/random_rma/model_999.pt")
+# RMA=43 in the environment: another RMA seed as the start, everything under headroom_l_s43
+RMA = os.environ.get("RMA", "")
+NAME = "headroom_l" + (f"_s{RMA}" if RMA else "")
+START = Path(f"logs/ck/rough/random_rma{f'_s{RMA}' if RMA else ''}/model_999.pt")
 # what a policy adapted on a ground is tested on; the slab is ice of friction 0.8 (`suite.py`)
 CONDITIONS = {
     "slab": ["friction_0.8", "newton_0.8"],
@@ -51,10 +55,10 @@ def main(
     robots: int = 16,
 ) -> None:
     """Export and list the runs whose tag is one of `tags` (the untagged ones by default) in `<manifest>.yaml`."""
-    out = Path("logs/headroom_l/policies") / ground
+    out = Path(f"logs/{NAME}/policies") / ground
     out.mkdir(parents=True, exist_ok=True)
     conditions = CONDITIONS[ground]
-    start = Path("logs/headroom_l/policies/l_start.pt")
+    start = Path(f"logs/{NAME}/policies/l_start.pt")
     if not start.exists():
         loaded = torch.load(START, map_location="cpu", weights_only=False)
         actor = build(loaded["teacher_state_dict"])
@@ -64,14 +68,14 @@ def main(
     policies: list[dict[str, object]] = [
         {
             "method": "l_start",
-            "train_seed": 42,
+            "train_seed": int(RMA or 42),
             "robot": "AnymalD",
             "checkpoint": str(start),
             "arm": "none",
             "real_steps": 0,
         }
     ]
-    for run in sorted(Path(f"logs/rsl_rl/headroom_l_{ground}").glob("*_s[0-9]*")):
+    for run in sorted(Path(f"logs/rsl_rl/{NAME}_{ground}").glob("*_s[0-9]*")):
         if ".partial." in run.name or not (run / f"model_{max(iterations)}.pt").exists():
             continue
         name = run.name.split("_", 2)[2]  # <date>_<time>_<arm>_s<seed>[_<tag>]

@@ -4,13 +4,14 @@
 set -uo pipefail
 seed=${1:-8101}; shift || true
 conditions=("${@:-friction_0.8}")
-start=logs/ck/rough/random_rma/model_999.pt
-out=logs/headroom_l/sweep
+root=logs/headroom_l${RMA:+_s$RMA}
+start=logs/ck/rough/random_rma${RMA:+_s$RMA}/model_999.pt
+out=$root/sweep
 manifest=$out/policies.yaml
 mkdir -p $out
 : > $manifest
 entry() {  # method, file
-    printf -- '- {method: %s, train_seed: 42, robot: AnymalD, checkpoint: %s}\n' "$1" "$2" >> $manifest
+    printf -- '- {method: %s, train_seed: %s, robot: AnymalD, checkpoint: %s}\n' "$1" "${RMA:-42}" "$2" >> $manifest
 }
 export_start() {  # method, args...
     local method=$1; shift
@@ -30,6 +31,6 @@ for scale in 0.0 0.5 1.5; do  # the whole latent scaled: 0 removes what the adap
 done
 status=0
 for condition in "${conditions[@]}"; do
-    uv run --frozen experiments/benchmark/run.py $manifest --only "$condition" --seed $seed --out ${OUT:-logs/headroom_l/benchmark} || status=1
+    uv run --frozen experiments/benchmark/run.py $manifest --only "$condition" --seed $seed --out ${OUT:-$root/benchmark} || status=1
 done
 exit $status

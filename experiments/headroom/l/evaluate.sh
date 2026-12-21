@@ -8,12 +8,13 @@ name=policies tags=()
 if [ $# -gt 0 ]; then name=$(IFS=-; echo "$*"); for tag in "$@"; do tags+=(--tags "$tag"); done; fi
 uv run --frozen experiments/headroom/l/policies.py $ground --manifest $name "${tags[@]}" ${POLICY_ARGS:-} || exit 1
 status=0
+root=logs/headroom_l${RMA:+_s$RMA}
 for condition in ${CONDITIONS:-$(uv run --frozen python -c "
 import sys; sys.path.insert(0, 'experiments/headroom/l')
 from policies import CONDITIONS, FORGOT
 print(*CONDITIONS['$ground'], *FORGOT)")}; do
-    uv run --frozen experiments/benchmark/run.py logs/headroom_l/policies/$ground/$name.yaml \
-        --only "$condition" --seed $seed --out ${OUT:-logs/headroom_l/benchmark} \
-        >> logs/headroom_l/eval_${ground}_${condition}_$seed.log 2>&1 || { status=1; echo "FAILED evals: $ground $condition"; }
+    uv run --frozen experiments/benchmark/run.py $root/policies/$ground/$name.yaml \
+        --only "$condition" --seed $seed --out ${OUT:-$root/benchmark} \
+        >> $root/eval_${ground}_${condition}_$seed.log 2>&1 || { status=1; echo "FAILED evals: $ground $condition"; }
 done
 exit $status
