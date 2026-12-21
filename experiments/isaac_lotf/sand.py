@@ -21,13 +21,14 @@ import arena  # noqa: E402
 import cyclopts  # noqa: E402
 import torch  # noqa: E402
 import train  # noqa: E402
+from frozen import load  # noqa: E402
 from isaaclab.app import launch_simulation  # noqa: E402
 from isaaclab.managers import TerminationTermCfg  # noqa: E402
 from sensors import Sensors  # noqa: E402
 from sim import Sim  # noqa: E402
 
 import oamt.arena.env as arena_task  # noqa: E402
-from oamt.cli.eval import load_policy, task_cfgs  # noqa: E402
+from oamt.cli.eval import task_cfgs  # noqa: E402
 from oamt.sand.mdp import sand_blew_up  # noqa: E402
 from oamt.strip.scene import GROUNDS  # noqa: E402
 
@@ -61,7 +62,7 @@ def score(policy: Path, out: Path, *, num_envs: int = 8, batches: int = 6, seed:
     rows = []
     with launch_simulation(cfg, {"device": device}):
         env = arena.make_env("sand", cfg, num_envs)
-        actor, sim = load_policy(env, str(policy), device), Sim(scene, device)
+        actor, sim = load(env, str(policy), device), Sim(scene, device)
         for i in range(batches):
             row = arena.evaluate(env, sim, actor, Sensors(1, slow=True, legs=sim), seed + i)
             blown = env.unwrapped.termination_manager.get_term("sand")
