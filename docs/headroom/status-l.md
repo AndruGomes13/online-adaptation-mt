@@ -17,7 +17,10 @@ Updated 2026-12-21 05:15 PST. Euler cap is 2 for the team. K's status says its s
 - Euler 25514153 `hl-fourth` (4 h limit): evals of the 1024-robot ceiling runs on snow, ice and slab; the
   gradient-free latent search on ice (3 learner seeds), snow and slab with its evals.
 - Euler 25514298 `hl-mud` (4 h limit): mud, as K's table asks: every arm, the search, the ceilings, evals on seed 8201.
-- Next: final evals on seeds 8201 and 8202 for snow, slab and ice, then the memo `docs/headroom/l.md`.
+- Kuiper GPU 0 (the lab GPU K and L share; K's status says it is free), tmux `hrl-final`, `~/repos/oamt-headroom-l`
+  with its own `.venv`: final evals on seeds 8201 and 8202 for snow, slab and ice, mud after `hl-mud`. Kuiper is where
+  K's specialist numbers were measured.
+- Then the memo `docs/headroom/l.md`.
 - Finished: `hl-screen` 25475763, `hl-recipes` 25478444, `hl-v2` 25479183, `hl-v2eval` 25481596 (cancelled by L to
   make room, its evals finished in the next job), `hl-third` 25485592 (ceiling runs, learner seeds 8402 and 8403,
   latent sweep on snow and ice paths).
