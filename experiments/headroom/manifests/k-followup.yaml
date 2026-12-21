@@ -1,0 +1,15 @@
+# Track K follow-up (21 Dec): RMA seed 42 and the `longer` control retrained on this branch (Newton 1.9), evaluated on
+# Euler. k.yaml keeps the old-stack rows; table.py reads both and labels the old ones by their `stack`.
+- &general
+  method: rma
+  train_seed: 42
+  robot: AnymalD
+  checkpoint: logs/ck/rma/s42/model_999.pt
+  stack: newton-1.9
+  conditions: ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8", "newton_0.3", "arena_snow", "arena_mud", "arena_ice",
+               "paths_snow", "paths_mud", "paths_ice", "tracking_snow", "tracking_mud", "tracking_ice"]
+- {<<: *general, method: longer, checkpoint: logs/ck/rough/longer_n19/model_2999.pt,
+   conditions: ["tiles_*", "friction_0.8", "paths_snow", "tracking_snow", "arena_snow", "paths_mud", "tracking_mud", "arena_mud"]}
+# host check: seed 43, evaluated on Kuiper for the table, again on Euler
+- {<<: *general, method: rma_euler_check, train_seed: 43, checkpoint: logs/ck/rma/s43/model_999.pt,
+   conditions: ["paths_snow", "paths_mud", "friction_0.8"]}

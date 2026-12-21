@@ -82,6 +82,8 @@ file system), not simulation: training throughput is fine. Prefer Euler for trai
 
 - zdiff3 (above).
 - `git pull` in the checkout while a job runs changes the code under the job: the slab eval of the smoke job ran at a
-  later commit than the first three. Pull only between jobs, or only changes that running jobs do not read.
+  later commit than the first three, and later jobs hit "Stale file handle" errors. Update the checkout only with
+  `experiments/headroom/euler/sync.sh`, which refuses while a job is queued or running from it; put everything a job
+  needs (manifest entries, scripts) in the commit before submitting.
 - Voyager, meant as the lab comparison host, has no working CUDA at the moment (error 999, GPU 1 off the bus).
 - zsh on the Mac: `$H:repos/...` applies the `:r` modifier to `$H`. Write `${H}:repos/...`.

@@ -38,7 +38,7 @@ when it exceeds the range of the three RMA seeds. Memo: [`k.md`](k.md). Full tab
   0.7% for RMA.
 - Over three seeds each, RMA beats the privileged-critic PPO on tiles, snow and mud, and loses to it on ice.
 - Not separated: how much of the cost-of-transport gap comes from the arena task's reward (joint-acceleration penalty
-  a hundred times smaller) and how much from the ground.
+  ten times smaller: -2.5e-8 against -2.5e-7 in the resolved configs) and how much from the ground.
 
 ## H2 (track L, final): a small update on top of frozen RMA
 

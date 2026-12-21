@@ -86,7 +86,7 @@ Other findings from the same evals:
 ## Strongest competing explanation
 
 The specialist differs from RMA in more than the ground: it was trained in the arena itself, on Newton, with the
-arena's own reward changes (joint-acceleration penalty reduced a hundredfold, fall penalty 200), while RMA trained on
+arena's own reward changes (joint-acceleration penalty reduced tenfold, from -2.5e-7 to -2.5e-8 in the resolved configs, fall penalty 200), while RMA trained on
 rough PhysX terrain. Part of the cost-of-transport gap could come from that reward change and not from the ground.
 The dry-slab specialist argues against a pure reward effect for snow and mud (it shares the reward and cannot walk
 there), but nothing here separates "the ground" from "the ground under this reward". A specialist trained with

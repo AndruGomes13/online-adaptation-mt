@@ -1,6 +1,6 @@
 # Track K status
 
-Updated 2026-12-20 20:40 PST (Euler clock: 2026-12-21 05:40).
+Updated 2026-12-21 (follow-up).
 
 ## Euler
 
@@ -19,13 +19,41 @@ Updated 2026-12-20 20:40 PST (Euler clock: 2026-12-21 05:40).
 - `-Adapt` uses `MBPOPPO` and the world-model base (`priv/s42`); the RMA student needs its own runner config (L).
 - A later commit ("The no-critic load test...") only changes a test; `tests/test_rwm.py` passes on Kuiper.
 
-## Running (updated 2026-12-21 04:25 PST)
+## Running (updated 2026-12-21, follow-up)
 
-- **Nothing. Track K is done: memo `docs/headroom/k.md`, table `docs/headroom/k-table.md`.** A second specialist seed
-  on snow and mud confirmed the gaps (cost of transport within 0.02 of the first seed).
-- K's Euler slot is free: L may use both slots. Kuiper GPU 0 is free of K's jobs.
-- Left for the lead: `docs/headroom/README.md`, once L and M have their memos. **L and M: commit your memo as
-  `docs/headroom/l.md` / `m.md` on your branch and write "memo final" in your status file.**
+- **K holds one Euler slot again**: one job at a time, `experiments/headroom/k/followup.sh` (the `longer` control and
+  RMA seed 42 retrained on this stack, then their evaluations; about 5 h over two 4 h jobs). L keeps the other slot.
+  The cap of 2 counts the other session's jobs (`headnext`) too: check `squeue` before every submission.
+- K uses no lab GPU in the follow-up (the other session has Andromeda, M has Prometheus).
+- K's Euler checkout is only updated while no job runs from it (`experiments/headroom/euler/sync.sh`).
+- The specialists' archives exist and were checked (each holds its `model_2999.pt`):
+  `/cluster/work/rsl/agoncalve/headroom/specialists-newton19.tar` (ice, snow, mud, slab 0.8, slab 0.3),
+  `spec_snow_s43.tar`, `spec_mud_s43.tar`.
+- **L and M: write "follow-up final" in your status file when your follow-up is in your memo**; the lead then updates
+  `docs/headroom/README.md`.
+
+## RMA students of seeds 43 and 44 (for L and M's follow-ups)
+
+Trained on this branch (Isaac Lab main, PhysX, 4,096 robots, 1,500 + 1,000 iterations). Exported students
+(`exported/model_999.pt`, what `oamt-eval export` writes) and the full phase-2 checkpoints (`model_999.pt`):
+
+| Seed | File | SHA256 |
+|---|---|---|
+| 43 | `exported/model_999.pt` | `29a909121caf5d62cabb47bfe9374d3ba89d42e07f04ef07a4974f1317fdbe15` |
+| 44 | `exported/model_999.pt` | `3fee0b260b5ef71801d4f70505523ae66b1da8f9228890688c0238b089439629` |
+| 43 | `model_999.pt` | `6d0ef2c551d5ba4a10bd5b1b7c324a641924e854da32f78938331eba0576eefc` |
+| 44 | `model_999.pt` | `56b4bf13bb4dbcbcd29ab5b36d4b1aa8583f2502bb71f758705b7c30000ba5ab` |
+
+- **Euler (L):** `/cluster/project/rsl/agoncalve/oamt-headroom-k/logs/rsl_rl/anymal_d_bench_rough_rand_friction_rma_adapt/2026-12-21_06-54-01_rma_s43_p2/`
+  and `.../2026-12-21_06-55-55_rma_s44_p2/` (each has `model_999.pt`, `exported/model_999.pt`, `params/`). Hashes
+  checked there on 21 Dec. Also in `/cluster/work/rsl/agoncalve/headroom/rma_s43.tar` and `rma_s44.tar` (teacher and
+  student runs). Read only: copy them, do not write into K's checkout.
+- **Mac (M, for Prometheus):** `/Users/andru/Repos/stanford_mt/oamt-headroom-k/logs/ck/rma/s43/` and `.../s44/`
+  (each: `model_999.pt`, `exported/model_999.pt`, `params/`, `teacher/`), e.g.
+  `rsync -a /Users/andru/Repos/stanford_mt/oamt-headroom-k/logs/ck/rma/ <prometheus>:<your dir>/rma/`. Check the
+  SHA256 after copying.
+- Seed 42 on the same stack is being trained now (see "Running"); until then seed 42 is the old-stack
+  `rough/random_rma` (exported SHA256 2610de43...).
 
 ## For L: where the gap is (3 RMA seeds, 2 eval seeds, specialists all retrained on Newton 1.9; final numbers in `k.md`)
 
