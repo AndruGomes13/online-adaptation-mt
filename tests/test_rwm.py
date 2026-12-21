@@ -320,7 +320,8 @@ def test_without_the_critic_a_checkpoint_gives_the_actor_and_the_world_model() -
     assert isinstance(source, MBPOPPO) and isinstance(alg, MBPOPPO)
     saved = source.save()
     saved["critic_state_dict"] = {"of": torch.zeros(1)}  # other observations, other shapes
-    alg.load(saved, {"actor": True, "critic": True, "optimizer": True, "iteration": True}, True)
+    # the train CLI's selection: the algorithm's default, with the optimizer unless asked otherwise
+    alg.load(saved, {**alg.get_default_load_cfg(), "critic": True, "optimizer": True}, True)
     for mine, theirs in (
         (alg.actor, source.actor),
         (alg.dynamics.world_model, source.dynamics.world_model),
