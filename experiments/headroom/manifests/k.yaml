@@ -36,3 +36,4 @@
 - {<<: *general, method: spec_slab_0.3, stack: newton-1.9, checkpoint: logs/ck/spec/slab_0.3/model_2999.pt, conditions: ["tiles_*", "friction_0.1", "friction_0.3", "friction_0.8", "newton_0.3"]}
 # a second training seed of the snow and mud specialists (Euler job 25493119)
 - {<<: *general, method: spec_snow, train_seed: 43, stack: newton-1.9, checkpoint: logs/ck/spec/snow_s43/model_2999.pt, conditions: ["paths_snow", "tracking_snow", "arena_snow", "tiles_*"]}
+- {<<: *general, method: spec_mud, train_seed: 43, stack: newton-1.9, checkpoint: logs/ck/spec/mud_s43/model_2999.pt, conditions: ["paths_mud", "tracking_mud", "arena_mud", "tiles_*"]}
