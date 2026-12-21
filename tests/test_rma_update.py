@@ -77,7 +77,7 @@ def test_small_arms_train_their_few_parameters(
     assert sum(p.numel() for p in actor.trainable()) == size
 
 
-@pytest.mark.parametrize("arm", [arm for arm in ARMS if arm != "none"])
+@pytest.mark.parametrize("arm", [arm for arm in ARMS if arm != "frozen"])
 def test_learning_changes_the_actions_and_erasing_restores_them(
     arm: str, rma: tuple[Path, torch.nn.Module], tmp_path: Path
 ) -> None:
@@ -110,7 +110,7 @@ def test_learning_changes_the_actions_and_erasing_restores_them(
 @pytest.mark.parametrize(
     ("arm", "algorithm"),
     [
-        ("none", {}),
+        ("frozen", {}),
         ("full_actor", {"learning_rate": 0.0}),
         ("latent_affine", {"critic_warmup": 2, "exploration_std": 0.1}),
     ],

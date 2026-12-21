@@ -22,7 +22,7 @@ from oamt.rma.models import AdaptationModule
 
 # arm -> the parameters PPO trains, by prefix of their name
 ARMS: dict[str, tuple[str, ...]] = {
-    "none": (),
+    "frozen": (),  # not "none": Hydra reads that override as None
     "latent_offset": ("latent_offset",),
     "latent_affine": ("latent_gain", "latent_offset"),
     "action_bias": (
@@ -42,7 +42,7 @@ class RMAUpdate(MLPModel):
         obs_groups: dict[str, list[str]],
         obs_set: str,
         output_dim: int,
-        arm: str = "none",
+        arm: str = "frozen",
         latent_dim: int = 8,
         latent_activation: str | None = "tanh",
         activation: str = "elu",

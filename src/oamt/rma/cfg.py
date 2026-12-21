@@ -19,7 +19,7 @@ class RslRlRmaUpdateActorCfg(RslRlRmaActorCfg):
     """The deployed RMA controller with an erasable update; the other fields must be the phase-1 actor's."""
 
     class_name: str = "oamt.rma.update:RMAUpdate"
-    arm: str = "none"  # what PPO trains: a key of `oamt.rma.update.ARMS`
+    arm: str = "frozen"  # what PPO trains: a key of `oamt.rma.update.ARMS`
 
 
 @configclass
