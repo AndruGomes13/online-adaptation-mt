@@ -1,14 +1,14 @@
 # Where frozen RMA leaves headroom: summary of tracks K, L and M
 
-Written by the lead (track K) on 2026-12-21, 08:15 PST. **K is final. L and M were still running then: their
-sections are from their status files at commits `b58262d` (L) and `b222aa3` (M) and are provisional** until each has
-a memo (`l.md`, `m.md` on its branch). All ANYmal-D; every actor reads the simulator's base velocity.
+Written by the lead (track K) on 2026-12-21, updated 09:10 PST. **K and L are final** (memos [`k.md`](k.md) here and
+`l.md` on `research/headroom-l` at `76fe54f`). **M was still running: its section is from its status file at
+`ab8a456` and is provisional** until it has a memo. All ANYmal-D; every actor reads the simulator's base velocity.
 
 | Hypothesis | Verdict | In one line |
 |---|---|---|
 | H1: RMA's gap to a ground specialist is in energy, speed tracking and path following, not completion | **Supported on snow and the dry slab; on mud the gap is also in completion; contradicted on ice** | Specialists walk 25 to 40% cheaper and track speed 3 to 4 times better on snow and mud; on ice the specialist only falls less |
-| H2: a few parameters on top of frozen RMA close most of that gap in minutes | **Contradicted so far (provisional)** | With 192,000 real steps no learned arm closed any of the gap on snow, mud or ice; some hand-set latent offsets do cut falls on ice |
-| H3: the learned-ground loop's gains on far-out grounds are real adaptation | **Mixed (provisional): supported on ice, contradicted on deep sand** | Frozen RMA is worse than the loop's start on ice, but on deep sand it already beats the adapted policy |
+| H2: a few parameters on top of frozen RMA close most of that gap in minutes | **Contradicted** | With 192,000 real steps no learned arm closes a real gap on snow, mud, the dry slab or ice; but one hand-set latent offset cuts ice falls from 37% to 4% |
+| H3: the learned-ground loop's gains on far-out grounds are real adaptation | **Mixed (provisional): supported on ice, not on deep sand** | Frozen RMA is far worse than the loop on ice; on deep sand it reaches as many targets as the adapted policy, but falls in 23% of episodes against 0% |
 
 ## H1 (track K, final): the headroom table
 
@@ -40,63 +40,77 @@ when it exceeds the range of the three RMA seeds. Memo: [`k.md`](k.md). Full tab
 - Not separated: how much of the cost-of-transport gap comes from the arena task's reward (joint-acceleration penalty
   a hundred times smaller) and how much from the ground.
 
-## H2 (track L, provisional): a small update on top of frozen RMA
+## H2 (track L, final): a small update on top of frozen RMA
 
-From L's status and `l-curve.md` at `b58262d`: one learner seed (8401), RMA seed 42, 16 robots, PPO in the arena,
-measured at about 20,000, 60,000 and 192,000 real steps. Numbers at 192,000 steps, snow on eval seed 8101 and mud on
-8201; the specialist column is K's.
+From `l.md` on `research/headroom-l`. Start: RMA seed 42. PPO in the arena with 16 robots, 192,000 real steps (about
+64 robot-minutes); eval seeds 8201 and 8202; mean [min, max] over three learner seeds where there are three.
+The specialist column is K's seed-42 specialist.
 
-| Ground, metric | Start (frozen RMA) | Latent offset (8) | Latent gain and offset (16) | Action bias (12) | Adaptation module | Full actor, anchored | Specialist |
-|---|---|---|---|---|---|---|---|
-| Snow, steady speed error | 10.2% | 14.5% | 12.6% | 16.3% | 18.4% | 28.1% | 6.0% |
-| Snow, cost of transport on paths | 1.44 | 1.52 | 1.46 | 1.44 | 1.86 | 1.94 | 1.13 |
-| Snow, paths finished | 82.5% | 85% | 90% | 90% | 67.5% | 65% | 85% |
-| Mud, steady speed error | 25.3% | 26.8% | 31.4% | 29.9% | 38.4% | 41.3% | 7.3% |
-| Mud, cost of transport on paths | 1.79 | 1.85 | 1.93 | 1.90 | 2.00 | 2.48 | 1.25 |
-| Mud, paths finished | 90% | 80% | 80% | 82.5% | 70% | 30% | 90% |
+| Ground, metric | Start (frozen RMA) | Specialist | Latent offset (8) | Latent gain and offset (16) | Full actor, anchored | Gradient-free search (8) |
+|---|---|---|---|---|---|---|
+| Snow, steady speed error | 12.8% | 6.2% | 12.2% [11.0, 13.4] | 13.3% [12.9, 13.5] | 28.2% [24.0, 31.7] | 15.9% |
+| Snow, cost of transport on paths | 1.47 | 1.15 | 1.55 [1.51, 1.60] | 1.50 [1.44, 1.60] | 1.90 [1.66, 2.24] | 1.55 |
+| Mud, steady speed error | 29.9% | 7.7% | 26.3% | 28.0% | 41.6% | 24.2% |
+| Mud, cost of transport on paths | 1.84 | 1.25 | 1.94 | 2.04 | 2.38 | 1.85 |
+| Dry slab, cost of transport | 0.70 | 0.48 | 0.68 | 0.70 | 0.71 | 0.69 |
+| Ice, falls in the arena | 36.7% | 10.9% | 63.0% [59, 67] | 59.9% [59, 62] | 43.0% [33, 51] | 35.9% [21, 45] |
+| Rough tiles, falls (update from snow) | 0.7% | 8.2% | 1.0% | 0.7% | 1.0% | 0.4% |
 
-- No arm moves cost of transport or speed error toward the specialist at any budget; the two arms that change the
-  whole module or actor get clearly worse first and have not recovered at 192,000 steps.
-- The small arms cost little on rough tiles (falls 0.2% → about 1%).
-- L's control runs with a frozen controller under the same action noise reach the same training reward as the
-  learned arms: PPO finds no improvement of its own objective in this budget.
-- The small parameterizations are not powerless: hand-set latent offsets change behaviour, and on ice one of them
-  (latent axis 5 at −1.0) brings arena falls to 3 to 5% against 34 to 42% for the unchanged controller on the final
-  eval seeds. The learners did not find it from 192,000 steps.
-- Three copies of the same controller scored 78 to 92% paths finished on snow, so the path test cannot separate arms
-  closer than about 10 points.
-- Still open in L at the time of writing: final evals on seeds 8201 and 8202, the three-seed repeatability
-  comparison, the pick-one-of-17-offsets arm and the 1,024-robot ceiling runs.
+The curve, gap closed against real steps: flat at zero or below for every arm at 20,000, 60,000 and 192,000 steps
+(`l-curve.md` on L's branch); the adaptation module and the full actor start much worse and drift back toward the
+start. The largest share of a real gap closed by any arm at 192,000 steps is 26% (search, mud speed error, one
+learner seed), and nothing repeats across grounds.
+
+- **Repeatability:** the small arms repeat better than the full actor across learner seeds, around zero gain.
+- **Erasing the update** returns the start controller exactly, checked on every run; left in place, the small arms
+  cost 0 to 2.5 points of falls on rough tiles.
+- **Eight numbers are enough on ice, if someone picks them.** A hand-set offset on one latent axis (axis 5 at −1.0)
+  cuts arena falls from 37% to 4% (specialist 11%) and raises paths finished from 45% to 64%. It was chosen on eval
+  seed 8101 and held on 8201 and 8202. Three PPO learners, the search, and a picker over 17 fixed offsets all missed
+  it from 192,000 steps. One RMA seed, the weakest of the three on ice.
+- **With 7.4 million steps** (1,024 robots, 300 iterations, one learner seed) the anchored full actor learns ice
+  (arena falls 7%, 96% of paths finished, 4% falls on rough tiles). The same budget closes at most a third of a gap
+  on snow, mud or the slab.
+- Identical controllers differ by about 10 points of paths finished between runs, so L reads no path difference
+  below that.
+- L's strongest competing explanation: the learner and its signal fail, not the parameter count. That is shown on ice
+  only. On snow, mud and the slab neither a hand sweep nor 7.4 million steps found a small correction that reaches
+  the specialist.
 
 ## H3 (track M, provisional): does frozen RMA already get the learned-ground gains?
 
-From M's status at `b222aa3`, on the `nabla-lotf` stack, arena with 20 ms late, noisy ground readings. Targets reached
+From M's status at `ab8a456`, on the `nabla-lotf` stack, arena with 20 ms late, noisy ground readings. Targets reached
 per episode / falls.
 
 | Ground | Loop's start (random-friction PPO) | Loop, adapted | Frozen RMA | Privileged PPO | Reading |
 |---|---|---|---|---|---|
 | Corrected ice | 1.70 / 52% | 1.96 / 40% (round 1) | 0.85 / 51% | 1.49 / 60% | RMA does not get the gain: adaptation |
-| Mud | 1.15 / 0% | 1.85 / 0% (round 3, 3 runs) | 2.23 / 26% | 2.06 / 16% | RMA reaches more targets but falls; the loop does not fall |
-| Deep sand | 2.00 (stored) | 4.25 (stored) | 5.67 and 5.33 (2 of 8 batches) | not in yet | RMA already beats the adapted policy: robustness, if the remaining batches agree |
+| Mud | 1.15 / 0% | 1.85 / 0% (round 3) | 2.23 / 26% | 2.06 / 16% | RMA reaches more targets but falls; the loop does not fall |
+| Deep sand (48 episodes) | 2.00 / 2% | 4.25 / 0% (round 3) | 4.12 / 23% | running | RMA reaches as many targets without adapting, at 23% falls |
 
-Still open in M: the remaining sand batches, sand for the privileged PPO and for the reproduced start and round-3
-policies, and the loop restarted from the privileged PPO on mud.
+- The loop restarted from the stronger privileged PPO (with a new critic): on ice 1.49 / 53% → 2.08 / 41%, so the
+  ice gain survives a stronger start; on mud no gain in targets, falls 14% → 8%.
+- Still open in M: sand for the privileged PPO, the README's old ice rows on the fixed ice, and the memo.
 
 ## What merits the next training budget
 
-**A budget curve of ground specialization started from RMA, on mud.** K shows a large, repeatable gap on mud (cost
-of transport 2.10 → 1.25, speed error 32% → 7%, paths finished 76% → 90%), and L shows that 192,000 real steps of
-PPO on a few parameters, or on the whole actor with an anchor, do not start to close it. The specialists got there
-with about 147 million steps (4,096 robots × 24 steps × 1,500 iterations) from a PPO start. Nobody has measured
-what lies between: run the specialist recipe from the RMA phase-1 actor (and, for comparison, from the start PPO)
-with checkpoints evaluated at 1, 3, 10, 30 and 150 million steps, with the zero-learning-rate control and rough tiles
-for what is forgotten. If half the gap needs tens of millions of steps, online adaptation by policy gradient is not
-the thesis' case and the work should go to choosing among fixed behaviours (L's hand-set latent offsets on ice) or to
-model-based updates (M's loop, which helps on ice where RMA is weak). If a few million suffice, a larger robot count
-for a short time is the method.
+**How much data does ground specialization from RMA need? A budget curve on mud, from 1 to 150 million steps.**
+K shows a large, repeatable gap on mud (cost of transport 2.10 → 1.25, speed error 32% → 7%, paths finished
+76% → 90%). L shows that 192,000 steps do not start to close it and that 7.4 million anchored steps close at most a
+third. The specialists got there with about 147 million steps (4,096 robots × 24 steps × 1,500 iterations) from a
+PPO start. Nobody has measured the curve in between, or whether L's anchor and fresh blind critic are what held
+its long runs back. Run the specialist recipe from the RMA phase-1 actor and from the start PPO, with and without
+the anchor, evaluate checkpoints at 1, 3, 10, 30 and 150 million steps, and keep the zero-learning-rate control and
+rough tiles. If half the gap needs tens of millions of steps, policy-gradient adaptation in minutes is not the
+thesis' case on these grounds.
 
-The strongest negative result so far: on the grounds where a specialist beats RMA most, no update that stays within
-minutes of single-digit-robot data improved on frozen RMA.
+A cheaper second line, if only one small experiment fits: **a falls-first selection among a handful of fixed latent
+offsets on ice**, with longer episodes per candidate and all three RMA seeds. L found a single offset that beats the
+ice specialist on falls and that no learner picked; M found ice to be where frozen RMA is weakest and where the
+learned-ground loop's gain survives a stronger start.
+
+The strongest negative result: on the grounds where a specialist beats RMA most (snow, mud, dry slab), no update
+within minutes of 16-robot data improved on frozen RMA, with 8 parameters or with all of them.
 
 ## Compute
 
