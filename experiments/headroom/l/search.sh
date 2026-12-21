@@ -14,7 +14,7 @@ import sys; sys.path.insert(0, 'experiments/headroom/l')
 from policies import CONDITIONS, FORGOT
 print(*CONDITIONS['$ground'], *FORGOT)"); do
         uv run --frozen experiments/benchmark/run.py $out/policies.yaml --only "$condition" --seed $eval_seed \
-            --out logs/headroom_l/benchmark >> logs/headroom_l/eval_search_${ground}_$eval_seed.log 2>&1 || status=1
+            --out ${OUT:-logs/headroom_l/benchmark} >> logs/headroom_l/eval_search_${ground}_$eval_seed.log 2>&1 || status=1
     done
 done
 exit $status

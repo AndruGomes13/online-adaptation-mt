@@ -13,7 +13,7 @@ import sys; sys.path.insert(0, 'experiments/headroom/l')
 from policies import CONDITIONS, FORGOT
 print(*CONDITIONS['$ground'], *FORGOT)")}; do
     uv run --frozen experiments/benchmark/run.py logs/headroom_l/policies/$ground/$name.yaml \
-        --only "$condition" --seed $seed --out logs/headroom_l/benchmark \
+        --only "$condition" --seed $seed --out ${OUT:-logs/headroom_l/benchmark} \
         >> logs/headroom_l/eval_${ground}_${condition}_$seed.log 2>&1 || { status=1; echo "FAILED evals: $ground $condition"; }
 done
 exit $status

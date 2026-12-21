@@ -30,6 +30,6 @@ for scale in 0.0 0.5 1.5; do  # the whole latent scaled: 0 removes what the adap
 done
 status=0
 for condition in "${conditions[@]}"; do
-    uv run --frozen experiments/benchmark/run.py $manifest --only "$condition" --seed $seed --out logs/headroom_l/benchmark || status=1
+    uv run --frozen experiments/benchmark/run.py $manifest --only "$condition" --seed $seed --out ${OUT:-logs/headroom_l/benchmark} || status=1
 done
 exit $status
