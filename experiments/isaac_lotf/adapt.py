@@ -57,6 +57,7 @@ def main(
     delay: int = 1,
     train_delayed: bool = True,
     height: Literal["surface", "feet"] = "surface",
+    fresh_critic: int = 0,
     seed: int = 1,
 ) -> None:
     """Adapt a checkpoint to an arena's ground.
@@ -82,6 +83,8 @@ def main(
         delay: Of those readings [control steps].
         train_delayed: With `shifted`, train the policy with the delay and the slow errors, not only check it.
         height: What the readings' height counts from: the ground's surface, or the feet that stand, however deep.
+        fresh_critic: For a start policy whose critic the simulator cannot feed (a privileged one): leave the
+            checkpoint's critic out and train a new one for this many PPO iterations, the actor held, before round 1.
         seed: Of everything but the evaluation's episodes.
     """
     device = "cuda:0"
@@ -162,9 +165,19 @@ def main(
                 runner = create_rsl_rl_runner(nabla, agent_cfg)
                 weights = torch.load(policy, map_location=device, weights_only=False)
                 runner.alg.actor.load_state_dict(weights["actor_state_dict"])
-                runner.alg.critic.load_state_dict(weights["critic_state_dict"])
                 if anchor:
                     runner.alg.symmetry = Anchor(runner.alg.actor, anchor)
+                if fresh_critic:
+                    held = copy.deepcopy(runner.alg.actor.state_dict())
+                    runner.alg.actor.requires_grad_(False)
+                    runner.learn(fresh_critic)
+                    runner.alg.actor.requires_grad_(True)
+                    assert all((held[k] == x).all() for k, x in runner.alg.actor.state_dict().items())
+                    runner.alg.learning_rate = agent_cfg.algorithm.learning_rate
+                    for group in runner.alg.optimizer.param_groups:
+                        group["lr"] = runner.alg.learning_rate
+                else:
+                    runner.alg.critic.load_state_dict(weights["critic_state_dict"])
             runner.env = nabla
             alg = runner.alg
             parts = (alg.actor, alg.critic, alg.optimizer)
