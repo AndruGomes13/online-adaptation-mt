@@ -384,8 +384,11 @@ class RecurrentDynamics:
             transitions = self.storage.transitions[: self.storage.num_steps]
             states = transitions["next_state"].flatten(0, 1)
             invalid = transitions["invalid"].reshape(-1, 1)
-            low = states.masked_fill(invalid, torch.inf).amin(dim=0)
-            high = states.masked_fill(invalid, -torch.inf).amax(dim=0)
+            low = high = states
+            if invalid.any():
+                low = states.masked_fill(invalid, torch.inf)
+                high = states.masked_fill(invalid, -torch.inf)
+            low, high = low.amin(dim=0), high.amax(dim=0)
             margin = self.state_bound_margin * (high - low)
             self._state_bounds = (low - margin, high + margin)
         return self._state_bounds

@@ -188,7 +188,11 @@ def test_nonfinite_terminal_states_stay_out_of_world_model_updates() -> None:
     assert valid[:, 2].all() and window["next_state"].isfinite().all()
     assert all(parameter.isfinite().all() for parameter in dynamics.world_model.parameters())
 
-    dynamics.clear()
+
+def test_replay_of_only_nonfinite_transitions_is_not_ready() -> None:
+    runner = OnPolicyRunner(ResetOnlyFinalObsEnv(), _cfg())
+    assert isinstance(runner.alg, MBPOPPO)
+    dynamics = runner.alg.dynamics
     final = runner.env.get_observations()
     final["state"].fill_(torch.inf)
     transition = final.select("state", "goal").clone()
@@ -224,6 +228,25 @@ def test_replay_windows_stop_at_invalid_steps_in_both_directions() -> None:
     counts = replay.compute_complete_window_counts(3)
     windows, _ = replay.sample_sequence(10, ("state",), length=3, complete_window_counts=counts)
     assert windows["state"].eq(torch.arange(5, 8)).all()
+
+
+def test_replay_samples_valid_transitions_uniformly() -> None:
+    torch.manual_seed(0)
+    replay = ReplayBuffer(num_envs=2, capacity=12)
+    for i in range(6):
+        replay.add_transition(
+            TensorDict(
+                {
+                    "env": torch.arange(2),
+                    "dones": torch.zeros(2, dtype=torch.bool),
+                    "invalid": torch.tensor([i > 0, False]),
+                },
+                batch_size=[2],
+            )
+        )
+    window, _ = replay.sample_sequence(7000, ("env",))
+    # env 0 holds one of the seven valid transitions
+    assert abs(window["env"].eq(0).float().mean() - 1 / 7) < 0.03
 
 
 def test_a_checkpoint_gives_its_world_model_to_a_fresh_policy() -> None:

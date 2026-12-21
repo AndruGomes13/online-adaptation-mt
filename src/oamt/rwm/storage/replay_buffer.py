@@ -257,21 +257,11 @@ class ReplayBuffer:
         from the current replay contents to sample eligible environments and then their starts uniformly. The
         length used to compute the counts may include extra lookahead beyond the requested window.
         """
-        if (
-            "invalid" in self._flat_transitions
-            and self._step_tensor.is_cuda
-            and torch.cuda.is_current_stream_capturing()
-        ):
-            raise RuntimeError(
-                "Sampling replay with invalid-transition tracking requires eager execution."
-            )
         if complete_window_counts is None:
             indices, valid = self._sample_indices(batch_size, length, history_length)
         else:
             if history_length:
                 raise ValueError("Complete forward windows cannot include padded history.")
-            if "invalid" in self._flat_transitions and not bool(complete_window_counts[-1]):
-                raise RuntimeError("Cannot sample replay without a complete valid window.")
             indices = self._sample_complete_windows(batch_size, length, complete_window_counts)
             valid = torch.ones_like(indices, dtype=torch.bool)
         return self._flat_transitions.select(*keys)[indices], valid
@@ -329,9 +319,10 @@ class ReplayBuffer:
             )
             env_ids = torch.randint(self.num_envs, (batch_size,), device=self.device)
         else:
-            anchors = self._sample_complete_windows(batch_size, 1, counts).squeeze(1)
-            env_ids = anchors % self.num_envs
-            anchor_steps = (anchors // self.num_envs - oldest_slot) % self.num_slots
+            ranks = (torch.rand(batch_size, device=self.device) * counts[-1]).long()
+            anchors = torch.searchsorted(counts, ranks.clamp(max=counts[-1] - 1), right=True)
+            env_ids = anchors // self.num_slots
+            anchor_steps = anchors % self.num_slots
 
         if length == 1:
             indices = (((oldest_slot + anchor_steps) % self.num_slots) * self.num_envs + env_ids)[
