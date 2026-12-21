@@ -63,10 +63,11 @@ The tracking test on a rigid slab of friction `<mu>`, in three families:
 On the slab `success` only says that the robot stayed up and inside to the end, so nearly everyone succeeds. In the
 order to read them: falls, steady speed error (does it reach the speed), steady yaw rate error (does it turn as told),
 response time (how fast, at most 2 s), then COT and foot slip (at what cost). A command the run didn't finish counts as
-standing still, so falling early never helps. COT includes the standing between walks, and leaves out the profile that
-only turns on the spot. Under pushes there is no response time: every run is pushed 1 s into its first command. The
-training reward is not among the metrics: it is mostly joint accelerations, and as it's negative for a bad policy,
-falling early improves it.
+standing still, so falling early never helps the speed error or the response time. It can help the yaw rate error: a
+straight walk asks for no turning, and standing still does none. COT includes the standing between walks, and leaves out
+the profile that only turns on the spot. Under pushes there is no response time: every run is pushed 1 s into its first
+command. The training reward is not among the metrics: it is mostly joint accelerations, and as it's negative for a bad
+policy, falling early improves it.
 
 ## Changing it
 

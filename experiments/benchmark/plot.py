@@ -339,6 +339,8 @@ def main(
     # each method's number of training seeds; its position here is its color in every figure
     methods = episodes.groupby("method").train_seed.nunique().to_dict()
     if show is not None:
+        if unknown := sorted(set(show) - methods.keys()):
+            raise SystemExit(f"no results for {unknown}: the methods are {sorted(methods)}")
         methods = {method: methods[method] for method in show}
     if len(methods) > len(COLORS):
         raise SystemExit(

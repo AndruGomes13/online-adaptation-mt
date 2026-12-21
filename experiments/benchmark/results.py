@@ -35,7 +35,9 @@ def load(results: Path) -> dict[str, list[Row]]:
         }
         for number, episode in enumerate(data["episodes"]):
             if clash := about.keys() & episode.keys():
-                raise ValueError(f"{path}: manifest fields {sorted(clash)} are episode fields too")
+                raise ValueError(
+                    f"{path}: the policy, condition or eval fields {sorted(clash)} are episode fields too"
+                )
             row = about | {"episode": number}
             tables["episodes"].append(row | {k: v for k, v in episode.items() if k not in NESTED})
             tables["segments"] += [row | segment for segment in episode.get("segments", [])]

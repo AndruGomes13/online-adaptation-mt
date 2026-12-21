@@ -55,6 +55,8 @@ def test_show_a_method_without_slab_results(
     assert (report / "success.png").is_file()
     assert pd.read_csv(report / "slab.csv").method.unique().tolist() == ["ppo"]
     assert not (report / "slab.png").exists()
+    with pytest.raises(SystemExit, match="the methods are .*adapt_snow"):
+        plot.main(tmp_path, show=["adapt_mud"])
 
 
 def test_curve_cutoff_counts_episodes_without_samples(
