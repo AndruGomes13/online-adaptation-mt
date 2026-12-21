@@ -3,7 +3,8 @@ respect-type-ignore-comments = false # Use `ty: ignore[<rule>]` instead.
 strict-generic-narrowing = true
 
 [environment]
-# Isaac Lab's editable installs are import-hook finders, which ty cannot follow.
+# Isaac Lab's editable installs are import-hook finders, which ty cannot follow; the benchmark's scripts import each
+# other as siblings.
 extra-paths = [
   "third_party/IsaacLab/source/isaaclab",
   "third_party/IsaacLab/source/isaaclab_newton",
@@ -11,10 +12,11 @@ extra-paths = [
   "third_party/IsaacLab/source/isaaclab_rl",
   "third_party/IsaacLab/source/isaaclab_tasks",
   "third_party/IsaacLab/source/isaaclab_visualizers",
+  "experiments/benchmark",
 ]
 
 [src]
-include = ["src", "tests"]
+include = ["src", "tests", "experiments/benchmark"]
 # Upstream rsl_rl_rwm text kept diff-able, untyped as upstream (src/oamt/rwm/__init__.py).
 exclude = [
   "src/oamt/rwm/**",

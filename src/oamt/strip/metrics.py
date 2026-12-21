@@ -60,6 +60,7 @@ METRICS = (
     "steady_cot",
     "steady_mean_lowest_foot_z_m",
 )
+CURVE_X = "speed_error_curve_x_m"  # per record: the left edge of each distance bin
 CURVE = "speed_error_curve_mps"  # per record: the mean speed error in each distance bin, NaN where not reached
 
 
@@ -254,6 +255,7 @@ class CrossingTracker:
             "steady_cot": cot(energy, self.steady_x1 - self.steady_x0),
             "steady_mean_lowest_foot_z_m": mean(foot_z, self.n_steady),
             CURVE: mean(self.bin_err, self.n_bin),
+            CURVE_X: self.curve_x.expand(len(self.speeds), -1),
         }
         ids = slice(None) if env_ids is None else env_ids
         lists = {name: values[ids].tolist() for name, values in columns.items()}

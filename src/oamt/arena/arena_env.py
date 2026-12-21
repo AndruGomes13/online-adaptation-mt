@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from isaaclab.envs import ManagerBasedRLEnv
 
-from oamt.arena.env import Arena
+from oamt.arena.env import Arena, push_robot
 from oamt.grounds.base import immovable_apart, newton_hooks, on_newton
 from oamt.sand.mpm import kinematic_box_cfg
 from oamt.strip.layout import PITS
 from oamt.strip.scene import ground_cfg
+
+SLAB_ROBOT_FRICTION = 1.2  # of the robot on a slab of chosen friction, unless the slab's is higher
 
 
 class ArenaEnv(ManagerBasedRLEnv):
@@ -21,6 +25,16 @@ class ArenaEnv(ManagerBasedRLEnv):
         if not 0.0 <= arena.margin < arena.size / 2:
             raise ValueError("targets need 0 <= margin < size / 2")
         ground, patch = ground_cfg(arena.ground, newton), arena.patch
+        if arena.friction is not None:
+            if arena.ground != "ice":
+                raise ValueError(f"only the ice takes another friction, not {arena.ground}")
+            ground = replace(ground, friction=arena.friction)
+            # PhysX takes the lower friction of the two shapes: the robot's, on every body, must not cap the slab's
+            robot = cfg.events.physics_material.params
+            friction = max(SLAB_ROBOT_FRICTION, arena.friction)
+            robot["static_friction_range"] = robot["dynamic_friction_range"] = (friction, friction)
+        if arena.push > 0.0:
+            cfg.events.push_robot = push_robot(arena.push)
         cfg.walk(0.0, arena.size + 2 * arena.border, ground.contact_margin)
         drop = arena.depth if arena.ground == "water" else 0.0  # onto the pool's floor
         cfg.events.reset_base.params["pose_range"] = {

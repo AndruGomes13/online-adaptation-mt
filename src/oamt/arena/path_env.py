@@ -11,6 +11,7 @@ from oamt.arena.env import fell, left
 from oamt.arena.path_task import ArenaPathCommand, ArenaPaths
 from oamt.arena.paths import Outcome, PathTracker, episode_log
 from oamt.course.env import diverged
+from oamt.effort import joint_power
 
 
 class PathEnv(ArenaEnv):
@@ -55,7 +56,7 @@ class PathEnv(ArenaEnv):
             diverged=diverged(self),
             lin_vel_error=(issued[:, :2] - data.root_lin_vel_b.torch[:, :2]).norm(dim=1),
             yaw_rate_error=data.root_ang_vel_b.torch[:, 2] - issued[:, 2],
-            power=(data.applied_torque.torch * data.joint_vel.torch).abs().sum(dim=1),
+            power=joint_power(self.scene["robot"]),
         )
 
     def _reset_idx(self, env_ids: torch.Tensor | slice) -> None:
