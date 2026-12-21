@@ -112,7 +112,7 @@ def test_learning_changes_the_actions_and_erasing_restores_them(
     [
         ("none", {}),
         ("full_actor", {"learning_rate": 0.0}),
-        ("latent_affine", {"critic_warmup": 2}),
+        ("latent_affine", {"critic_warmup": 2, "exploration_std": 0.1}),
     ],
 )
 def test_controls_keep_the_start_actions(
@@ -127,6 +127,8 @@ def test_controls_keep_the_start_actions(
     assert torch.equal(_actions(runner.alg.actor.eval(), obs), _actions(student, obs))
     moved = any(not torch.equal(v, critic[k]) for k, v in runner.alg.critic.state_dict().items())
     assert moved == (algorithm.get("learning_rate") != 0.0)  # the critic still learns
+    if "exploration_std" in algorithm:  # the noise is not the controller's
+        assert torch.all(runner.alg.actor.output_std == algorithm["exploration_std"])
 
 
 def test_the_anchor_holds_the_policy_near_its_start(

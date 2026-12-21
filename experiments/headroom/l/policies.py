@@ -43,7 +43,14 @@ def export(checkpoint: Path, out: Path, erase: bool = False) -> bool:
 
 
 @app.default
-def main(ground: str, *, iterations: tuple[int, ...] = (50, 150, 499)) -> None:
+def main(
+    ground: str,
+    *,
+    iterations: tuple[int, ...] = (50, 150, 499),
+    tags: tuple[str, ...] = ("",),
+    name: str = "policies",
+) -> None:
+    """Export and list the runs whose tag is one of `tags` (the untagged ones by default) in `<name>.yaml`."""
     out = Path("logs/headroom_l/policies") / ground
     out.mkdir(parents=True, exist_ok=True)
     conditions = CONDITIONS[ground]
@@ -70,6 +77,8 @@ def main(ground: str, *, iterations: tuple[int, ...] = (50, 150, 499)) -> None:
         name = run.name.split("_", 2)[2]  # <date>_<time>_<arm>_s<seed>[_<tag>]
         arm, _, rest = name.partition("_s")
         seed, _, tag = rest.partition("_")
+        if tag not in tags:
+            continue
         label = f"l_{ground}_{arm}" + (f"_{tag}" if tag else "")
         for iteration in iterations:
             last = iteration == max(iterations)
@@ -97,7 +106,7 @@ def main(ground: str, *, iterations: tuple[int, ...] = (50, 150, 499)) -> None:
                 obs, history = torch.randn(256, 48), torch.randn(256, 50, 45)
                 if not torch.equal(same[0](obs, history), same[1](obs, history)):
                     raise SystemExit(f"{erased}: the erased update is not the start controller")
-    manifest = out / "policies.yaml"
+    manifest = out / f"{name}.yaml"
     manifest.write_text(yaml.safe_dump(policies, sort_keys=False))
     print(f"{manifest}: {len(policies)} policies")  # noqa: T201  # CLI report
 

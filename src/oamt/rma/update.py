@@ -204,6 +204,8 @@ class UpdatePPO(PPO):
         anchor_weight: Weight of the squared distance between the policy's mean action and the start controller's.
         critic_warmup: Updates in which only the critic learns. A fresh critic's advantages are noise, and the
             first policy steps on them are the largest.
+        exploration_std: Standard deviation of the action noise, in place of the start controller's own (which
+            the full-actor arm goes on training); it is no part of the deployed controller.
     """
 
     actor: RMAUpdate
@@ -215,6 +217,7 @@ class UpdatePPO(PPO):
         storage: RolloutStorage,
         anchor_weight: float = 0.0,
         critic_warmup: int = 0,
+        exploration_std: float | None = None,
         **kwargs: object,
     ) -> None:
         if anchor_weight and kwargs.get("symmetry_cfg") is not None:
@@ -222,6 +225,7 @@ class UpdatePPO(PPO):
         super().__init__(actor, critic, storage, **kwargs)  # type: ignore[arg-type]
         self.anchor_weight = anchor_weight
         self.critic_warmup = critic_warmup
+        self.exploration_std = exploration_std
         self.num_updates = 0
 
     def update(self) -> tuple[dict[str, float], dict[str, float]]:
@@ -266,6 +270,10 @@ class UpdatePPO(PPO):
             "student_state_dict" in loaded_dict
         ):  # an RMA phase-2 checkpoint: the start, nothing to resume
             actor.load_start(loaded_dict)
+            if self.exploration_std is not None:
+                assert actor.distribution is not None
+                with torch.no_grad():
+                    actor.distribution.std_param.fill_(self.exploration_std)
             self.symmetry = None
             return False
         resumed = super().load(loaded_dict, load_cfg, strict)

@@ -29,6 +29,7 @@ class RslRlUpdatePpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
     class_name: str = "oamt.rma.update:UpdatePPO"
     anchor_weight: float = 0.0
     critic_warmup: int = 0
+    exploration_std: float | None = None
 
 
 @configclass
