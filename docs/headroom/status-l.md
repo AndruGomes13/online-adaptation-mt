@@ -1,22 +1,17 @@
 # Track L status
 
-**memo final** (2026-12-21 09:15 PST): `docs/headroom/l.md`, tables `l-final.md`, `l-curve.md`, `l-curve-first.md`.
+**follow-up final** (2026-12-21 16:40 PST; RMA seeds 43 and 44 are in `l.md`, section "Other RMA seeds", and in
+`l-final.md`). Earlier: **memo final** (2026-12-21 09:15 PST): `docs/headroom/l.md`, tables `l-final.md`, `l-curve.md`, `l-curve-first.md`.
 
 ## State
 
 - Branch `research/headroom-l`, rebased on K's port commit `a33db3d`.
 - Code: `src/oamt/rma/update.py` (`RMAUpdate`, `UpdatePPO`), task `Oamt-Arena-<Ground>-AnymalD-RmaUpdate`,
-  launchers in `experiments/headroom/l/`. Unit tests pass on Euler and on CPU.
-- Euler: own clone and `.venv` in `/cluster/project/rsl/$USER/oamt-headro## Running
+  launchers in `## Running
 
-Follow-up asked by the coordinator on 2026-12-21 (RMA seeds 43 and 44; zero-rate control on ice and mud). L holds
-one Euler slot.
+Nothing. L's Euler slot is free. The follow-up jobs (`hl-f43`, `hl-f44`, `hl-gains`) are in the job table of `l.md`.
 
-- Euler 25567238 `hl-f43` (4 h limit, submitted 12:25 PST): `RMA=43 followup.sh` (ice sweep on 8101, pick, confirm
-  on 8201/8202; latent offset and full actor on snow, mud, ice with finals) plus `lr0.sh` (RMA seed 42, ice and mud).
-- Next, after it ends: the same for RMA seed 44.
-- Start checkpoints: K's phase-2 runs `rma_s43_p2` (SHA256 6d0ef2c5...) and `rma_s44_p2` (56b4bf13...), copied to
-  `logs/ck/rough/random_rma_s43|44`. L's start export gives the same actions as K's exports (29a90912..., 3fee0b26...)
+andom_rma_s43|44`. L's start export gives the same actions as K's exports (29a90912..., 3fee0b26...)
   on random inputs, difference 0.
 
 ## Screening numbers (superseded by `l.md`) (learner seed 8401, eval seed 8101, RMA seed 42; start = frozen RMA student)

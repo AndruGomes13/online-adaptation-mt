@@ -29,6 +29,12 @@ ground once the update is erased.
 
 Every actor here (RMA, the arms, K's specialists) reads the simulator's base velocity.
 
+**Follow-up on RMA seeds 43 and 44 (same day, section "Other RMA seeds"): both conclusions hold.** No learned arm
+closes a gap on either seed. A hand-set change of the latent cuts ice falls on all three RMA seeds, so the ice
+finding was not seed 42's weakness: every seed's unchanged controller falls in 37 to 42% of ice arena walks. The one
+change that means the same on every seed, halving the latent, takes arena falls from 47, 51 and 54 of 128 to 8, 23
+and 9. It keeps the targets reached on seeds 43 and 44 and loses a quarter of them on seed 42.
+
 ## Setup
 
 - Start: RMA seed 42, `rough/random_rma/model_999.pt` (phase 2; SHA256 9cd33e8d..., export 2610de43...). One RMA
@@ -140,6 +146,89 @@ rough tiles reach up to 64% (`docs/headroom/l-curve-first.md`). The full actor w
 second recipe (noise 0.2, 30 warm-up updates, anchor 0.5 on every arm, fixed rate 1e-3 for the small arms) is what
 the tables above use; it removes the damage and not the lack of gain.
 
+## Other RMA seeds (follow-up)
+
+RMA seeds 43 and 44 are K's phase-2 runs on the current stack (`rma_s43_p2`, SHA256 6d0ef2c5...; `rma_s44_p2`,
+56b4bf13...). L's start export gives the same actions as K's exports (29a90912..., 3fee0b26...) on random inputs,
+difference 0. Everything below is on eval seeds 8201 and 8202, on Euler. The selection of offsets from the robot's
+own data, the 60-second retained-against-erased test and the seed-42 offset on fresh eval seeds are the other
+session's work: `outputs/headroom-next/REPORT.md` in the main checkout. They are not repeated here.
+
+### Hand-set latent changes on ice
+
+Latent axes are not aligned between RMA seeds, so the 35 candidates were swept again per seed on eval seed 8101
+(arena and paths). Rule fixed before the sweeps (`pick_offset.py`): fewest arena falls, ties by path falls, then
+paths finished; the best three go to 8201 and 8202 with the unchanged controller. The latent gains 0.5 and 0 mean
+the same on every seed and were run for all three. Counts over both eval seeds.
+
+| RMA seed | Policy | Arena falls / 128 | Mean targets | Paths finished / 80 | Path falls / 80 | Paths stuck / 80 | Rough tiles falls / 1600 |
+|---|---|---|---|---|---|---|---|
+| 42 | Unchanged | 47 | 2.41 | 42 | 18 | 20 | 7 |
+| 42 | Gain 0.5 | 8 | 1.76 | 40 | 1 | 39 | 4 |
+| 42 | Gain 0 | 3 | 0.99 | 39 | 1 | 40 | 73 |
+| 42 | Axis 5 at -1.0 (Kuiper; unchanged there: 49, 2.38, 33, 22, 23) | 5 | 1.80 | 51 | 2 | 27 | not run |
+| 43 | Unchanged | 51 | 2.41 | 40 | 30 | 10 | 12 |
+| 43 | Gain 0.5 | 23 | 2.85 | 54 | 19 | 7 | 29 |
+| 43 | Gain 0 (picked 2nd) | 9 | 2.48 | 57 | 11 | 12 | 65 |
+| 43 | Axis 3 at +1.0 (picked 1st) | 5 | 1.95 | 37 | 42 | 1 | 10 |
+| 44 | Unchanged | 54 | 2.31 | 45 | 27 | 8 | 8 |
+| 44 | Gain 0.5 (picked 2nd) | 9 | 2.36 | 66 | 6 | 8 | 8 |
+| 44 | Gain 0 | 14 | 1.79 | 46 | 20 | 14 | 42 |
+| 44 | Axis 0 at -1.0 (picked 1st) | 7 | 1.24 | 48 | 2 | 30 | 9 |
+| 44 | Axis 4 at -1.0 (picked 3rd) | 16 | 1.95 | 63 | 9 | 8 | 6 |
+
+- **Ice falls are not seed 42's weakness.** The unchanged controller falls in 47, 51 and 54 of 128 arena walks.
+- **Some hand-set change cuts arena falls to 9 or fewer of 128 on every seed.** Which single axis does it differs
+  per seed, and the single-axis picks with the fewest falls lose mobility (fewer targets; on seed 43 more path falls).
+- **Halving the latent is the one common change.** Arena falls drop on all three seeds (8, 23, 9). On seeds 43 and
+  44 targets and paths finished go up; on seed 42 targets drop from 2.41 to 1.76 and stuck paths double. Rough tiles
+  stay within 4 to 29 falls of 1600 against 7 to 12.
+- **Dropping the latent (gain 0) is not free**: 42 to 73 falls of 1600 on rough tiles against 7 to 12.
+- A second copy of the unchanged controller (`l_start`, same actions) gave 66 and 48 arena falls of 128 on seeds 43
+  and 44 against 51 and 54 above: identical controllers differ by up to 15 walks of 128. Most changes above are
+  far beyond that; the weakest, gain 0.5 on seed 43 (51 to 23), is about twice it.
+- Not done: gains between 0.5 and 1, the gains on snow and mud, more than two eval seeds.
+
+### Learned arms at 192,000 steps
+
+Second recipe, learner seed 8401, final evals on 8201 and 8202. Seed 42's cells are the earlier numbers (mean of
+three learner seeds on snow and ice). Each cell: start / latent offset / anchored full actor.
+
+| Ground, metric | Specialist | RMA seed 42 | RMA seed 43 | RMA seed 44 |
+|---|---|---|---|---|
+| Snow, steady speed error [%] | 6.2 | 12.8 / 12.2 / 28.2 | 17.3 / 25.4 / 32.7 | 18.8 / 15.9 / 29.4 |
+| Snow, cost of transport on paths | 1.15 | 1.47 / 1.55 / 1.90 | 1.56 / 2.13 / 2.25 | 1.56 / 1.62 / 1.72 |
+| Snow, falls on paths [%] | 5.0 | 5.0 / 10.4 / 13.8 | 12.5 / 12.5 / 22.5 | 5.0 / 7.5 / 31.2 |
+| Mud, steady speed error [%] | 7.7 | 29.9 / 26.3 / 41.6 | 34.9 / 36.9 / 47.7 | 28.1 / 31.8 / 56.2 |
+| Mud, cost of transport on paths | 1.25 | 1.84 / 1.94 / 2.38 | 2.26 / 2.45 / 2.65 | 2.35 / 2.03 / 3.11 |
+| Mud, paths finished [%] | 88.8 | 81.2 / 73.8 / 36.2 | 60.0 / 58.8 / 45.0 | 65.0 / 78.8 / 30.0 |
+| Ice, falls in the arena [%] | 10.9 | 36.7 / 63.0 / 43.0 | 51.6 / 52.3 / 56.2 | 37.5 / 50.8 / 37.5 |
+| Ice, paths finished [%] | 33.8 | 45.0 / 41.7 / 40.8 | 53.8 / 48.8 / 40.0 | 65.0 / 31.2 / 71.2 |
+| Rough tiles, falls [%] (update from ice) | 1.9 | 0.7 / 1.3 / 2.4 | 0.8 / 0.7 / 2.0 | 0.4 / 1.1 / 1.2 |
+
+- **"No arm closes a gap" holds on seeds 43 and 44.** The full actor is worse than the start on every snow and mud
+  row of both seeds. The latent offset is worse or level, with one mixed cell: on seed 44 and mud it lowers the path
+  cost of transport (2.35 to 2.03, 29% of the gap) and finishes more paths while its speed error rises (28.1 to
+  31.8%). One learner seed; not read as a gain.
+- On seed 43 the latent offset does more damage on snow than on seed 42 (paths finished 84% to 49%).
+- Erased updates: the exporter checked every run of both seeds against its start (same actions); both jobs exit 0.
+
+### Zero-learning-rate control on ice and mud
+
+500 iterations of the full-actor arm at rate 0, exported as "unchanged" in every case, evaluated beside the start
+controller. Counts over 8201 and 8202: zero-rate run / start.
+
+| RMA seed | Ground | Arena falls / 128 | Paths finished / 80 | Path falls / 80 |
+|---|---|---|---|---|
+| 42 | Ice | 44 / 47 | 40 / 36 | 16 / 18 |
+| 42 | Mud | 10 / 8 | 71 / 65 | 4 / 6 |
+| 43 | Ice | 57 / 50 | 42 / 41 | 30 / 37 |
+| 43 | Mud | 4 / 10 | 58 / 49 | 5 / 8 |
+
+The pipeline with learning switched off returns the start controller; the differences are the size identical copies
+show elsewhere. The seed-43 rows exist because the first follow-up job ran this control with the wrong start by
+mistake; it is the same control on another seed and is kept.
+
 ## Strongest competing explanation
 
 **The learner fails, not the small parameterization.** The evidence is on ice only: a hand-set point in the 8-number
@@ -153,8 +242,11 @@ space beats the specialist on falls, and three learners with 192k steps miss it.
 - The search and PPO optimise training reward with exploration noise; the offset that prevents falls costs speed
   tracking in the arena (speed error 0.29 against 0.26 m/s), which the reward counts.
 
-Against reading too much into the ice result: one RMA seed, the weakest of three on ice; the offset was found by
-looking at the test (then confirmed on fresh seeds); and ice is the ground K calls a poor target. On snow, mud and
+Against reading too much into the ice result: the changes were found by looking at the test (then confirmed on fresh
+seeds); the changes with the fewest falls cost targets or stuck paths on some seeds; and ice is the ground K calls a
+poor target. The follow-up removed the earlier caveat of a single RMA seed. That halving the latent helps on every
+seed also suggests a simpler reading of the ice finding: on ice the adaptation module's output is partly wrong, and
+less of it is better. On snow, mud and
 the slab, where the gaps are real, neither the hand sweep nor 7.4M steps found a point that closes them, so there the
 simpler reading stands: the frozen controller plus a small correction cannot reach the specialist's gait.
 
@@ -184,7 +276,10 @@ hand-set and picked offsets were evaluated on Kuiper and mud and ice arms on Eul
 - L cancelled two of its own Euler jobs (`hl-sweep`, `hl-v2eval`) and stopped its own Kuiper chain before it
   repeated the ice finals. Two Euler jobs ended with exit 1 after training because the launcher passed
   `--iterations 50 150 299`; the 7.4M-step runs were therefore evaluated only at their last checkpoint.
-- The zero-rate control was evaluated on snow paths only.
+- The zero-rate control was first evaluated on snow paths only; the follow-up added ice and mud.
+- Follow-up: seed 42's offsets had been picked from ice paths on 8101; seeds 43 and 44 used the arena-falls rule
+  above. Learner seed 8401 only on seeds 43 and 44. The gains job (`hl-gains`) was added to have one change comparable
+  across seeds. The zero-rate control ran on RMA seed 43 by mistake in the first job and on seed 42 in the second.
 
 ## Jobs
 
@@ -208,6 +303,9 @@ Mac in `oamt-headroom-l/logs/`.
 | tmux `hrl-final` | Kuiper, GPU 0 | a42aa32 | `OUT=... final.sh snow; final.sh slab` (ice stopped by L, not used) | eval 8201, 8202 | `~/repos/oamt-headroom-l/logs/headroom_l/benchmark-final/v3` |
 | tmux `hrl-rep` | Kuiper, GPU 0 | 90ca53f | `replicate.sh` | eval 8201, 8202 | same; zero-rate evals in `benchmark/v3/paths_snow` |
 | tmux `hrl-pick` | Kuiper, GPU 0 | 0887abb | `MODE=pick EVAL_SEEDS="8201 8202" search.sh <g> 8201 <seeds>` for ice (8401 to 8403), mud, slab, snow | eval 8201, 8202 | `pick/`, `benchmark-final/v3` |
+| `hl-f43` 25567238 | Euler | a205621 | `RMA=43 EXTRA="lr0.sh" followup.sh` (the extra stream inherited RMA=43) | learner 8401; eval 8101, 8201, 8202 | `logs/headroom_l_s43/`, zero-rate evals in `logs/headroom_l/benchmark-final/v3` (hashes b1ef81b9, 81c25503) |
+| `hl-f44` 25577873 | Euler | 17b2a0b | `RMA=44 EXTRA="env -u RMA lr0.sh" followup.sh` | learner 8401; eval 8101, 8201, 8202 | `logs/headroom_l_s44/`, seed-42 zero-rate evals in `logs/headroom_l/benchmark-final/v3` (b7532fe9, dbea3f82) |
+| `hl-gains` 25593830 | Euler | 137f400 | `gains.sh` | eval 8201, 8202 | `benchmark-final/v3` of each RMA seed's directory |
 
 Tables: `report.py logs/headroom_l/final/v3 <K>/logs/kuiper-results/benchmark/v3` (final, merged from Euler's mud and
 ice and Kuiper's snow, slab, hand-set and picked offsets) and `report.py curve logs/headroom_l/benchmark/v3`.
