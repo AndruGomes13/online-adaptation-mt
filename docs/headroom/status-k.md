@@ -19,18 +19,16 @@ Updated 2026-12-21 (follow-up).
 - `-Adapt` uses `MBPOPPO` and the world-model base (`priv/s42`); the RMA student needs its own runner config (L).
 - A later commit ("The no-critic load test...") only changes a test; `tests/test_rwm.py` passes on Kuiper.
 
-## Running (updated 2026-12-21, follow-up)
+## Running (updated 2026-12-21 evening)
 
-- **K holds one Euler slot again**: one job at a time, `experiments/headroom/k/followup.sh` (the `longer` control and
-  RMA seed 42 retrained on this stack, then their evaluations; about 5 h over two 4 h jobs). L keeps the other slot.
-  The cap of 2 counts the other session's jobs (`headnext`) too: check `squeue` before every submission.
-- K uses no lab GPU in the follow-up (the other session has Andromeda, M has Prometheus).
+- **Nothing. K's follow-up is done and its Euler slot is free.** Memo `docs/headroom/k.md` (revised), table
+  `docs/headroom/k-table.md`, joint summary `docs/headroom/README.md` (K, L and M final, follow-ups folded in).
+- Follow-up jobs: Euler 25567495 (`longer` and RMA seed 42 retrained on this stack, then evaluated) and 25593862
+  (RMA seeds 43 and 44 evaluated again on Euler). No lab GPU was used.
 - K's Euler checkout is only updated while no job runs from it (`experiments/headroom/euler/sync.sh`).
 - The specialists' archives exist and were checked (each holds its `model_2999.pt`):
   `/cluster/work/rsl/agoncalve/headroom/specialists-newton19.tar` (ice, snow, mud, slab 0.8, slab 0.3),
   `spec_snow_s43.tar`, `spec_mud_s43.tar`.
-- **L and M: write "follow-up final" in your status file when your follow-up is in your memo**; the lead then updates
-  `docs/headroom/README.md`.
 
 ## RMA students of seeds 43 and 44 (for L and M's follow-ups)
 
@@ -52,8 +50,11 @@ Trained on this branch (Isaac Lab main, PhysX, 4,096 robots, 1,500 + 1,000 itera
   (each: `model_999.pt`, `exported/model_999.pt`, `params/`, `teacher/`), e.g.
   `rsync -a /Users/andru/Repos/stanford_mt/oamt-headroom-k/logs/ck/rma/ <prometheus>:<your dir>/rma/`. Check the
   SHA256 after copying.
-- Seed 42 on the same stack is being trained now (see "Running"); until then seed 42 is the old-stack
-  `rough/random_rma` (exported SHA256 2610de43...).
+- **Seed 42 on the same stack** (follow-up): `exported/model_999.pt` SHA256
+  `c70dfa20ac38df7af3485ef95a5e5ceb6d2a9b4e1b54f0dc3f1685c4876f363d`, `model_999.pt`
+  `9608239410161eeda6fc7cfbd95d19cdc164ccf1a3da3c3a61947a5cb787ad51`; Mac `oamt-headroom-k/logs/ck/rma/s42/`, Euler
+  `/cluster/project/rsl/agoncalve/oamt-headroom-k/logs/ck/rma/s42/`. The old-stack seed 42 is `rough/random_rma`
+  (exported SHA256 2610de43...): it is the strongest RMA student on snow and mud, and L's seed-42 arms started from it.
 
 ## For L: where the gap is (3 RMA seeds, 2 eval seeds, specialists all retrained on Newton 1.9; final numbers in `k.md`)
 
